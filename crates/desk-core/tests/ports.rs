@@ -1,0 +1,31 @@
+use desk_core::ports;
+use std::net::TcpListener;
+
+#[test]
+fn desk_never_takes_shades_ports() {
+    for port in [ports::CONTROL, ports::PROXY, ports::POSTGRES, ports::VALKEY] {
+        assert!(!ports::is_shades(port), "{port}");
+    }
+    for slot in 0..ports::MAX_SITES {
+        for port in ports::block(slot)..ports::block(slot) + ports::BLOCK_SIZE {
+            assert!(!ports::is_shades(port), "{port}");
+        }
+    }
+    // The e2e API of slot 8, the edges of slots 0, 4, 5 and 9, and SHADE's development servers.
+    for port in [5141, 4341, 4310, 4743, 4810, 5243, 3000, 4000, 5431, 5432, 6379] {
+        assert!(ports::is_shades(port), "{port}");
+    }
+    // Between the slots' blocks.
+    for port in [4344, 4409, 4744, 4809, 5244] {
+        assert!(!ports::is_shades(port), "{port}");
+    }
+}
+
+#[test]
+fn a_held_port_is_not_free() {
+    let held = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = held.local_addr().unwrap().port();
+    assert!(!ports::is_free(port));
+    drop(held);
+    assert!(ports::is_free(port));
+}

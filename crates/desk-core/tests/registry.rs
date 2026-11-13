@@ -1,0 +1,89 @@
+mod fixtures;
+
+use desk_core::layout::Kind;
+use desk_core::registry::{Registry, check_name, name_from_folder};
+use fixtures::TempDir;
+use std::path::Path;
+
+#[test]
+fn names_are_host_names() {
+    for good in ["blog", "a", "my-site-2", "x".repeat(30).as_str()] {
+        assert!(check_name(good).is_ok(), "{good}");
+    }
+    for bad in [
+        "",
+        "Blog",
+        "-blog",
+        "blog-",
+        "blo_g",
+        "blog.test",
+        "admin",
+        "x".repeat(31).as_str(),
+    ] {
+        assert!(check_name(bad).is_err(), "{bad}");
+    }
+    assert_eq!(
+        name_from_folder(Path::new("C:/Projects/Shade Workspace")),
+        "shade-workspace"
+    );
+    assert_eq!(name_from_folder(Path::new("/x/__Demo__")), "demo");
+}
+
+#[test]
+fn adds_sites_in_the_lowest_free_slot_and_refuses_doubles() {
+    let dir = TempDir::new();
+    let workspace = dir.path().join("shade-workspace");
+    fixtures::workspace(&workspace, &["website"]);
+    let demo = dir.path().join("demo");
+    fixtures::shade_checkout(&demo);
+    let third = dir.path().join("third");
+    fixtures::shade_checkout(&third);
+
+    let mut registry = Registry::default();
+    let site = registry.add(&workspace, None).unwrap();
+    assert_eq!(
+        (site.name.as_str(), site.kind, site.slot),
+        ("shade-workspace", Kind::Workspace, 0)
+    );
+    assert_eq!(site.first_port(), 5500);
+    let site = registry.add(&demo, Some("demo")).unwrap();
+    assert_eq!((site.kind, site.slot, site.first_port()), (Kind::Shade, 1, 5510));
+
+    assert!(registry.add(&third, Some("demo")).unwrap_err().0.contains("already"));
+    assert!(
+        registry
+            .add(&demo, Some("other"))
+            .unwrap_err()
+            .0
+            .contains("registered already")
+    );
+    assert!(
+        registry
+            .add(dir.path(), Some("empty"))
+            .unwrap_err()
+            .0
+            .contains("not a SHADE checkout")
+    );
+
+    // A removed site's slot is taken again first.
+    registry.remove("shade-workspace").unwrap();
+    assert_eq!(registry.add(&third, None).unwrap().slot, 0);
+    assert!(registry.get("shade-workspace").is_err());
+}
+
+#[test]
+fn saves_and_loads() {
+    let dir = TempDir::new();
+    let file = dir.path().join("sites.json");
+    assert!(Registry::load(&file).unwrap().sites.is_empty());
+
+    let demo = dir.path().join("demo");
+    fixtures::shade_checkout(&demo);
+    let mut registry = Registry::default();
+    registry.add(&demo, None).unwrap();
+    registry.save(&file).unwrap();
+    assert_eq!(Registry::load(&file).unwrap().sites, registry.sites);
+
+    std::fs::write(&file, "{ not json").unwrap();
+    assert!(Registry::load(&file).unwrap_err().0.contains("sites.json"));
+}
