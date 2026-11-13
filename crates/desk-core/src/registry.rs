@@ -1,0 +1,135 @@
+//! The sites Desk knows (`sites.json`): a name, a folder, its kind and its slot, which gives the site its block of
+//! ports and its Valkey database number.
+
+use crate::error::Context;
+use crate::layout::Kind;
+use crate::{Error, Result, ports, secrets};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Site {
+    pub name: String,
+    pub folder: PathBuf,
+    pub kind: Kind,
+    /// 0 to `ports::MAX_SITES - 1`: the site's block of ports (`ports::block`) and its Valkey database number.
+    pub slot: u16,
+}
+
+impl Site {
+    /// The site's first port: its API's.
+    pub fn first_port(&self) -> u16 {
+        ports::block(self.slot)
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Registry {
+    pub sites: Vec<Site>,
+}
+
+/// Names become host names (`<name>.localhost`, `admin.<name>.localhost`) and database names (`desk_<name>`): lowercase
+/// letters, digits and inner hyphens, at most 30 characters; `admin` would clash with the admin's own address.
+pub fn check_name(name: &str) -> Result<()> {
+    let valid = !name.is_empty()
+        && name.len() <= 30
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name != "admin";
+    if valid {
+        Ok(())
+    } else {
+        Err(Error::new(format!(
+            "\"{name}\" cannot be a site's name: lowercase letters, digits and inner hyphens, at most 30, and not \"admin\""
+        )))
+    }
+}
+
+/// A name from a folder's own name: lowercased, every other character a hyphen.
+pub fn name_from_folder(folder: &Path) -> String {
+    let raw = folder
+        .file_name()
+        .map(|name| name.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let name: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_lowercase() || c.is_ascii_digit() {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    name.trim_matches('-')
+        .chars()
+        .take(30)
+        .collect::<String>()
+        .trim_end_matches('-')
+        .to_string()
+}
+
+impl Registry {
+    pub fn load(file: &Path) -> Result<Registry> {
+        match std::fs::read_to_string(file) {
+            Ok(text) => serde_json::from_str(&text).context(format!("reading {}", file.display())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Registry::default()),
+            Err(error) => Err(Error::new(format!("reading {}: {error}", file.display()))),
+        }
+    }
+
+    pub fn save(&self, file: &Path) -> Result<()> {
+        secrets::write_private(file, &serde_json::to_string_pretty(self)?)
+    }
+
+    pub fn get(&self, name: &str) -> Result<&Site> {
+        self.sites
+            .iter()
+            .find(|site| site.name == name)
+            .ok_or_else(|| Error::new(format!("No site is called \"{name}\" (shade-desk list shows them)")))
+    }
+
+    /// Registers `folder` under `name` (else a name from the folder), in the lowest free slot.
+    pub fn add(&mut self, folder: &Path, name: Option<&str>) -> Result<&Site> {
+        let folder = std::path::absolute(folder)?;
+        let kind = Kind::detect(&folder)?;
+        let name = name.map(str::to_string).unwrap_or_else(|| name_from_folder(&folder));
+        check_name(&name)?;
+        if let Some(other) = self.sites.iter().find(|site| site.name == name) {
+            return Err(Error::new(format!(
+                "A site is called \"{name}\" already ({})",
+                other.folder.display()
+            )));
+        }
+        if let Some(other) = self.sites.iter().find(|site| site.folder == folder) {
+            return Err(Error::new(format!(
+                "{} is registered already, as \"{}\"",
+                folder.display(),
+                other.name
+            )));
+        }
+        let slot = (0..ports::MAX_SITES)
+            .find(|slot| self.sites.iter().all(|site| site.slot != *slot))
+            .ok_or_else(|| Error::new(format!("Desk runs at most {} sites", ports::MAX_SITES)))?;
+        self.sites.push(Site {
+            name,
+            folder,
+            kind,
+            slot,
+        });
+        Ok(self.sites.last().expect("just pushed"))
+    }
+
+    /// Forgets a site; its folder, database and logs stay.
+    pub fn remove(&mut self, name: &str) -> Result<Site> {
+        let index = self
+            .sites
+            .iter()
+            .position(|site| site.name == name)
+            .ok_or_else(|| Error::new(format!("No site is called \"{name}\"")))?;
+        Ok(self.sites.remove(index))
+    }
+}

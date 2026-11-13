@@ -1,14 +1,12 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Shade Desk's daemon: the sites it knows, their databases and Valkey numbers, their processes and logs, and the
+//! `.localhost` proxy in front of them (plans/d1-plan-2026-11-14.md).
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod env_file;
+pub mod error;
+pub mod home;
+pub mod layout;
+pub mod ports;
+pub mod registry;
+pub mod secrets;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use error::{Error, Result};

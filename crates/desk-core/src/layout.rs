@@ -1,0 +1,68 @@
+//! What kind of folder a site is, and where its parts are (plans/d1-plan-2026-11-14.md, section 8).
+
+use crate::{Error, Result};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// SHADE's workspace: `shade/`, `site/` and `plugins/*`.
+    Workspace,
+    /// A checkout of SHADE itself: `apps/api` and `apps/admin`, no frontend.
+    Shade,
+}
+
+/// Whether `dir` holds SHADE's API and admin.
+fn is_shade(dir: &Path) -> bool {
+    dir.join("apps/api/package.json").is_file() && dir.join("apps/admin/package.json").is_file()
+}
+
+impl Kind {
+    /// What `folder` holds, or why it is not a site.
+    pub fn detect(folder: &Path) -> Result<Kind> {
+        if is_shade(&folder.join("shade")) && folder.join("site/package.json").is_file() {
+            Ok(Kind::Workspace)
+        } else if is_shade(folder) {
+            Ok(Kind::Shade)
+        } else {
+            Err(Error::new(format!(
+                "{} is not a SHADE checkout (apps/api and apps/admin) or SHADE's workspace (shade/ and site/)",
+                folder.display()
+            )))
+        }
+    }
+
+    /// SHADE's own folder: where `pnpm db:migrate` runs and `.env` lives.
+    pub fn shade_dir(self, folder: &Path) -> PathBuf {
+        match self {
+            Kind::Workspace => folder.join("shade"),
+            Kind::Shade => folder.to_path_buf(),
+        }
+    }
+
+    /// The frontend's folder, when the site has one.
+    pub fn frontend_dir(self, folder: &Path) -> Option<PathBuf> {
+        match self {
+            Kind::Workspace => Some(folder.join("site")),
+            Kind::Shade => None,
+        }
+    }
+
+    /// `SHADE_DEV_PLUGINS`: every `plugins/<name>` with a `plugin.ts`, relative to SHADE's folder, sorted (as the
+    /// workspace's `scripts/dev.mjs` lists them). Empty for a SHADE checkout.
+    pub fn dev_plugins(self, folder: &Path) -> Result<Vec<String>> {
+        if self == Kind::Shade {
+            return Ok(Vec::new());
+        }
+        let mut plugins = Vec::new();
+        for entry in std::fs::read_dir(folder.join("plugins"))? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() && entry.path().join("plugin.ts").is_file() {
+                plugins.push(format!("../plugins/{}", entry.file_name().to_string_lossy()));
+            }
+        }
+        plugins.sort();
+        Ok(plugins)
+    }
+}
