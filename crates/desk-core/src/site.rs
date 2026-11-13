@@ -1,0 +1,425 @@
+//! One site's values and processes, and its setup: database, migrations, the admin account and the frontend's build
+//! token (plans/d1-plan-2026-11-14.md, section 8). The values go to the processes as their environment, which SHADE
+//! reads before any `.env`; the site's own `.env` gets only Desk's block, with the admin's email and password.
+
+use crate::command::{output, output_with_input, quiet};
+use crate::error::Context;
+use crate::home::Home;
+use crate::http;
+use crate::layout::Kind;
+use crate::postgres::{Postgres, database_name};
+use crate::process::{Spec, node_bin};
+use crate::registry::Site;
+use crate::valkey::Valkey;
+use crate::{Error, Result, env_file, ports, secrets};
+use hyper::{Method, StatusCode};
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// The admin every site gets; its password is generated and kept in the site's `.env` only.
+pub const ADMIN_EMAIL: &str = "admin@example.org";
+const ADMIN_NAME: &str = "Desk Admin";
+/// How the block in the site's `.env` gives the admin's password.
+const PASSWORD_LINE: &str = "# Admin password: ";
+
+/// The keys of `site.env`.
+const DATABASE_PASSWORD: &str = "DATABASE_PASSWORD";
+const APP_SECRET: &str = "APP_SECRET";
+const SETUP: &str = "SETUP";
+const BUILD_TOKEN: &str = "SHADE_API_TOKEN";
+
+/// A site's ports, from its block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ports {
+    pub api: u16,
+    pub admin: u16,
+    pub frontend: u16,
+}
+
+impl Ports {
+    pub fn of(site: &Site) -> Ports {
+        let first = site.first_port();
+        Ports {
+            api: first,
+            admin: first + 1,
+            frontend: first + 2,
+        }
+    }
+}
+
+/// Where the team opens the admin: the site's `SHADE_API_URL`.
+pub fn admin_url(name: &str) -> String {
+    format!("http://admin.{name}.localhost:{}", ports::PROXY)
+}
+
+/// Where the frontend answers.
+pub fn frontend_url(name: &str) -> String {
+    format!("http://{name}.localhost:{}", ports::PROXY)
+}
+
+/// What Desk keeps of a site in `sites/<name>/site.env`.
+#[derive(Debug, Clone, Default)]
+pub struct Stored {
+    file: PathBuf,
+    pairs: Vec<(String, String)>,
+}
+
+impl Stored {
+    pub fn load(home: &Home, site: &str) -> Result<Stored> {
+        let file = home.site_dir(site).join("site.env");
+        let pairs = match std::fs::read_to_string(&file) {
+            Ok(text) => env_file::parse(&text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(Error::new(format!("reading {}: {error}", file.display()))),
+        };
+        Ok(Stored { file, pairs })
+    }
+
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.pairs
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
+    }
+
+    pub fn set(&mut self, key: &str, value: &str) -> Result<()> {
+        self.pairs.retain(|(name, _)| name != key);
+        self.pairs.push((key.to_string(), value.to_string()));
+        self.save()
+    }
+
+    pub fn unset(&mut self, key: &str) -> Result<()> {
+        self.pairs.retain(|(name, _)| name != key);
+        self.save()
+    }
+
+    fn save(&self) -> Result<()> {
+        secrets::write_private(&self.file, &env_file::render(&self.pairs))
+    }
+
+    /// `key`, generated (`bytes` random bytes as hex) and kept when missing.
+    fn get_or_generate(&mut self, key: &str, bytes: usize) -> Result<String> {
+        if let Some(value) = self.get(key) {
+            return Ok(value.to_string());
+        }
+        let value = secrets::random_hex(bytes)?;
+        self.set(key, &value)?;
+        Ok(value)
+    }
+
+    pub fn is_set_up(&self) -> bool {
+        self.get(SETUP) == Some("done")
+    }
+
+    pub fn build_token(&self) -> Option<&str> {
+        self.get(BUILD_TOKEN)
+    }
+}
+
+/// Everything a site's processes and setup need to know.
+pub struct Values {
+    pub site: Site,
+    pub ports: Ports,
+    pub shade_dir: PathBuf,
+    pub database_url: String,
+    pub redis_url: String,
+    pub app_secret: String,
+    pub dev_plugins: String,
+    uploads: PathBuf,
+    plugin_packages: PathBuf,
+    logs: PathBuf,
+}
+
+impl Values {
+    /// The site's values, its secrets made the first time.
+    pub fn new(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valkey, stored: &mut Stored) -> Result<Values> {
+        let database_password = stored.get_or_generate(DATABASE_PASSWORD, 24)?;
+        let app_secret = stored.get_or_generate(APP_SECRET, 48)?;
+        let dir = home.site_dir(&site.name);
+        Ok(Values {
+            ports: Ports::of(site),
+            shade_dir: site.kind.shade_dir(&site.folder),
+            database_url: postgres.url(&database_name(&site.name), &database_password),
+            redis_url: valkey.url(site.slot)?,
+            app_secret,
+            dev_plugins: site.kind.dev_plugins(&site.folder)?.join(","),
+            uploads: dir.join("uploads"),
+            plugin_packages: dir.join("plugin-packages"),
+            logs: home.logs_dir(&site.name),
+            site: site.clone(),
+        })
+    }
+
+    /// What SHADE's API, its console commands and the admin's dev server all get.
+    fn shade_env(&self) -> Vec<(String, String)> {
+        [
+            ("DATABASE_URL", self.database_url.clone()),
+            ("REDIS_URL", self.redis_url.clone()),
+            ("APP_SECRET", self.app_secret.clone()),
+            ("SHADE_API_URL", admin_url(&self.site.name)),
+            ("SHADE_ADMIN_URL", String::new()),
+            ("SHADE_USER_URL", String::new()),
+            ("SHADE_API_ROLE", "all".to_string()),
+            // Plugins' migrations run only when the API starts (and core's with them).
+            ("MIGRATE_ON_START", "true".to_string()),
+            ("STORAGE_DRIVER", "local".to_string()),
+            ("STORAGE_LOCAL_ROOT", self.uploads.display().to_string()),
+            ("STORAGE_PUBLIC_BASE_URL", String::new()),
+            ("PLUGIN_PACKAGES_DIR", self.plugin_packages.display().to_string()),
+            ("SHADE_DEV_PLUGINS", self.dev_plugins.clone()),
+            ("SHADE_LOG_FORMAT", "text".to_string()),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect()
+    }
+
+    fn spec(
+        &self,
+        name: &str,
+        program: impl Into<std::ffi::OsString>,
+        args: Vec<std::ffi::OsString>,
+        cwd: PathBuf,
+        env: Vec<(String, String)>,
+    ) -> Spec {
+        Spec {
+            name: name.to_string(),
+            program: program.into(),
+            args,
+            cwd,
+            env,
+            log: self.logs.join(format!("{name}.log")),
+        }
+    }
+
+    /// The API: `node --watch src/server.ts` in `apps/api`, as its `pnpm dev` runs it.
+    pub fn api(&self) -> Spec {
+        let mut env = self.shade_env();
+        env.push(("PORT".into(), self.ports.api.to_string()));
+        env.push(("HOST".into(), "127.0.0.1".into()));
+        self.spec(
+            "api",
+            "node",
+            vec!["--watch".into(), "src/server.ts".into()],
+            self.shade_dir.join("apps/api"),
+            env,
+        )
+    }
+
+    /// The admin's dev server, forwarding the API's paths to the site's API.
+    pub fn admin(&self) -> Result<Spec> {
+        let dir = self.shade_dir.join("apps/admin");
+        let nuxt = node_bin(&dir, "nuxt", "nuxt")?;
+        let mut env = self.shade_env();
+        env.push(("NUXT_PORT".into(), self.ports.admin.to_string()));
+        env.push(("NUXT_HOST".into(), "127.0.0.1".into()));
+        // Nuxt's own port would else follow the API's PORT from SHADE's .env.
+        env.push(("PORT".into(), self.ports.admin.to_string()));
+        env.push((
+            "SHADE_API_DEV_URL".into(),
+            format!("http://localhost:{}", self.ports.api),
+        ));
+        Ok(self.spec(
+            "admin",
+            "node",
+            vec![nuxt.into(), "dev".into(), "--dotenv".into(), "../../.env".into()],
+            dir,
+            env,
+        ))
+    }
+
+    /// The frontend (`astro dev`), for a site that has one. Its build token is made at the first start (`ensure_token`).
+    pub fn frontend(&self, stored: &Stored) -> Result<Option<Spec>> {
+        let Some(dir) = self.site.kind.frontend_dir(&self.site.folder) else {
+            return Ok(None);
+        };
+        let astro = node_bin(&dir, "astro", "astro")?;
+        let env = vec![
+            ("SHADE_API_URL".into(), format!("http://localhost:{}", self.ports.api)),
+            (
+                "SHADE_API_TOKEN".into(),
+                stored.build_token().unwrap_or_default().to_string(),
+            ),
+            ("SHADE_USER_URL".into(), admin_url(&self.site.name)),
+            ("SHADE_MEDIA_BASE_URL".into(), String::new()),
+            ("SHADE_DEV_PLUGINS".into(), self.dev_plugins.clone()),
+        ];
+        let args = vec![
+            astro.into(),
+            "dev".into(),
+            "--port".into(),
+            self.ports.frontend.to_string().into(),
+            "--host".into(),
+            "127.0.0.1".into(),
+        ];
+        Ok(Some(self.spec("site", "node", args, dir, env)))
+    }
+
+    /// Runs a console step in `dir` with SHADE's environment; its output goes to the site's `setup.log`.
+    fn run_step(&self, what: &str, dir: PathBuf, args: &[std::ffi::OsString], input: Option<&str>) -> Result<()> {
+        let mut command = quiet("node");
+        command.args(args).current_dir(dir).envs(self.shade_env());
+        let said = match input {
+            Some(input) => output_with_input(&mut command, input, what)?,
+            None => output(&mut command, what)?,
+        };
+        let log = self.logs.join("setup.log");
+        std::fs::create_dir_all(&self.logs)?;
+        let mut text = std::fs::read_to_string(&log).unwrap_or_default();
+        text.push_str(&format!("[shade-desk] {what}\n{said}\n"));
+        std::fs::write(log, text)?;
+        Ok(())
+    }
+}
+
+/// The site's `.env`, where Desk keeps its block.
+pub fn env_path(site: &Site) -> PathBuf {
+    site.kind.shade_dir(&site.folder).join(".env")
+}
+
+/// The admin's password from Desk's block in the site's `.env`.
+pub fn admin_password(site: &Site) -> Result<String> {
+    let path = env_path(site);
+    let text = std::fs::read_to_string(&path).context(format!("reading {}", path.display()))?;
+    let mut inside = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line == env_file::BLOCK_START {
+            inside = true;
+        } else if line == env_file::BLOCK_END {
+            inside = false;
+        } else if inside && let Some(password) = line.strip_prefix(PASSWORD_LINE) {
+            return Ok(password.trim().to_string());
+        }
+    }
+    Err(Error::new(format!(
+        "{} has no admin password from Desk; `shade-desk reset` sets the site up again",
+        path.display()
+    )))
+}
+
+/// Writes Desk's block (the admin's email and password, as comments) into the site's `.env`, keeping the rest.
+pub fn write_env_block(site: &Site, password: &str) -> Result<()> {
+    let path = env_path(site);
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(Error::new(format!("reading {}: {error}", path.display()))),
+    };
+    let lines = vec![
+        format!(
+            "# Under Shade Desk this site's admin is {}; sign in there with:",
+            admin_url(&site.name)
+        ),
+        format!("# Admin email: {ADMIN_EMAIL}"),
+        format!("{PASSWORD_LINE}{password}"),
+        "# Desk passes the site its database, Valkey and ports itself; the values above stay for `pnpm dev`.".into(),
+    ];
+    std::fs::write(&path, env_file::with_block(&existing, &lines)).context(format!("writing {}", path.display()))
+}
+
+/// Sets the site up when it is not yet: a new database (an unfinished one is dropped first), its Valkey number
+/// emptied, core's migrations, the admin, and Desk's block in the site's `.env`. Blocking: run it off the async
+/// threads.
+pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey: &Valkey) -> Result<()> {
+    let name = database_name(&values.site.name);
+    let password = stored
+        .get(DATABASE_PASSWORD)
+        .map(str::to_string)
+        .ok_or_else(|| Error::new("no database password"))?;
+    if stored.is_set_up() && postgres.database_exists(&name)? {
+        // The role's password follows site.env, should someone have changed one of them.
+        postgres.ensure_database(&name, &password)?;
+        return Ok(());
+    }
+    stored.unset(SETUP)?;
+    stored.unset(BUILD_TOKEN)?;
+    postgres.drop_database(&name)?;
+    postgres.ensure_database(&name, &password)?;
+    valkey.flush(values.site.slot)?;
+
+    let core = values.shade_dir.join("shade");
+    let drizzle = node_bin(&core, "drizzle-kit", "drizzle-kit")?;
+    values.run_step(
+        "migrations (drizzle-kit migrate)",
+        core,
+        &[drizzle.into(), "migrate".into()],
+        None,
+    )?;
+
+    let admin_password = secrets::random_hex(16)?;
+    write_env_block(&values.site, &admin_password)?;
+    values.run_step(
+        "the admin (create-admin)",
+        values.shade_dir.join("apps/api"),
+        &[
+            "src/console/create-admin.ts".into(),
+            "--email".into(),
+            ADMIN_EMAIL.into(),
+            "--name".into(),
+            ADMIN_NAME.into(),
+            "--password-stdin".into(),
+        ],
+        Some(&format!("{admin_password}\n")),
+    )?;
+    stored.set(SETUP, "done")
+}
+
+/// Makes the frontend's build token once the API answers, when the site has a frontend and none yet: signs in as the
+/// admin and asks the API for a `build` token.
+pub async fn ensure_token(values: &Values, stored: &mut Stored) -> Result<()> {
+    if values.site.kind == Kind::Shade || stored.build_token().is_some() {
+        return Ok(());
+    }
+    let password = admin_password(&values.site)?;
+    let wait = Duration::from_secs(30);
+    let login = serde_json::json!({ "email": ADMIN_EMAIL, "password": password });
+    let response = http::request(
+        Method::POST,
+        values.ports.api,
+        "/api/auth/login",
+        &[],
+        Some(&login),
+        wait,
+    )
+    .await?;
+    if response.status != StatusCode::OK {
+        return Err(Error::new(format!(
+            "signing in as the site's admin answered {}",
+            response.status
+        )));
+    }
+    let cookies: Vec<String> = response
+        .headers
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .filter_map(|value| value.split(';').next())
+        .map(str::to_string)
+        .collect();
+    if cookies.is_empty() {
+        return Err(Error::new("signing in as the site's admin gave no session"));
+    }
+    let cookie = cookies.join("; ");
+    let body = serde_json::json!({ "name": "Shade Desk frontend", "kind": "build" });
+    let response = http::request(
+        Method::POST,
+        values.ports.api,
+        "/api/tokens",
+        &[("cookie", &cookie)],
+        Some(&body),
+        wait,
+    )
+    .await?;
+    if response.status != StatusCode::CREATED {
+        return Err(Error::new(format!(
+            "making the build token answered {}",
+            response.status
+        )));
+    }
+    let json: serde_json::Value = serde_json::from_slice(&response.body)?;
+    let token = json["raw"]
+        .as_str()
+        .ok_or_else(|| Error::new("the API's answer has no token"))?;
+    stored.set(BUILD_TOKEN, token)
+}

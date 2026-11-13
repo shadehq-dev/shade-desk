@@ -1,0 +1,122 @@
+mod fixtures;
+
+use desk_core::home::Home;
+use desk_core::postgres::Postgres;
+use desk_core::registry::Registry;
+use desk_core::site::{Ports, Stored, Values, admin_password, admin_url, env_path, frontend_url, write_env_block};
+use desk_core::valkey::Valkey;
+use fixtures::TempDir;
+use std::path::Path;
+
+/// A workspace with the packages' manifests the specs read, registered in a Desk home of its own.
+fn workspace_site(dir: &Path) -> (Home, desk_core::registry::Site) {
+    let folder = dir.join("shade-workspace");
+    fixtures::workspace(&folder, &["website"]);
+    fixtures::write(
+        &folder,
+        "shade/apps/admin/node_modules/nuxt/package.json",
+        r#"{"bin":{"nuxt":"bin/nuxt.mjs"}}"#,
+    );
+    fixtures::write(
+        &folder,
+        "site/node_modules/astro/package.json",
+        r#"{"bin":{"astro":"./bin/astro.mjs"}}"#,
+    );
+    let mut registry = Registry::default();
+    let site = registry.add(&folder, Some("ws")).unwrap().clone();
+    (Home::at(dir.join("home")), site)
+}
+
+fn env<'a>(spec: &'a desk_core::process::Spec, name: &str) -> &'a str {
+    spec.env
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
+        .unwrap_or_else(|| panic!("no {name}"))
+}
+
+#[test]
+fn addresses_and_ports() {
+    assert_eq!(admin_url("blog"), "http://admin.blog.localhost:4780");
+    assert_eq!(frontend_url("blog"), "http://blog.localhost:4780");
+}
+
+#[test]
+fn every_process_gets_the_sites_own_values() {
+    let dir = TempDir::new();
+    let (home, site) = workspace_site(dir.path());
+    let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
+    let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    assert_eq!(
+        values.ports,
+        Ports {
+            api: 5500,
+            admin: 5501,
+            frontend: 5502
+        }
+    );
+
+    // Secrets are made once and kept.
+    let again = Values::new(
+        &home,
+        &site,
+        &postgres,
+        &valkey,
+        &mut Stored::load(&home, &site.name).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        (&again.database_url, &again.app_secret),
+        (&values.database_url, &values.app_secret)
+    );
+    assert!(
+        values.database_url.starts_with("postgres://desk_ws:")
+            && values.database_url.ends_with("@127.0.0.1:5480/desk_ws")
+    );
+    assert!(values.redis_url.ends_with("@127.0.0.1:5481/0"));
+
+    let api = values.api();
+    assert_eq!(api.args, ["--watch", "src/server.ts"]);
+    assert_eq!(api.cwd, site.folder.join("shade/apps/api"));
+    assert_eq!(env(&api, "PORT"), "5500");
+    assert_eq!(env(&api, "SHADE_API_URL"), "http://admin.ws.localhost:4780");
+    assert_eq!(env(&api, "SHADE_DEV_PLUGINS"), "../plugins/website");
+    assert_eq!(env(&api, "MIGRATE_ON_START"), "true");
+    assert!(env(&api, "STORAGE_LOCAL_ROOT").contains("ws"));
+    assert_eq!(api.log, home.logs_dir("ws").join("api.log"));
+
+    let admin = values.admin().unwrap();
+    assert!(admin.args[0].to_string_lossy().ends_with("bin/nuxt.mjs"));
+    assert_eq!((env(&admin, "NUXT_PORT"), env(&admin, "PORT")), ("5501", "5501"));
+    assert_eq!(env(&admin, "SHADE_API_DEV_URL"), "http://localhost:5500");
+
+    let frontend = values.frontend(&stored).unwrap().unwrap();
+    assert!(frontend.args.iter().any(|arg| arg == "5502"));
+    assert_eq!(env(&frontend, "SHADE_API_URL"), "http://localhost:5500");
+    assert_eq!(env(&frontend, "SHADE_USER_URL"), "http://admin.ws.localhost:4780");
+    // The frontend never gets SHADE's secrets: its build runs plugins' site code.
+    for secret in ["DATABASE_URL", "APP_SECRET", "REDIS_URL"] {
+        assert!(frontend.env.iter().all(|(key, _)| key != secret), "{secret}");
+    }
+}
+
+#[test]
+fn the_admin_password_lives_in_the_sites_env_block() {
+    let dir = TempDir::new();
+    let (_, site) = workspace_site(dir.path());
+    assert!(admin_password(&site).is_err());
+
+    std::fs::write(
+        env_path(&site),
+        "# Admin: from pnpm dev\nDATABASE_URL=postgres://shade:shade@localhost:5432/shade\n",
+    )
+    .unwrap();
+    write_env_block(&site, "first").unwrap();
+    write_env_block(&site, "second").unwrap();
+    assert_eq!(admin_password(&site).unwrap(), "second");
+    let text = std::fs::read_to_string(env_path(&site)).unwrap();
+    assert!(text.starts_with("# Admin: from pnpm dev\nDATABASE_URL=postgres://shade:shade@localhost:5432/shade\n"));
+    assert!(!text.contains("first"));
+}
