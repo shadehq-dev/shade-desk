@@ -1,0 +1,16 @@
+# shade-desk
+
+Shade Desk runs SHADE sites side by side on a developer's own machine: a daemon (`crates/desk-core`) and the `shade-desk`
+command line (`crates/shade-desk`), both Rust. `README.md` says how to use it; `plans/` holds the plans as written.
+
+Every change in this repo follows the engineering principles in `engineering-principles.md`: @engineering-principles.md
+
+- The plan is SHADE's workspace `plans/shade-desk-plan-2026-11-07.md`, updated for D1 by `plans/d1-plan-2026-11-14.md`
+  (Rust instead of TypeScript, the ports, the data folder). Read both before proposing a change of direction.
+- Ask before adding a crate. The approved ones are pinned in the root `Cargo.toml`.
+- Tests: Rust's `tests/` folder of each crate plays the role of the principles' `test/` tree, one file per module
+  (`src/ports.rs` is tested by `tests/ports.rs`); helpers only tests use go in `tests/fixtures/`.
+- Desk never touches SHADE's development or test resources: not ports 4310 to 5243 (SHADE's test slots), 5431 to 5433 or
+  6379 and 6380, not the databases `shade`, `shade_test_*`, `*_e2e` or `*_site`. Its own are listed in the D1 plan.
+- A generated password is written to the site's `.env` only, never printed.
+- CI is off: run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` locally before a PR.

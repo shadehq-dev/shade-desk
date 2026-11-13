@@ -1,0 +1,16 @@
+[package]
+name = "desk-core"
+description = "Shade Desk's daemon: sites, their databases, processes, logs and the .localhost proxy."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+getrandom.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
