@@ -84,6 +84,16 @@ pub struct Daemon {
     shutdown: Notify,
 }
 
+/// Whether a process that answered `status` is up: the API once its health is 200; the admin and the frontend on any
+/// answer but 503, which is what Nuxt's dev server answers while it still compiles.
+pub fn is_ready(process: &str, status: StatusCode) -> bool {
+    if process == "api" {
+        status == StatusCode::OK
+    } else {
+        status != StatusCode::SERVICE_UNAVAILABLE
+    }
+}
+
 /// The last `count` lines of a log, to say why a process stopped.
 pub fn log_tail(path: &Path, count: usize) -> String {
     let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -334,16 +344,16 @@ impl Daemon {
             }
         }
         self.message(&site.name, "starting the API");
-        self.start_one(site, run, values.api(), api, "/health", true).await?;
+        self.start_one(site, run, values.api(), api, "/health").await?;
         if site.kind.frontend_dir(&site.folder).is_some() {
             self.message(&site.name, "making the frontend's build token");
             site::ensure_token(&values, &mut stored).await?;
         }
         self.message(&site.name, "starting the admin");
-        self.start_one(site, run, values.admin()?, admin, "/", false).await?;
+        self.start_one(site, run, values.admin()?, admin, "/").await?;
         if let Some(spec) = values.frontend(&stored)? {
             self.message(&site.name, "starting the frontend");
-            self.start_one(site, run, spec, frontend, "/", false).await?;
+            self.start_one(site, run, spec, frontend, "/").await?;
         }
         Ok(())
     }
@@ -352,16 +362,8 @@ impl Daemon {
         self.set_state(name, |state| state.message = Some(message.to_string()));
     }
 
-    /// Starts one process and waits until `path` on its port answers (200 when `must_be_ok`, else any answer).
-    async fn start_one(
-        &self,
-        site: &Site,
-        run: &mut Run,
-        spec: Spec,
-        port: u16,
-        path: &str,
-        must_be_ok: bool,
-    ) -> Result<()> {
+    /// Starts one process and waits until `path` on its port answers as `is_ready` wants.
+    async fn start_one(&self, site: &Site, run: &mut Run, spec: Spec, port: u16, path: &str) -> Result<()> {
         let mut running = process::start(&spec).await?;
         self.set_state(&site.name, |state| {
             state.processes.push(ProcessState {
@@ -374,7 +376,7 @@ impl Daemon {
         let started = Instant::now();
         loop {
             if let Some(code) = http::status(port, path).await
-                && (!must_be_ok || code == StatusCode::OK)
+                && is_ready(&spec.name, code)
             {
                 run.processes.push(running);
                 return Ok(());

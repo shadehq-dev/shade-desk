@@ -2,7 +2,7 @@
 //! `--dev-check`, SHADE's own `pnpm dev:check` in a site's SHADE folder (plans/d1-plan-2026-11-14.md, section 9).
 
 use crate::command::{output, quiet};
-use crate::daemon::{SiteState, State};
+use crate::daemon::{SiteState, State, is_ready};
 use crate::home::Home;
 use crate::postgres::{Postgres, bin_dir};
 use crate::valkey::Valkey;
@@ -158,16 +158,25 @@ pub async fn site(state: &SiteState) -> Vec<Check> {
         let path = if process.name == "api" { "/health" } else { "/" };
         let answer = http::status(process.port, path).await;
         let name = format!("{} {}", state.name, process.name);
+        let said = |status: hyper::StatusCode| {
+            format!("answers {} on {} (pid {})", status.as_u16(), process.port, process.pid)
+        };
         checks.push(check(
             &name,
             answer
-                .map(|status| format!("answers {} on {} (pid {})", status.as_u16(), process.port, process.pid))
                 .ok_or_else(|| {
                     format!(
                         "does not answer on {}; its log: {}",
                         process.port,
                         process.log.display()
                     )
+                })
+                .and_then(|status| {
+                    if is_ready(&process.name, status) {
+                        Ok(said(status))
+                    } else {
+                        Err(format!("{}: not ready", said(status)))
+                    }
                 }),
         ));
     }

@@ -118,3 +118,15 @@ fn log_tail_keeps_the_last_lines() {
     assert_eq!(log_tail(&log, 10), "1\n2\n3\n4");
     assert_eq!(log_tail(&dir.path().join("none.log"), 3), "");
 }
+
+#[test]
+fn nuxts_starting_page_is_not_ready() {
+    use desk_core::daemon::is_ready;
+    assert!(is_ready("api", StatusCode::OK));
+    assert!(!is_ready("api", StatusCode::SERVICE_UNAVAILABLE));
+    assert!(!is_ready("api", StatusCode::NOT_FOUND));
+    assert!(!is_ready("admin", StatusCode::SERVICE_UNAVAILABLE));
+    assert!(is_ready("admin", StatusCode::OK));
+    // A frontend with no content yet answers 404 or 500: it runs, the content is the site's to fix.
+    assert!(is_ready("site", StatusCode::INTERNAL_SERVER_ERROR));
+}
