@@ -6,6 +6,7 @@ pub mod error;
 pub mod home;
 pub mod layout;
 pub mod ports;
+pub mod process;
 pub mod registry;
 pub mod secrets;
 
