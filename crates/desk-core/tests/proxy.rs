@@ -1,0 +1,125 @@
+use desk_core::proxy::{Route, Router, Target, serve, target};
+use hyper::StatusCode;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+#[test]
+fn host_names_pick_the_admin_the_frontend_or_desk() {
+    assert_eq!(target("localhost"), Target::Index);
+    assert_eq!(target("127.0.0.1"), Target::Index);
+    assert_eq!(target("admin.blog.localhost"), Target::Admin("blog"));
+    assert_eq!(target("blog.localhost"), Target::Frontend("blog"));
+    assert_eq!(target("a.b.blog.localhost"), Target::Unknown);
+    assert_eq!(target("blog.test"), Target::Unknown);
+}
+
+/// Reads one request's head from `stream`.
+async fn read_head(stream: &mut TcpStream) -> String {
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if stream.read(&mut byte).await.unwrap() == 0 {
+            break;
+        }
+        head.push(byte[0]);
+    }
+    String::from_utf8_lossy(&head).into_owned()
+}
+
+/// A process behind the proxy: it answers with the Host it got, or, asked to upgrade, switches and echoes.
+async fn backend() -> u16 {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let head = read_head(&mut stream).await;
+                if head.to_ascii_lowercase().contains("upgrade: websocket") {
+                    stream
+                        .write_all(
+                            b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+                        )
+                        .await
+                        .unwrap();
+                    let mut buffer = [0u8; 64];
+                    while let Ok(count @ 1..) = stream.read(&mut buffer).await {
+                        stream.write_all(&buffer[..count]).await.unwrap();
+                    }
+                } else {
+                    let host = head
+                        .lines()
+                        .find(|line| line.to_ascii_lowercase().starts_with("host:"))
+                        .unwrap_or("")
+                        .to_string();
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{host}",
+                        host.len()
+                    );
+                    stream.write_all(reply.as_bytes()).await.unwrap();
+                }
+            });
+        }
+    });
+    port
+}
+
+async fn proxy(backend: u16) -> u16 {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let router: Router = Arc::new(move |host| match target(host) {
+        Target::Frontend("blog") => Route::Port(backend),
+        Target::Frontend("down") => Route::Port(1),
+        _ => Route::Page(StatusCode::NOT_FOUND, "no such site".into()),
+    });
+    tokio::spawn(serve(listener, router));
+    port
+}
+
+async fn get(proxy: u16, host: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", proxy)).await.unwrap();
+    stream
+        .write_all(format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    answer
+}
+
+#[tokio::test]
+async fn forwards_by_host_and_keeps_the_host_header() {
+    let proxy = proxy(backend().await).await;
+    let answer = get(proxy, &format!("blog.localhost:{proxy}")).await;
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.ends_with(&format!("blog.localhost:{proxy}")), "{answer}");
+
+    let answer = get(proxy, "other.localhost").await;
+    assert!(
+        answer.starts_with("HTTP/1.1 404") && answer.contains("no such site"),
+        "{answer}"
+    );
+    let answer = get(proxy, "down.localhost").await;
+    assert!(answer.starts_with("HTTP/1.1 502"), "{answer}");
+}
+
+#[tokio::test]
+async fn passes_websocket_upgrades_both_ways() {
+    let proxy = proxy(backend().await).await;
+    let mut stream = TcpStream::connect(("127.0.0.1", proxy)).await.unwrap();
+    stream
+        .write_all(b"GET /_hmr HTTP/1.1\r\nHost: blog.localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+        .await
+        .unwrap();
+    let head = read_head(&mut stream).await;
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    stream.write_all(b"reload").await.unwrap();
+    let mut echoed = [0u8; 6];
+    tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut echoed))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&echoed, b"reload");
+}

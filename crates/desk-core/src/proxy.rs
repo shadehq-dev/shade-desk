@@ -1,0 +1,138 @@
+//! The `<site>.localhost` proxy (plans/d1-plan-2026-11-14.md, section 7): one port for every site, each request sent
+//! to the process its host name picks, its `Host` header unchanged (SHADE checks the Origin of changes against the
+//! admin's address). WebSocket upgrades (hot reload) are passed through both ways.
+
+use crate::Result;
+use http_body_util::{BodyExt, Full, combinators::BoxBody};
+use hyper::body::{Bytes, Incoming};
+use hyper::header::{HOST, UPGRADE};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::{Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
+use std::sync::Arc;
+use tokio::net::{TcpListener, TcpStream};
+
+pub type Body = BoxBody<Bytes, hyper::Error>;
+
+/// Where a request goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    /// A process on this port.
+    Port(u16),
+    /// An answer of Desk's own: the list of sites, or why the site cannot be reached.
+    Page(StatusCode, String),
+}
+
+/// Picks the route for a host name (without its port).
+pub type Router = Arc<dyn Fn(&str) -> Route + Send + Sync>;
+
+/// The host name of a request, lowercased, without its port.
+pub fn host_name(request: &Request<Incoming>) -> String {
+    let host = request
+        .headers()
+        .get(HOST)
+        .and_then(|value| value.to_str().ok())
+        .or_else(|| request.uri().host())
+        .unwrap_or_default();
+    let name = if host.starts_with('[') {
+        host
+    } else {
+        host.split(':').next().unwrap_or_default()
+    };
+    name.to_ascii_lowercase()
+}
+
+/// What a host name asks for: `admin.<site>.localhost` the site's admin, `<site>.localhost` its frontend, plain
+/// `localhost` (or `127.0.0.1`) Desk's own page.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Target<'a> {
+    Index,
+    Admin(&'a str),
+    Frontend(&'a str),
+    Unknown,
+}
+
+pub fn target(host: &str) -> Target<'_> {
+    if host == "localhost" || host == "127.0.0.1" || host == "[::1]" {
+        return Target::Index;
+    }
+    let Some(sub) = host.strip_suffix(".localhost") else {
+        return Target::Unknown;
+    };
+    match sub.strip_prefix("admin.") {
+        Some(site) if !site.contains('.') => Target::Admin(site),
+        Some(_) => Target::Unknown,
+        None if !sub.contains('.') => Target::Frontend(sub),
+        None => Target::Unknown,
+    }
+}
+
+pub fn page(status: StatusCode, html: String) -> Response<Body> {
+    let mut response = Response::new(Full::new(Bytes::from(html)).map_err(|never| match never {}).boxed());
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        "content-type",
+        hyper::header::HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    response
+}
+
+/// Serves the proxy on `listener` until the task is dropped.
+pub async fn serve(listener: TcpListener, router: Router) -> Result<()> {
+    loop {
+        let (stream, _) = listener.accept().await?;
+        let router = router.clone();
+        tokio::spawn(async move {
+            let service = service_fn(move |request| forward(request, router.clone()));
+            // A browser closing a connection halfway is no error of Desk's.
+            let _ = http1::Builder::new()
+                .serve_connection(TokioIo::new(stream), service)
+                .with_upgrades()
+                .await;
+        });
+    }
+}
+
+async fn forward(mut request: Request<Incoming>, router: Router) -> std::result::Result<Response<Body>, hyper::Error> {
+    let port = match router(&host_name(&request)) {
+        Route::Port(port) => port,
+        Route::Page(status, html) => return Ok(page(status, html)),
+    };
+    let unavailable = |what: String| {
+        Ok(page(
+            StatusCode::BAD_GATEWAY,
+            format!(
+                "<!doctype html><title>Not answering</title><p>{what}</p><p><a href=\"http://localhost:{}\">Shade Desk</a></p>",
+                crate::ports::PROXY
+            ),
+        ))
+    };
+    let Ok(stream) = TcpStream::connect(("127.0.0.1", port)).await else {
+        return unavailable(format!(
+            "Nothing answers on port {port} yet: the process may still be starting, or it stopped (shade-desk logs)."
+        ));
+    };
+    let Ok((mut sender, connection)) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await else {
+        return unavailable(format!("Port {port} did not speak HTTP."));
+    };
+    tokio::spawn(connection.with_upgrades());
+
+    let upgrade = request.headers().contains_key(UPGRADE);
+    let client_side = upgrade.then(|| hyper::upgrade::on(&mut request));
+    let mut response = match sender.send_request(request).await {
+        Ok(response) => response,
+        Err(error) => return unavailable(format!("Port {port} broke off: {error}")),
+    };
+    if let Some(client_side) = client_side
+        && response.status() == StatusCode::SWITCHING_PROTOCOLS
+    {
+        let server_side = hyper::upgrade::on(&mut response);
+        tokio::spawn(async move {
+            if let (Ok(client), Ok(server)) = (client_side.await, server_side.await) {
+                let _ = tokio::io::copy_bidirectional(&mut TokioIo::new(client), &mut TokioIo::new(server)).await;
+            }
+        });
+    }
+    Ok(response.map(|body| body.boxed()))
+}

@@ -2,6 +2,8 @@
 //! `.localhost` proxy in front of them (plans/d1-plan-2026-11-14.md).
 
 pub mod command;
+pub mod daemon;
+pub mod doctor;
 pub mod env_file;
 pub mod error;
 pub mod home;
@@ -10,6 +12,7 @@ pub mod layout;
 pub mod ports;
 pub mod postgres;
 pub mod process;
+pub mod proxy;
 pub mod registry;
 pub mod secrets;
 pub mod site;

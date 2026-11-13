@@ -1,0 +1,607 @@
+//! The daemon (plans/d1-plan-2026-11-14.md, section 6): one per user, holding the sites' processes, the proxy and a
+//! control API on 127.0.0.1 that the command line (and later the MCP server and the app) call with a bearer token.
+
+use crate::error::Context;
+use crate::home::Home;
+use crate::postgres::Postgres;
+use crate::process::{self, Running, Spec};
+use crate::proxy::{self, Body, Route, Router, Target};
+use crate::registry::{Registry, Site};
+use crate::site::{self, Ports, Stored, Values};
+use crate::valkey::Valkey;
+use crate::{Error, Result, http, ports, secrets};
+use http_body_util::{BodyExt, Full};
+use hyper::body::{Bytes, Incoming};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::{Method, Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::net::TcpListener;
+use tokio::sync::Notify;
+
+/// How long a process may take to answer after it starts (a first `nuxt dev` compiles for a while).
+const START_LIMIT: Duration = Duration::from_secs(300);
+/// How often the daemon looks whether a site's processes still run.
+const WATCH_EVERY: Duration = Duration::from_secs(2);
+
+/// What `daemon.json` says: how the command line reaches the running daemon.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DaemonInfo {
+    pub pid: u32,
+    pub port: u16,
+    pub token: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Stopped,
+    Starting,
+    Running,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcessState {
+    pub name: String,
+    pub pid: u32,
+    pub port: u16,
+    pub log: PathBuf,
+}
+
+/// A site as `status` reports it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SiteState {
+    pub name: String,
+    pub folder: PathBuf,
+    pub state: State,
+    /// Why it failed, or what it is doing while it starts.
+    pub message: Option<String>,
+    pub admin_url: String,
+    pub frontend_url: Option<String>,
+    pub processes: Vec<ProcessState>,
+}
+
+/// The processes of one site, while they run.
+#[derive(Default)]
+struct Run {
+    processes: Vec<Running>,
+}
+
+pub struct Daemon {
+    home: Home,
+    postgres: Postgres,
+    valkey: Valkey,
+    registry: Mutex<Registry>,
+    states: Mutex<HashMap<String, SiteState>>,
+    runs: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Run>>>>,
+    token: String,
+    shutdown: Notify,
+}
+
+/// The last `count` lines of a log, to say why a process stopped.
+pub fn log_tail(path: &Path, count: usize) -> String {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(count)..].join("\n")
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+impl Daemon {
+    pub fn new(home: Home) -> Result<Daemon> {
+        let registry = Registry::load(&home.sites_file())?;
+        let mut states = HashMap::new();
+        for site in &registry.sites {
+            states.insert(site.name.clone(), Daemon::stopped(site));
+        }
+        Ok(Daemon {
+            postgres: Postgres::new(home.postgres_dir()),
+            valkey: Valkey::new(home.root().join("valkey")),
+            registry: Mutex::new(registry),
+            states: Mutex::new(states),
+            runs: Mutex::new(HashMap::new()),
+            token: secrets::random_hex(32)?,
+            shutdown: Notify::new(),
+            home,
+        })
+    }
+
+    fn stopped(site: &Site) -> SiteState {
+        SiteState {
+            name: site.name.clone(),
+            folder: site.folder.clone(),
+            state: State::Stopped,
+            message: None,
+            admin_url: site::admin_url(&site.name),
+            frontend_url: site
+                .kind
+                .frontend_dir(&site.folder)
+                .map(|_| site::frontend_url(&site.name)),
+            processes: Vec::new(),
+        }
+    }
+
+    fn set_state(&self, name: &str, change: impl FnOnce(&mut SiteState)) {
+        if let Some(state) = self.states.lock().expect("states").get_mut(name) {
+            change(state);
+        }
+    }
+
+    /// The bearer token the control API asks for (written to `daemon.json` by `run`).
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    pub fn status(&self) -> Vec<SiteState> {
+        let mut sites: Vec<SiteState> = self.states.lock().expect("states").values().cloned().collect();
+        sites.sort_by(|a, b| a.name.cmp(&b.name));
+        sites
+    }
+
+    fn site(&self, name: &str) -> Result<Site> {
+        self.registry.lock().expect("registry").get(name).cloned()
+    }
+
+    fn run_lock(&self, name: &str) -> Arc<tokio::sync::Mutex<Run>> {
+        self.runs
+            .lock()
+            .expect("runs")
+            .entry(name.to_string())
+            .or_default()
+            .clone()
+    }
+
+    pub fn add(&self, folder: &Path, name: Option<&str>) -> Result<SiteState> {
+        let mut registry = self.registry.lock().expect("registry");
+        let site = registry.add(folder, name)?.clone();
+        registry.save(&self.home.sites_file())?;
+        let state = Daemon::stopped(&site);
+        self.states
+            .lock()
+            .expect("states")
+            .insert(site.name.clone(), state.clone());
+        Ok(state)
+    }
+
+    pub fn remove(&self, name: &str) -> Result<()> {
+        if self
+            .states
+            .lock()
+            .expect("states")
+            .get(name)
+            .is_some_and(|state| state.state != State::Stopped && state.state != State::Failed)
+        {
+            return Err(Error::new(format!("{name} runs: shade-desk down {name} first")));
+        }
+        let mut registry = self.registry.lock().expect("registry");
+        registry.remove(name)?;
+        registry.save(&self.home.sites_file())?;
+        self.states.lock().expect("states").remove(name);
+        Ok(())
+    }
+
+    /// Where the proxy sends a host name.
+    pub fn route(&self, host: &str) -> Route {
+        let states = self.states.lock().expect("states");
+        let (name, admin) = match proxy::target(host) {
+            Target::Index => return Route::Page(StatusCode::OK, self.index_page(&states)),
+            Target::Admin(name) => (name, true),
+            Target::Frontend(name) => (name, false),
+            Target::Unknown => {
+                return Route::Page(
+                    StatusCode::NOT_FOUND,
+                    "<!doctype html><title>Unknown</title><p>Shade Desk answers for &lt;site&gt;.localhost only.</p>"
+                        .to_string(),
+                );
+            }
+        };
+        let Some(state) = states.get(name) else {
+            return Route::Page(
+                StatusCode::NOT_FOUND,
+                format!(
+                    "<!doctype html><title>No such site</title><p>No site is called {}.</p><p><a href=\"http://localhost:{}\">Shade Desk</a></p>",
+                    escape(name),
+                    ports::PROXY
+                ),
+            );
+        };
+        if state.state == State::Stopped || state.state == State::Failed {
+            return Route::Page(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!(
+                    "<!doctype html><title>{0} is not running</title><p>{0} is {1:?}: <code>shade-desk up {0}</code></p>",
+                    escape(name),
+                    state.state
+                ),
+            );
+        }
+        let wanted = if admin { "admin" } else { "site" };
+        match state.processes.iter().find(|process| process.name == wanted) {
+            Some(process) => Route::Port(process.port),
+            None if !admin && state.frontend_url.is_none() => Route::Page(
+                StatusCode::NOT_FOUND,
+                format!(
+                    "<!doctype html><title>{0}</title><p>{0} has no frontend; its admin is at <a href=\"{1}\">{1}</a>.</p>",
+                    escape(name),
+                    escape(&state.admin_url)
+                ),
+            ),
+            None => Route::Page(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!(
+                    "<!doctype html><meta http-equiv=\"refresh\" content=\"3\"><title>{0} is starting</title><p>{0} is starting: {1}</p>",
+                    escape(name),
+                    escape(state.message.as_deref().unwrap_or(""))
+                ),
+            ),
+        }
+    }
+
+    fn index_page(&self, states: &HashMap<String, SiteState>) -> String {
+        let mut sites: Vec<&SiteState> = states.values().collect();
+        sites.sort_by(|a, b| a.name.cmp(&b.name));
+        let rows: String = sites
+            .iter()
+            .map(|site| {
+                let frontend = site.frontend_url.as_ref().map(|url| format!("<a href=\"{0}\">{0}</a>", escape(url))).unwrap_or_default();
+                format!("<tr><th scope=\"row\">{}</th><td>{:?}</td><td>{}</td><td><a href=\"{3}\">{3}</a></td><td>{4}</td></tr>", escape(&site.name), site.state, frontend, escape(&site.admin_url), escape(&site.folder.display().to_string()))
+            })
+            .collect();
+        format!(
+            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Shade Desk</title><body style=\"font-family:system-ui;margin:2rem\"><h1>Shade Desk</h1><table><caption>Sites</caption><thead><tr><th scope=\"col\">Site</th><th scope=\"col\">State</th><th scope=\"col\">Frontend</th><th scope=\"col\">Admin</th><th scope=\"col\">Folder</th></tr></thead><tbody>{rows}</tbody></table></body></html>"
+        )
+    }
+
+    /// Starts a site: Desk's Postgres and Valkey, the site's setup, then its processes, each once it answers.
+    pub async fn up(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
+        let site = self.site(name)?;
+        let lock = self.run_lock(name);
+        let mut run = lock.lock().await;
+        if !run.processes.is_empty() {
+            return Ok(self.state_of(name));
+        }
+        self.set_state(name, |state| {
+            state.state = State::Starting;
+            state.message = Some("preparing the database".into());
+            state.processes.clear();
+        });
+        match self.start_processes(&site, &mut run).await {
+            Ok(()) => {
+                self.set_state(name, |state| {
+                    state.state = State::Running;
+                    state.message = None;
+                });
+                let daemon = self.clone();
+                let name = name.to_string();
+                tokio::spawn(async move { daemon.watch(&name).await });
+                Ok(self.state_of(&site.name))
+            }
+            Err(error) => {
+                stop_all(&mut run).await;
+                self.set_state(name, |state| {
+                    state.state = State::Failed;
+                    state.message = Some(error.0.clone());
+                    state.processes.clear();
+                });
+                Err(error)
+            }
+        }
+    }
+
+    fn state_of(&self, name: &str) -> SiteState {
+        self.states
+            .lock()
+            .expect("states")
+            .get(name)
+            .cloned()
+            .expect("a registered site has a state")
+    }
+
+    async fn start_processes(&self, site: &Site, run: &mut Run) -> Result<()> {
+        let (home, site_owned) = (self.home.clone(), site.clone());
+        let postgres = self.postgres.clone();
+        let valkey = self.valkey.clone();
+        let (values, mut stored) = tokio::task::spawn_blocking(move || -> Result<(Values, Stored)> {
+            postgres.init()?;
+            postgres.start()?;
+            valkey.start()?;
+            let mut stored = Stored::load(&home, &site_owned.name)?;
+            let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
+            site::set_up(&values, &mut stored, &postgres, &valkey)?;
+            Ok((values, stored))
+        })
+        .await
+        .map_err(|error| Error::new(error.to_string()))??;
+
+        let Ports { api, admin, frontend } = values.ports;
+        for port in [api, admin, frontend] {
+            if !ports::is_free(port) {
+                return Err(Error::new(format!(
+                    "Port {port} of {} is taken by another program (shade-desk doctor)",
+                    site.name
+                )));
+            }
+        }
+        self.message(&site.name, "starting the API");
+        self.start_one(site, run, values.api(), api, "/health", true).await?;
+        if site.kind.frontend_dir(&site.folder).is_some() {
+            self.message(&site.name, "making the frontend's build token");
+            site::ensure_token(&values, &mut stored).await?;
+        }
+        self.message(&site.name, "starting the admin");
+        self.start_one(site, run, values.admin()?, admin, "/", false).await?;
+        if let Some(spec) = values.frontend(&stored)? {
+            self.message(&site.name, "starting the frontend");
+            self.start_one(site, run, spec, frontend, "/", false).await?;
+        }
+        Ok(())
+    }
+
+    fn message(&self, name: &str, message: &str) {
+        self.set_state(name, |state| state.message = Some(message.to_string()));
+    }
+
+    /// Starts one process and waits until `path` on its port answers (200 when `must_be_ok`, else any answer).
+    async fn start_one(
+        &self,
+        site: &Site,
+        run: &mut Run,
+        spec: Spec,
+        port: u16,
+        path: &str,
+        must_be_ok: bool,
+    ) -> Result<()> {
+        let mut running = process::start(&spec).await?;
+        self.set_state(&site.name, |state| {
+            state.processes.push(ProcessState {
+                name: spec.name.clone(),
+                pid: running.pid,
+                port,
+                log: spec.log.clone(),
+            })
+        });
+        let started = Instant::now();
+        loop {
+            if let Some(code) = http::status(port, path).await
+                && (!must_be_ok || code == StatusCode::OK)
+            {
+                run.processes.push(running);
+                return Ok(());
+            }
+            if let Some(status) = running.exited() {
+                running.stop().await.ok();
+                return Err(Error::new(format!(
+                    "{} of {} stopped ({status}). Its log ends:\n{}",
+                    spec.name,
+                    site.name,
+                    log_tail(&spec.log, 25)
+                )));
+            }
+            if started.elapsed() > START_LIMIT {
+                running.stop().await.ok();
+                return Err(Error::new(format!(
+                    "{} of {} did not answer within {}s. Its log ends:\n{}",
+                    spec.name,
+                    site.name,
+                    START_LIMIT.as_secs(),
+                    log_tail(&spec.log, 25)
+                )));
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
+    /// While a site runs: when one of its processes stops by itself, the others are stopped too (as the workspace's
+    /// `scripts/dev.mjs` does) and the site is marked failed, with the end of that process's log.
+    async fn watch(self: Arc<Daemon>, name: &str) {
+        let lock = self.run_lock(name);
+        loop {
+            tokio::time::sleep(WATCH_EVERY).await;
+            let mut run = lock.lock().await;
+            if run.processes.is_empty() {
+                return;
+            }
+            let ended = run
+                .processes
+                .iter_mut()
+                .find_map(|process| process.exited().map(|status| (process.name.clone(), status)));
+            if let Some((process, status)) = ended {
+                let log = self.home.logs_dir(name).join(format!("{process}.log"));
+                stop_all(&mut run).await;
+                self.set_state(name, |state| {
+                    state.state = State::Failed;
+                    state.message = Some(format!(
+                        "{process} stopped ({status}). Its log ends:\n{}",
+                        log_tail(&log, 25)
+                    ));
+                    state.processes.clear();
+                });
+                return;
+            }
+        }
+    }
+
+    pub async fn down(&self, name: &str) -> Result<SiteState> {
+        self.site(name)?;
+        let lock = self.run_lock(name);
+        let mut run = lock.lock().await;
+        stop_all(&mut run).await;
+        self.set_state(name, |state| {
+            state.state = State::Stopped;
+            state.message = None;
+            state.processes.clear();
+        });
+        Ok(self.state_of(name))
+    }
+
+    /// Stops every site, then Desk's Postgres and Valkey.
+    pub async fn stop_everything(&self) {
+        let names: Vec<String> = self.states.lock().expect("states").keys().cloned().collect();
+        for name in names {
+            let _ = self.down(&name).await;
+        }
+        let postgres = self.postgres.clone();
+        let valkey = self.valkey.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = postgres.stop();
+            let _ = valkey.stop();
+        })
+        .await;
+    }
+
+    /// Runs the daemon until `shutdown` is asked for (or Ctrl+C): the control API, the proxy, and `daemon.json`.
+    pub async fn run(self: Arc<Daemon>) -> Result<()> {
+        let control = TcpListener::bind(("127.0.0.1", ports::CONTROL)).await.context(format!(
+            "Port {} is taken: is another Shade Desk running?",
+            ports::CONTROL
+        ))?;
+        let proxy_listener = TcpListener::bind(("0.0.0.0", ports::PROXY))
+            .await
+            .context(format!("Port {} (the .localhost proxy) is taken", ports::PROXY))?;
+        let info = DaemonInfo {
+            pid: std::process::id(),
+            port: ports::CONTROL,
+            token: self.token.clone(),
+        };
+        secrets::write_private(&self.home.daemon_file(), &serde_json::to_string_pretty(&info)?)?;
+
+        let router: Router = {
+            let daemon = self.clone();
+            Arc::new(move |host| daemon.route(host))
+        };
+        let proxy_task = tokio::spawn(proxy::serve(proxy_listener, router));
+        let control_task = {
+            let daemon = self.clone();
+            tokio::spawn(async move { daemon.serve_control(control).await })
+        };
+        tokio::select! {
+            _ = self.shutdown.notified() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+        control_task.abort();
+        proxy_task.abort();
+        self.stop_everything().await;
+        let _ = std::fs::remove_file(self.home.daemon_file());
+        Ok(())
+    }
+
+    /// Serves the control API on `listener` (`run` binds it to 127.0.0.1:4779).
+    pub async fn serve_control(self: Arc<Daemon>, listener: TcpListener) -> Result<()> {
+        loop {
+            let (stream, _) = listener.accept().await?;
+            let daemon = self.clone();
+            tokio::spawn(async move {
+                let service = service_fn(move |request| {
+                    let daemon = daemon.clone();
+                    async move { Ok::<_, hyper::Error>(daemon.control(request).await) }
+                });
+                let _ = http1::Builder::new()
+                    .serve_connection(TokioIo::new(stream), service)
+                    .await;
+            });
+        }
+    }
+
+    /// One request to the control API.
+    async fn control(self: Arc<Daemon>, request: Request<Incoming>) -> Response<Body> {
+        let authorized = request
+            .headers()
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.strip_prefix("Bearer ") == Some(self.token.as_str()));
+        // A web page may not call it: browsers send an Origin, the command line does not.
+        if !authorized || request.headers().contains_key("origin") {
+            return json(
+                StatusCode::UNAUTHORIZED,
+                &serde_json::json!({ "error": "not authorized" }),
+            );
+        }
+        let method = request.method().clone();
+        let path = request.uri().path().to_string();
+        let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
+        let body = request
+            .into_body()
+            .collect()
+            .await
+            .map(|body| body.to_bytes())
+            .unwrap_or_default();
+        let result: Result<serde_json::Value> = match (&method, segments.as_slice()) {
+            (&Method::GET, ["status"]) => Ok(serde_json::json!({ "sites": self.status() })),
+            (&Method::POST, ["sites"]) => {
+                let request: AddRequest = match serde_json::from_slice(&body) {
+                    Ok(request) => request,
+                    Err(error) => {
+                        return json(
+                            StatusCode::BAD_REQUEST,
+                            &serde_json::json!({ "error": error.to_string() }),
+                        );
+                    }
+                };
+                self.add(&request.folder, request.name.as_deref())
+                    .and_then(|state| Ok(serde_json::to_value(state)?))
+            }
+            (&Method::DELETE, ["sites", name]) => self.remove(name).map(|()| serde_json::json!({})),
+            (&Method::POST, ["sites", name, "up"]) => {
+                self.up(name).await.and_then(|state| Ok(serde_json::to_value(state)?))
+            }
+            (&Method::POST, ["sites", name, "down"]) => {
+                self.down(name).await.and_then(|state| Ok(serde_json::to_value(state)?))
+            }
+            (&Method::POST, ["shutdown"]) => {
+                self.shutdown.notify_one();
+                Ok(serde_json::json!({}))
+            }
+            _ => {
+                return json(
+                    StatusCode::NOT_FOUND,
+                    &serde_json::json!({ "error": format!("no {method} {path}") }),
+                );
+            }
+        };
+        match result {
+            Ok(value) => json(StatusCode::OK, &value),
+            Err(error) => json(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &serde_json::json!({ "error": error.0 }),
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AddRequest {
+    pub folder: PathBuf,
+    pub name: Option<String>,
+}
+
+fn json(status: StatusCode, value: &serde_json::Value) -> Response<Body> {
+    let mut response = Response::new(
+        Full::new(Bytes::from(value.to_string()))
+            .map_err(|never| match never {})
+            .boxed(),
+    );
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        "content-type",
+        hyper::header::HeaderValue::from_static("application/json"),
+    );
+    response
+}
+
+/// Stops a site's processes, the last started first.
+async fn stop_all(run: &mut Run) {
+    while let Some(mut process) = run.processes.pop() {
+        let _ = process.stop().await;
+    }
+}

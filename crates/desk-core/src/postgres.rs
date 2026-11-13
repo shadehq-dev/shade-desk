@@ -12,6 +12,7 @@ const SUPERUSER: &str = "desk";
 /// Where the PostgreSQL installer puts the programs on Windows.
 const WINDOWS_BIN: &str = r"C:\Program Files\PostgreSQL\18\bin";
 
+#[derive(Clone)]
 pub struct Postgres {
     bin: PathBuf,
     dir: PathBuf,

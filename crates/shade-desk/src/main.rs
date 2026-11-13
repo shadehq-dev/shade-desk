@@ -1,3 +1,343 @@
-fn main() {
-    println!("Hello, world!");
+//! `shade-desk`: runs SHADE sites side by side (plans/d1-plan-2026-11-14.md). Every command but `logs` and
+//! `doctor` goes through the daemon, starting it when it is not running.
+
+mod client;
+mod logs;
+
+use clap::{Parser, Subcommand};
+use desk_core::daemon::{AddRequest, Daemon, SiteState};
+use desk_core::home::Home;
+use desk_core::{Error, Result, doctor};
+use hyper::Method;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+#[derive(Parser)]
+#[command(
+    name = "shade-desk",
+    version,
+    about = "Runs SHADE sites side by side on this machine"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Registers a folder (SHADE's workspace or a SHADE checkout) as a site.
+    Add {
+        folder: PathBuf,
+        /// The site's name (its address is <name>.localhost); else the folder's name.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Forgets a stopped site; its folder, database and logs stay.
+    Remove { site: String },
+    /// The sites, their state and addresses.
+    #[command(alias = "status")]
+    List,
+    /// Starts sites (all of them when none is named), setting each up the first time.
+    Up {
+        sites: Vec<String>,
+        /// Follow their logs afterwards, until Ctrl+C (the sites keep running).
+        #[arg(long)]
+        attach: bool,
+    },
+    /// Stops sites (every running one when none is named), with all their processes.
+    Down { sites: Vec<String> },
+    /// Stops and starts sites again.
+    Restart { sites: Vec<String> },
+    /// A site's logs: the last lines, or following them.
+    Logs {
+        site: String,
+        /// api, admin, site or setup; all of them when left out.
+        process: Option<String>,
+        #[arg(short, long)]
+        follow: bool,
+        #[arg(short = 'n', long, default_value_t = 40)]
+        lines: usize,
+    },
+    /// Opens a site's frontend, or its admin, in the browser.
+    Open {
+        site: String,
+        #[arg(value_parser = ["admin"])]
+        part: Option<String>,
+    },
+    /// Checks what Desk needs and whether its parts and sites answer.
+    Doctor {
+        /// Also runs SHADE's own `pnpm dev:check` in this site's SHADE folder (it uses ports 3000 and 4000 and the
+        /// compose's Postgres and Valkey, not Desk's).
+        #[arg(long, value_name = "SITE")]
+        dev_check: Option<String>,
+    },
+    /// The daemon itself.
+    Daemon {
+        #[command(subcommand)]
+        action: DaemonAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum DaemonAction {
+    Start,
+    /// Stops every site, Desk's Postgres and Valkey, then the daemon.
+    Stop,
+    Status,
+    /// Runs the daemon in this terminal (what `start` runs in the background).
+    Run,
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run(Cli::parse()).await {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("shade-desk: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn sites_of(value: &serde_json::Value) -> Result<Vec<SiteState>> {
+    Ok(serde_json::from_value(value["sites"].clone())?)
+}
+
+fn print_site(site: &SiteState) {
+    let frontend = site.frontend_url.as_deref().unwrap_or("-");
+    println!(
+        "{:<20} {:<9} {:<36} {}",
+        site.name,
+        format!("{:?}", site.state).to_lowercase(),
+        frontend,
+        site.admin_url
+    );
+    if let Some(message) = &site.message {
+        for line in message.lines() {
+            println!("    {line}");
+        }
+    }
+}
+
+/// The named sites, or those `all` picks from the daemon's list.
+async fn pick(home: &Home, named: Vec<String>, all: impl Fn(&SiteState) -> bool) -> Result<Vec<String>> {
+    if !named.is_empty() {
+        return Ok(named);
+    }
+    let sites = sites_of(&client::call(home, Method::GET, "/status", None).await?)?;
+    Ok(sites
+        .iter()
+        .filter(|site| all(site))
+        .map(|site| site.name.clone())
+        .collect())
+}
+
+async fn run(cli: Cli) -> Result<ExitCode> {
+    let home = Home::from_env()?;
+    match cli.command {
+        Command::Add { folder, name } => {
+            let body = serde_json::to_value(AddRequest {
+                folder: std::path::absolute(folder)?,
+                name,
+            })?;
+            let site: SiteState =
+                serde_json::from_value(client::call(&home, Method::POST, "/sites", Some(&body)).await?)?;
+            println!(
+                "Added {} ({}); start it with: shade-desk up {}",
+                site.name,
+                site.folder.display(),
+                site.name
+            );
+        }
+        Command::Remove { site } => {
+            client::call(&home, Method::DELETE, &format!("/sites/{site}"), None).await?;
+            println!("Removed {site}; its folder, database and logs are kept.");
+        }
+        Command::List => {
+            let sites = sites_of(&client::call(&home, Method::GET, "/status", None).await?)?;
+            if sites.is_empty() {
+                println!("No sites yet: shade-desk add <folder>");
+            }
+            for site in &sites {
+                print_site(site);
+            }
+        }
+        Command::Up { sites, attach } => {
+            let names = pick(&home, sites, |_| true).await?;
+            let mut failed = false;
+            for name in &names {
+                println!("Starting {name}…");
+                match client::call(&home, Method::POST, &format!("/sites/{name}/up"), None).await {
+                    Ok(value) => print_site(&serde_json::from_value(value)?),
+                    Err(error) => {
+                        failed = true;
+                        eprintln!("{name} did not start: {error}");
+                    }
+                }
+            }
+            if attach {
+                let mut files = Vec::new();
+                for name in &names {
+                    files.extend(
+                        logs::files(&home, name, None)?
+                            .into_iter()
+                            .map(|(process, path)| (format!("{name} {process}"), path)),
+                    );
+                }
+                logs::follow(&files).await?;
+            }
+            if failed {
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+        Command::Down { sites } => {
+            let names = pick(&home, sites, |site| site.state != desk_core::daemon::State::Stopped).await?;
+            for name in names {
+                client::call(&home, Method::POST, &format!("/sites/{name}/down"), None).await?;
+                println!("Stopped {name}");
+            }
+        }
+        Command::Restart { sites } => {
+            let names = pick(&home, sites, |site| site.state == desk_core::daemon::State::Running).await?;
+            for name in names {
+                client::call(&home, Method::POST, &format!("/sites/{name}/down"), None).await?;
+                let value = client::call(&home, Method::POST, &format!("/sites/{name}/up"), None).await?;
+                print_site(&serde_json::from_value(value)?);
+            }
+        }
+        Command::Logs {
+            site,
+            process,
+            follow,
+            lines,
+        } => {
+            let files = logs::files(&home, &site, process.as_deref())?;
+            if follow {
+                logs::follow(&files).await?;
+            } else {
+                logs::print_tails(&files, lines);
+            }
+        }
+        Command::Open { site, part } => {
+            let sites = sites_of(&client::call(&home, Method::GET, "/status", None).await?)?;
+            let state = sites
+                .iter()
+                .find(|state| state.name == site)
+                .ok_or_else(|| Error::new(format!("No site is called \"{site}\"")))?;
+            let url = match (part.as_deref(), &state.frontend_url) {
+                (None, Some(frontend)) => frontend.clone(),
+                _ => state.admin_url.clone(),
+            };
+            open_browser(&url)?;
+            println!("{url}");
+        }
+        Command::Doctor { dev_check } => return doctor_command(&home, dev_check).await,
+        Command::Daemon { action } => match action {
+            DaemonAction::Start => {
+                let info = client::start(&home).await?;
+                println!(
+                    "The daemon runs (pid {}); sites at http://<site>.localhost:{}",
+                    info.pid,
+                    desk_core::ports::PROXY
+                );
+            }
+            DaemonAction::Stop => match client::running(&home).await {
+                Some(info) => {
+                    client::call_running(&info, Method::POST, "/shutdown", None).await?;
+                    println!("Stopping every site and the daemon.");
+                }
+                None => println!("The daemon is not running."),
+            },
+            DaemonAction::Status => match client::running(&home).await {
+                Some(info) => println!(
+                    "The daemon runs (pid {}), control on 127.0.0.1:{}.",
+                    info.pid, info.port
+                ),
+                None => {
+                    println!("The daemon is not running.");
+                    return Ok(ExitCode::FAILURE);
+                }
+            },
+            DaemonAction::Run => Arc::new(Daemon::new(home)?).run().await?,
+        },
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCode> {
+    let info = client::running(home).await;
+    let mut checks = doctor::tools();
+    checks.extend(doctor::desk(home, info.is_some()).await);
+    let mut sites = Vec::new();
+    if let Some(info) = &info {
+        sites = sites_of(&client::call_running(info, Method::GET, "/status", None).await?)?;
+        for site in &sites {
+            checks.extend(doctor::site(site).await);
+        }
+    }
+    for check in &checks {
+        println!(
+            "{} {:<24} {}",
+            if check.ok { "ok  " } else { "FAIL" },
+            check.name,
+            check.detail.lines().next().unwrap_or_default()
+        );
+    }
+    let mut ok = checks.iter().all(|check| check.ok);
+    if let Some(name) = dev_check {
+        ok &= dev_check_command(home, info.is_some(), &sites, &name)?;
+    }
+    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+/// SHADE's `pnpm dev:check` in a site's SHADE folder: starts SHADE's own `pnpm dev` on 3000 and 4000 and stops it.
+fn dev_check_command(home: &Home, daemon_running: bool, sites: &[SiteState], name: &str) -> Result<bool> {
+    let registry = desk_core::registry::Registry::load(&home.sites_file())?;
+    let site = registry.get(name)?;
+    if daemon_running
+        && sites
+            .iter()
+            .any(|state| state.name == name && state.state != desk_core::daemon::State::Stopped)
+    {
+        return Err(Error::new(format!(
+            "{name} runs under Desk: shade-desk down {name} first"
+        )));
+    }
+    for port in [3000, 4000] {
+        if !desk_core::ports::is_free(port) {
+            return Err(Error::new(format!(
+                "Port {port} is taken ({}); dev:check needs it",
+                doctor::holder(port).unwrap_or_else(|| "another program".into())
+            )));
+        }
+    }
+    let dir = site.kind.shade_dir(&site.folder);
+    println!("Running pnpm dev:check in {}…", dir.display());
+    let mut command = if cfg!(windows) {
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/c", "pnpm", "dev:check"]);
+        command
+    } else {
+        let mut command = std::process::Command::new("pnpm");
+        command.arg("dev:check");
+        command
+    };
+    Ok(command.current_dir(dir).status()?.success())
+}
+
+/// Opens `url` in the system's browser.
+fn open_browser(url: &str) -> Result<()> {
+    let mut command = if cfg!(windows) {
+        // Through the shell's URL handler, as Haunt does: `start` would read & and ^ in the address as its own.
+        let mut command = desk_core::command::quiet("rundll32");
+        command.args(["url.dll,FileProtocolHandler", url]);
+        command
+    } else {
+        let mut command = desk_core::command::quiet(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
+        command.arg(url);
+        command
+    };
+    command.spawn()?;
+    Ok(())
 }
