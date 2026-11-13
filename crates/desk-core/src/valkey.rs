@@ -9,6 +9,7 @@ use std::time::Duration;
 pub const IMAGE: &str = "valkey/valkey:9.1-alpine";
 pub const CONTAINER: &str = "shade-desk-valkey";
 
+#[derive(Clone)]
 pub struct Valkey {
     pub container: String,
     pub port: u16,
