@@ -48,3 +48,9 @@ pub fn workspace(dir: &Path, plugins: &[&str]) {
         write(dir, &format!("plugins/{plugin}/plugin.ts"), "");
     }
 }
+
+/// A port nothing listens on now, outside Desk's and SHADE's (the system's own range for short-lived ports).
+pub fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    listener.local_addr().unwrap().port()
+}

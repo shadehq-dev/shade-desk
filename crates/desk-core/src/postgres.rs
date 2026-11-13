@@ -1,0 +1,214 @@
+//! Desk's own Postgres: a cluster in Desk's data folder, made and run with an installed PostgreSQL's `initdb` and
+//! `pg_ctl` on a port of its own, never an installed service's (plans/d1-plan-2026-11-14.md, sections 1 and 5). Each
+//! site has a database and a role of the same name, `desk_<site>`, that owns it and may connect to it alone.
+
+use crate::command::{output, output_with_input, quiet};
+use crate::{Error, Result, ports, secrets};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// The superuser `initdb` makes; its password is in `postgres/superuser`.
+const SUPERUSER: &str = "desk";
+/// Where the PostgreSQL installer puts the programs on Windows.
+const WINDOWS_BIN: &str = r"C:\Program Files\PostgreSQL\18\bin";
+
+pub struct Postgres {
+    bin: PathBuf,
+    dir: PathBuf,
+    pub port: u16,
+}
+
+/// The folder with `initdb`, `pg_ctl` and `psql`: `SHADE_DESK_PG_BIN`, else PostgreSQL 18's on Windows, else none
+/// (the programs are on PATH).
+pub fn bin_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("SHADE_DESK_PG_BIN").filter(|dir| !dir.is_empty()) {
+        return dir.into();
+    }
+    if cfg!(windows) && Path::new(WINDOWS_BIN).is_dir() {
+        return WINDOWS_BIN.into();
+    }
+    PathBuf::new()
+}
+
+/// A site's database and role: `desk_` and its name with `_` for `-`.
+pub fn database_name(site: &str) -> String {
+    format!("desk_{}", site.replace('-', "_"))
+}
+
+/// Only names Desk made and hex passwords go into SQL: anything else is refused before it gets there.
+fn check_identifier(name: &str) -> Result<()> {
+    let ok = name.starts_with("desk_")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    ok.then_some(())
+        .ok_or_else(|| Error::new(format!("\"{name}\" is not a database name Desk makes")))
+}
+
+fn check_password(password: &str) -> Result<()> {
+    let ok = password.len() >= 32 && password.chars().all(|c| c.is_ascii_hexdigit());
+    ok.then_some(())
+        .ok_or_else(|| Error::new("a database password Desk makes is hex"))
+}
+
+impl Postgres {
+    /// Desk's Postgres in `dir` (`Home::postgres_dir`), on Desk's port.
+    pub fn new(dir: PathBuf) -> Postgres {
+        Postgres::with(bin_dir(), dir, ports::POSTGRES)
+    }
+
+    pub fn with(bin: PathBuf, dir: PathBuf, port: u16) -> Postgres {
+        Postgres { bin, dir, port }
+    }
+
+    fn program(&self, name: &str) -> Command {
+        quiet(self.bin.join(name))
+    }
+
+    fn data(&self) -> PathBuf {
+        self.dir.join("data")
+    }
+
+    fn superuser_password(&self) -> Result<String> {
+        Ok(std::fs::read_to_string(self.dir.join("superuser"))?.trim().to_string())
+    }
+
+    /// Makes the cluster when there is none: a superuser with a new password, listening on this machine only, on
+    /// Desk's port.
+    pub fn init(&self) -> Result<()> {
+        if self.data().join("PG_VERSION").is_file() {
+            return Ok(());
+        }
+        let password_file = self.dir.join("superuser");
+        secrets::write_private(&password_file, &secrets::random_hex(24)?)?;
+        output(
+            self.program("initdb")
+                .arg("-D")
+                .arg(self.data())
+                .args(["-U", SUPERUSER, "--auth=scram-sha-256", "-E", "UTF8", "--locale=C"])
+                .arg(format!("--pwfile={}", password_file.display())),
+            "making Desk's Postgres (initdb)",
+        )?;
+        let settings = format!(
+            "\n# Shade Desk\nport = {}\nlisten_addresses = 'localhost'\n# SHADE's migrations take many locks in one transaction (as its docker-compose.yml sets).\nmax_locks_per_transaction = 256\n",
+            self.port
+        );
+        let conf = self.data().join("postgresql.conf");
+        let mut text = std::fs::read_to_string(&conf)?;
+        text.push_str(&settings);
+        std::fs::write(conf, text)?;
+        Ok(())
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.program("pg_ctl")
+            .arg("status")
+            .arg("-D")
+            .arg(self.data())
+            .output()
+            .is_ok_and(|out| out.status.success())
+    }
+
+    /// Starts the server (after `init`) and waits until it accepts connections.
+    pub fn start(&self) -> Result<()> {
+        if self.is_running() {
+            return Ok(());
+        }
+        if !ports::is_free(self.port) {
+            return Err(Error::new(format!(
+                "Port {} is taken by another program; Desk's Postgres needs it (shade-desk doctor names it)",
+                self.port
+            )));
+        }
+        // Not through `output`: the server inherits pg_ctl's stdout and stderr, so captured pipes would never close.
+        let log = self.dir.join("server.log");
+        let status = self
+            .program("pg_ctl")
+            .arg("start")
+            .arg("-D")
+            .arg(self.data())
+            .arg("-l")
+            .arg(&log)
+            .args(["-w", "-t", "60"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map_err(|error| Error::new(format!("starting Desk's Postgres (pg_ctl): {error}")))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(Error::new(format!(
+                "Desk's Postgres did not start ({status}); its log: {}",
+                log.display()
+            )))
+        }
+    }
+
+    pub fn stop(&self) -> Result<()> {
+        if !self.is_running() {
+            return Ok(());
+        }
+        output(
+            self.program("pg_ctl")
+                .arg("stop")
+                .arg("-D")
+                .arg(self.data())
+                .args(["-m", "fast", "-w"]),
+            "stopping Desk's Postgres",
+        )
+        .map(|_| ())
+    }
+
+    /// Runs `sql` as the superuser in the `postgres` database; returns its rows, `|`-separated.
+    pub fn sql(&self, sql: &str) -> Result<String> {
+        let mut psql = self.program("psql");
+        psql.args([
+            "-h",
+            "127.0.0.1",
+            "-p",
+            &self.port.to_string(),
+            "-U",
+            SUPERUSER,
+            "-d",
+            "postgres",
+        ])
+        .args(["-v", "ON_ERROR_STOP=1", "-X", "-q", "-t", "-A", "-f", "-"])
+        .env("PGPASSWORD", self.superuser_password()?);
+        output_with_input(&mut psql, sql, "a query in Desk's Postgres")
+    }
+
+    pub fn database_exists(&self, name: &str) -> Result<bool> {
+        check_identifier(name)?;
+        Ok(self.sql(&format!("SELECT 1 FROM pg_database WHERE datname = '{name}';"))? == "1")
+    }
+
+    /// Makes the role `name` with `password` (or gives it that password) and its database, if missing. True when the
+    /// database is new.
+    pub fn ensure_database(&self, name: &str, password: &str) -> Result<bool> {
+        check_identifier(name)?;
+        check_password(password)?;
+        let role_exists = self.sql(&format!("SELECT 1 FROM pg_roles WHERE rolname = '{name}';"))? == "1";
+        let verb = if role_exists { "ALTER" } else { "CREATE" };
+        self.sql(&format!("{verb} ROLE {name} LOGIN PASSWORD '{password}';"))?;
+        if self.database_exists(name)? {
+            return Ok(false);
+        }
+        // CREATE DATABASE cannot run inside psql's implicit transaction of a multi-statement script: one at a time.
+        self.sql(&format!("CREATE DATABASE {name} OWNER {name};"))?;
+        self.sql(&format!("REVOKE ALL ON DATABASE {name} FROM PUBLIC;"))?;
+        Ok(true)
+    }
+
+    /// Removes a site's database and role.
+    pub fn drop_database(&self, name: &str) -> Result<()> {
+        check_identifier(name)?;
+        self.sql(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE);"))?;
+        self.sql(&format!("DROP ROLE IF EXISTS {name};"))?;
+        Ok(())
+    }
+
+    /// The connection string a site's processes use.
+    pub fn url(&self, name: &str, password: &str) -> String {
+        format!("postgres://{name}:{password}@127.0.0.1:{}/{name}", self.port)
+    }
+}
