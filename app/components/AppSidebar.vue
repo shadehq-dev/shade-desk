@@ -2,7 +2,7 @@
 import type { NavigationMenuItem } from '@nuxt/ui'
 
 // The sidebar: Desk's screens: the Sites screen, then each site's own, with its state when it is not
-// stopped.
+// stopped; Settings at the bottom.
 const { live } = useLive()
 const colors = { running: 'success', starting: 'warning', failed: 'error', stopped: 'neutral' } as const
 const items = computed<NavigationMenuItem[][]>(() => [
@@ -19,5 +19,6 @@ const items = computed<NavigationMenuItem[][]>(() => [
 <template>
   <nav class="flex w-56 shrink-0 flex-col gap-2 border-r border-default bg-elevated/40 p-2" :aria-label="t('AppSidebar.label')">
     <UNavigationMenu :items="items" orientation="vertical" />
+    <UNavigationMenu :items="[{ label: t('AppSidebar.settings'), icon: 'i-lucide-settings', to: '/settings' }]" orientation="vertical" class="mt-auto" />
   </nav>
 </template>

@@ -32,5 +32,6 @@ useHead({ title: 'Shade Desk', htmlAttrs: { lang: useLanguage() }, link: [{ rel:
     </div>
     <AppDialog />
     <ConfirmationPrompt />
+    <AppPalette />
   </UApp>
 </template>

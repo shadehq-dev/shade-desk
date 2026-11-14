@@ -1,0 +1,72 @@
+# Copied from Haunt (plans/d3-plan-2026-11-14.md, section 7): builds the app for Windows, macOS (Apple silicon and
+# Intel) and Linux, with the shade-desk program beside it, and attaches the installers to a draft release. Runs on a
+# version tag (v0.1.0) or by hand. CI is off until the stable release, so it has not run yet: Windows is built and tried
+# locally (pnpm app:build). The apps are not signed: Windows SmartScreen and macOS Gatekeeper warn on first open.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: ''
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: ubuntu-22.04
+            target: ''
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Linux libraries
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+
+      - run: pnpm install --frozen-lockfile
+
+      # shade-desk beside the app, under Tauri's name for an external binary (scripts/desk-binary.mjs, for the host).
+      - name: shade-desk
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.target }}" ]; then
+            cargo build --release -p shade-desk --target ${{ matrix.target }}
+            mkdir -p crates/desk-app/binaries
+            cp target/${{ matrix.target }}/release/shade-desk crates/desk-app/binaries/shade-desk-${{ matrix.target }}
+          else
+            node scripts/desk-binary.mjs
+          fi
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
+          releaseName: Shade Desk __VERSION__
+          releaseBody: 'Install the file for your system. Shade Desk needs Node 26, pnpm 12, Docker and PostgreSQL 18 for the sites it runs.'
+          releaseDraft: true
+          args: --config crates/desk-app/tauri.bundle.json ${{ matrix.target && format('--target {0}', matrix.target) || '' }}

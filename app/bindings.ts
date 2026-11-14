@@ -54,10 +54,23 @@ export const commands = {
 	revealSite: (site: string) => __TAURI_INVOKE<null>("reveal_site", { site }),
 	/**  The developer's answer to an agent's held action: the site's name typed to confirm it, or null to refuse it. */
 	answerConfirmation: (id: string, typed: string | null) => __TAURI_INVOKE<null>("answer_confirmation", { id, typed }),
+	/**  `shade-desk doctor`'s checks, each failed one with what to do about it. */
+	doctor: () => __TAURI_INVOKE<Doctor>("doctor"),
+	/**  Desk's data folder: the registry, Postgres, the logs and the snapshots. */
+	dataFolder: () => __TAURI_INVOKE<string>("data_folder"),
+	revealDataFolder: () => __TAURI_INVOKE<null>("reveal_data_folder"),
 	deleteSnapshot: (site: string, id: string) => __TAURI_INVOKE<null>("delete_snapshot", { site, id }),
 };
 
 /* Types */
+export type Check = {
+	name: string,
+	ok: boolean,
+	detail: string,
+	/**  What to do about it, when it failed. */
+	fix: string | null,
+};
+
 /**  An agent's action held until the developer confirms it (the daemon's `Confirmation`). */
 export type Confirmation = {
 	id: string,
@@ -72,6 +85,11 @@ export type Daemon =
 { state: "connecting" } | { state: "running" } | 
 /**  Not running; `problem` says why when starting it failed. */
 { state: "stopped"; problem: string | null };
+
+export type Doctor = {
+	tools: Check[],
+	parts: Check[],
+};
 
 export type Live = {
 	daemon: Daemon,
