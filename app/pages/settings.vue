@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import type { Check, Doctor } from '~/bindings'
+
+// Settings: Desk's data folder, the editor a site's folder opens in, light or dark, and doctor's checks with what to
+// do about each failed one.
+definePageMeta({ title: 'pages.settings.title' })
+const folder = ref('')
+const { found, chosen, editor, name } = useEditor()
+const colorMode = useColorMode()
+const checks = shallowRef<Doctor | null>(null)
+const checking = ref(false)
+const toast = useToast()
+
+onMounted(async () => {
+  folder.value = await desk.dataFolder().catch(() => '')
+  await check()
+})
+
+async function check(): Promise<void> {
+  checking.value = true
+  try {
+    checks.value = await desk.doctor()
+  } catch (error) {
+    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.settings.checkFailed'), description: failure(error) })
+  } finally {
+    checking.value = false
+  }
+}
+
+async function reveal(): Promise<void> {
+  try {
+    await desk.revealDataFolder()
+  } catch (error) {
+    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.settings.revealFailed'), description: failure(error) })
+  }
+}
+
+const editors = computed(() => (found.value ?? []).map(value => ({ label: name(value), value })))
+const editorChoice = computed({ get: () => editor.value ?? undefined, set: (value) => { chosen.value = value ?? null } })
+const modes = computed(() => [
+  { label: t('pages.settings.system'), value: 'system' },
+  { label: t('pages.settings.light'), value: 'light' },
+  { label: t('pages.settings.dark'), value: 'dark' }
+])
+const groups = computed(() => checks.value ? [
+  { id: 'tools', title: t('pages.settings.tools'), checks: checks.value.tools },
+  { id: 'parts', title: t('pages.settings.parts'), checks: checks.value.parts }
+] : [])
+const label = (check: Check) => t(`pages.settings.check.${check.name}`)
+</script>
+
+<template>
+  <div class="grid max-w-3xl grid-cols-1 gap-6 p-4">
+    <section class="grid grid-cols-1 gap-2" aria-labelledby="data">
+      <h2 id="data" class="text-sm font-semibold text-highlighted">
+        {{ t('pages.settings.data') }}
+      </h2>
+      <p class="text-ui text-muted">
+        {{ t('pages.settings.dataHint') }}
+      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <code class="min-w-0 flex-1 truncate rounded-md border border-default bg-muted px-2 py-1.5 font-mono text-xs" :title="folder">{{ folder }}</code>
+        <UButton color="neutral" variant="outline" icon="i-lucide-folder-open" :label="t('pages.settings.reveal')" @click="reveal" />
+      </div>
+    </section>
+
+    <section class="grid grid-cols-1 gap-2" aria-labelledby="editor">
+      <h2 id="editor" class="text-sm font-semibold text-highlighted">
+        {{ t('pages.settings.editor') }}
+      </h2>
+      <USelect v-if="editors.length" v-model="editorChoice" :items="editors" class="w-64" :aria-label="t('pages.settings.editor')" />
+      <p v-else class="text-ui text-muted">
+        {{ t('pages.settings.noEditor') }}
+      </p>
+    </section>
+
+    <section class="grid grid-cols-1 gap-2" aria-labelledby="look">
+      <h2 id="look" class="text-sm font-semibold text-highlighted">
+        {{ t('pages.settings.look') }}
+      </h2>
+      <URadioGroup v-model="colorMode.preference" :items="modes" orientation="horizontal" :aria-label="t('pages.settings.look')" />
+    </section>
+
+    <section class="grid grid-cols-1 gap-3" aria-labelledby="checks">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 id="checks" class="text-sm font-semibold text-highlighted">
+          {{ t('pages.settings.checks') }}
+        </h2>
+        <UButton class="ms-auto" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :label="t('pages.settings.checkAgain')" :loading="checking" @click="check" />
+      </div>
+      <div v-for="group in groups" :key="group.id" class="grid grid-cols-1 gap-1">
+        <h3 class="text-label font-medium text-muted">
+          {{ group.title }}
+        </h3>
+        <ul class="divide-y divide-default rounded-md border border-default">
+          <li v-for="item in group.checks" :key="item.name" class="flex gap-3 px-3 py-2">
+            <UIcon :name="item.ok ? 'i-lucide-circle-check' : 'i-lucide-circle-x'" class="mt-0.5 size-4 shrink-0" :class="item.ok ? 'text-success' : 'text-error'" />
+            <div class="min-w-0 flex-1">
+              <p class="text-ui text-highlighted">
+                {{ label(item) }}
+                <span class="sr-only">{{ item.ok ? t('pages.settings.ok') : t('pages.settings.notOk') }}</span>
+              </p>
+              <p class="text-label break-words text-muted">
+                {{ item.detail }}
+              </p>
+              <p v-if="item.fix" class="text-label text-default">
+                {{ item.fix }}
+              </p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</template>

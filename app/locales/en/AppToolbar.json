@@ -3,5 +3,6 @@
   "connecting": "Looking for the daemon",
   "stopped": "Daemon stopped",
   "start": "Start the daemon",
-  "startFailed": "The daemon did not start"
+  "startFailed": "The daemon did not start",
+  "search": "Search"
 }

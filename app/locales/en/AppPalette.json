@@ -1,0 +1,17 @@
+{
+  "title": "Command palette",
+  "description": "Go to a screen or a site, or act on a site.",
+  "placeholder": "Go to a site, start, stop, open…",
+  "screens": "Screens",
+  "sites": "Sites",
+  "settings": "Settings",
+  "add": "Add a site",
+  "goTo": "Go to",
+  "actions": "Actions",
+  "start": "Start {site}",
+  "stop": "Stop {site}",
+  "restart": "Restart {site}",
+  "frontend": "Open {site}'s frontend",
+  "admin": "Open {site}'s admin",
+  "editor": "Open {site} in {editor}"
+}

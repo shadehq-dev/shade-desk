@@ -6,6 +6,7 @@
 pub mod api;
 #[cfg(debug_assertions)]
 mod devbridge;
+pub mod doctor;
 pub mod editor;
 pub mod events;
 pub mod link;

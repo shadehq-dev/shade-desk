@@ -227,6 +227,16 @@ commands! {
         }
         desk.link.call(Method::POST, &format!("/confirmations/{id}"), Some(&serde_json::json!({ "site": typed }))).await.map(|_| ())
     }
+    /// `shade-desk doctor`'s checks, each failed one with what to do about it.
+    fn doctor(desk) -> crate::doctor::Doctor {
+        let running = desk.link.live().daemon == crate::live::Daemon::Running;
+        let tools = tokio::task::spawn_blocking(desk_core::doctor::tools).await.map_err(|error| error.to_string())?;
+        let parts = desk_core::doctor::desk(desk.link.home(), running).await;
+        Ok(crate::doctor::doctor(tools, parts))
+    }
+    /// Desk's data folder: the registry, Postgres, the logs and the snapshots.
+    fn data_folder(desk) -> String { Ok(desk.link.home().root().to_string_lossy().into_owned()) }
+    fn reveal_data_folder(desk) -> () { crate::editor::reveal(desk.link.home().root()) }
     fn delete_snapshot(desk, site: String, id: String) -> () {
         let site = self::site(&desk, &site)?;
         desk_core::snapshot::check_id(&id).map_err(|error| error.to_string())?;

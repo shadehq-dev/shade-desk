@@ -14,7 +14,7 @@
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
     "app": "tauri dev",
-    "app:build": "tauri build"
+    "app:build": "node scripts/desk-binary.mjs && tauri build --config crates/desk-app/tauri.bundle.json"
   },
   "dependencies": {
     "@iconify-json/lucide": "1.2.149",

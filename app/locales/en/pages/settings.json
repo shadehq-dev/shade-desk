@@ -1,0 +1,29 @@
+{
+  "title": "Settings",
+  "data": "Data folder",
+  "dataHint": "Desk's registry, its Postgres, the sites' logs, uploads and snapshots. SHADE_DESK_HOME sets another one.",
+  "reveal": "Show in the file manager",
+  "revealFailed": "The folder did not open",
+  "editor": "Editor",
+  "noEditor": "No editor Desk knows was found on your PATH (Visual Studio Code, VSCodium, Cursor, Windsurf, Zed, WebStorm, Sublime Text, Kate).",
+  "look": "Appearance",
+  "system": "As the system",
+  "light": "Light",
+  "dark": "Dark",
+  "checks": "Checks",
+  "checkAgain": "Check again",
+  "checkFailed": "The checks did not run",
+  "tools": "What Desk and the sites need",
+  "parts": "Desk's own parts",
+  "ok": "passed",
+  "notOk": "failed",
+  "check": {
+    "node": "Node",
+    "pnpm": "pnpm",
+    "docker": "Docker",
+    "postgres": "PostgreSQL",
+    "daemon": "The daemon",
+    "proxy": "The .localhost proxy",
+    "valkey": "Valkey"
+  }
+}

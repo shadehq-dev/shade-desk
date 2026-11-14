@@ -40,6 +40,11 @@ cargo build -p shade-desk   # the daemon the app starts, beside it in target/deb
 pnpm app                    # the front's dev server on 127.0.0.1:4778 and the app
 ```
 
+`pnpm app:build` builds the installers (Windows: `target/release/bundle/msi` and `nsis`), with `shade-desk` beside
+the app (`scripts/desk-binary.mjs`). They are not signed, so Windows SmartScreen warns on first open. Settings shows
+Desk's data folder, the editor to open, light or dark, and `doctor`'s checks with what to do about each; Ctrl+K opens
+a command palette over the sites and their actions.
+
 While it runs from `pnpm app`, the same window also works in a browser at `http://127.0.0.1:4778`, through the app's
 development bridge on 127.0.0.1:4781 (debug builds only), for the browser's dev tools. Checks: `pnpm typecheck` beside
 cargo's.

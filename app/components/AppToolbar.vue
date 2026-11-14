@@ -6,6 +6,8 @@ const route = useRoute()
 const { live } = useLive()
 const starting = ref(false)
 const toast = useToast()
+const palette = useState('palette', () => false)
+const { mac } = useDesktop()
 const title = computed(() => typeof route.meta.title === 'string' ? t(route.meta.title) : String(route.params.name ?? ''))
 
 async function startDaemon(): Promise<void> {
@@ -25,7 +27,11 @@ async function startDaemon(): Promise<void> {
     <h1 class="truncate text-sm font-semibold text-highlighted">
       {{ title }}
     </h1>
-    <div class="ms-auto flex items-center gap-2" role="status">
+    <UButton class="ms-auto" size="sm" color="neutral" variant="ghost" icon="i-lucide-search" :aria-label="t('AppToolbar.search')" @click="palette = true">
+      <span class="sr-only sm:not-sr-only">{{ t('AppToolbar.search') }}</span>
+      <UKbd :value="mac ? 'meta' : 'ctrl'" /><UKbd value="K" />
+    </UButton>
+    <div class="flex items-center gap-2" role="status">
       <UBadge v-if="live.daemon.state === 'running'" color="success" variant="subtle" icon="i-lucide-activity" :label="t('AppToolbar.running')" />
       <UBadge v-else-if="live.daemon.state === 'connecting'" color="neutral" variant="subtle" icon="i-lucide-loader-circle" :label="t('AppToolbar.connecting')" :ui="{ leadingIcon: 'animate-spin motion-reduce:animate-none' }" />
       <template v-else>
