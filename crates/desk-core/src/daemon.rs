@@ -228,7 +228,16 @@ impl Daemon {
             return Err(Error::new(format!("{name} runs: shade-desk down {name} first")));
         }
         let site = self.site(name)?;
-        agent::remove(&site)?;
+        let others: Vec<Site> = self
+            .registry
+            .lock()
+            .expect("registry")
+            .sites
+            .iter()
+            .filter(|other| other.name != name)
+            .cloned()
+            .collect();
+        agent::remove(&site, &others)?;
         if data {
             let _services = self.services.lock().await;
             let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());

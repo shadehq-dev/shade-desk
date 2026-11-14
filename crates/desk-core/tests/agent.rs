@@ -76,7 +76,7 @@ fn it_writes_the_server_and_the_section_and_takes_them_out_again() {
     );
 
     // Files Desk made go entirely.
-    remove(&site).unwrap();
+    remove(&site, &[]).unwrap();
     assert!(!mcp_json(&site).exists() && !instructions(&site).exists());
 }
 
@@ -97,7 +97,7 @@ fn the_developers_own_servers_and_instructions_stay() {
     assert_eq!(json["mcpServers"]["other"]["command"], "x");
     assert!(json["mcpServers"]["shade-desk"].is_object());
 
-    remove(&site).unwrap();
+    remove(&site, &[]).unwrap();
     let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(mcp_json(&site)).unwrap()).unwrap();
     assert_eq!(
         json,
@@ -186,4 +186,50 @@ fn git_never_sees_desks_files_in_a_checkout_or_its_worktrees() {
     assert_eq!(desk_core::agent::exclude_file(&plain.folder).unwrap(), None);
     write(&plain, Path::new("shade-desk")).unwrap();
     assert!(mcp_json(&plain).is_file());
+}
+
+#[test]
+fn the_exclude_lines_go_with_the_last_site_that_needs_them() {
+    if std::process::Command::new("git").arg("--version").output().is_err() {
+        eprintln!("skipped: needs git");
+        return;
+    }
+    let dir = TempDir::new();
+    let main = site(dir.path(), true);
+    git(&main.folder, &["init", "-q"]);
+    git(
+        &main.folder,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.org",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ],
+    );
+    let worktree = dir.path().join("wt");
+    git(
+        &main.folder,
+        &["worktree", "add", "-q", "--detach", worktree.to_str().unwrap()],
+    );
+    let other = desk_core::registry::Site {
+        name: "wt".into(),
+        folder: worktree,
+        ..main.clone()
+    };
+    let exclude = main.folder.join(".git/info/exclude");
+    let before = std::fs::read_to_string(&exclude).unwrap();
+    write(&main, Path::new("shade-desk")).unwrap();
+    write(&other, Path::new("shade-desk")).unwrap();
+
+    // The worktree still runs under Desk: the lines stay.
+    remove(&main, std::slice::from_ref(&other)).unwrap();
+    assert!(std::fs::read_to_string(&exclude).unwrap().contains("/.mcp.json"));
+    // The last one: git's own lines are as they were.
+    remove(&other, &[]).unwrap();
+    assert_eq!(std::fs::read_to_string(&exclude).unwrap(), before);
 }
