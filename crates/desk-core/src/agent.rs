@@ -34,6 +34,10 @@ pub fn section(site: &Site) -> String {
     let name = &site.name;
     let admin = admin_url(name);
     let layout = match site.kind.frontend_dir(&site.folder) {
+        Some(_) if site.kind == crate::layout::Kind::Shade => format!(
+            "- Frontend: {}. Admin and API: {admin}.\n- This folder is SHADE itself; the frontend is in `site/`, a copy of one of SHADE's starters (its README says which files are for pages made in SHADE).",
+            frontend_url(name)
+        ),
         Some(_) => format!(
             "- Frontend: {}. Admin and API: {admin}.\n- SHADE is in `shade/`, the frontend in `site/`, the plugins in `plugins/`.",
             frontend_url(name)

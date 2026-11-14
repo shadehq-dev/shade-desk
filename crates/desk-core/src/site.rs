@@ -311,12 +311,22 @@ impl Values {
         ))
     }
 
-    /// The frontend (`astro dev`), for a site that has one, with the build token made at setup (`build_token`).
+    /// The frontend's dev server (`dev_server`), for a site that has one, with the build token made at setup
+    /// (`build_token`).
     pub fn frontend(&self, stored: &Stored) -> Result<Option<Spec>> {
         let Some(dir) = self.site.kind.frontend_dir(&self.site.folder) else {
             return Ok(None);
         };
-        let astro = node_bin(&dir, "astro", "astro")?;
+        let manifest = dir.join("package.json");
+        let text = std::fs::read_to_string(&manifest)?;
+        let json: serde_json::Value = serde_json::from_str(&text)?;
+        let server = dev_server(&json).ok_or_else(|| {
+            Error::new(format!(
+                "{} is no Astro, Next.js, Nuxt or SvelteKit site Desk knows how to start",
+                dir.display()
+            ))
+        })?;
+        let program = node_bin(&dir, server.package, server.bin)?;
         let env = vec![
             ("SHADE_API_URL".into(), format!("http://localhost:{}", self.ports.api)),
             (
@@ -326,15 +336,11 @@ impl Values {
             ("SHADE_USER_URL".into(), admin_url(&self.site.name)),
             ("SHADE_MEDIA_BASE_URL".into(), String::new()),
             ("SHADE_DEV_PLUGINS".into(), self.dev_plugins.clone()),
+            // Astro's starter: its links' address, instead of asking SHADE for its Site URL.
+            ("SITE_URL".into(), frontend_url(&self.site.name)),
         ];
-        let args = vec![
-            astro.into(),
-            "dev".into(),
-            "--port".into(),
-            self.ports.frontend.to_string().into(),
-            "--host".into(),
-            "127.0.0.1".into(),
-        ];
+        let mut args: Vec<std::ffi::OsString> = vec![program.into()];
+        args.extend(server.args(self.ports.frontend).into_iter().map(Into::into));
         Ok(Some(self.spec("site", "node", args, dir, env)))
     }
 
@@ -529,6 +535,55 @@ impl Values {
             None,
         )?;
         stored.set(SEEDED, "done")
+    }
+}
+
+/// How a frontend's dev server starts: the package whose program it is, and that program's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DevServer {
+    pub package: &'static str,
+    pub bin: &'static str,
+    host_flag: &'static str,
+    /// Fails on a taken port instead of moving to another.
+    strict: bool,
+}
+
+impl DevServer {
+    /// Its arguments for the site's frontend port, on this machine only.
+    pub fn args(&self, port: u16) -> Vec<String> {
+        let mut args = vec!["dev".to_string(), "--port".to_string(), port.to_string()];
+        if self.strict {
+            args.push("--strictPort".to_string());
+        }
+        args.extend([self.host_flag.to_string(), "127.0.0.1".to_string()]);
+        args
+    }
+}
+
+/// The dev server of a frontend, from its `package.json`'s dependencies: Astro (the workspace's site and SHADE's
+/// starter), Next.js, Nuxt or SvelteKit (Vite's).
+pub fn dev_server(manifest: &serde_json::Value) -> Option<DevServer> {
+    let has = |name: &str| {
+        ["dependencies", "devDependencies"]
+            .iter()
+            .any(|field| manifest[field].get(name).is_some())
+    };
+    let server = |package, bin, host_flag, strict| DevServer {
+        package,
+        bin,
+        host_flag,
+        strict,
+    };
+    if has("astro") {
+        Some(server("astro", "astro", "--host", false))
+    } else if has("next") {
+        Some(server("next", "next", "--hostname", false))
+    } else if has("nuxt") {
+        Some(server("nuxt", "nuxt", "--host", false))
+    } else if has("@sveltejs/kit") {
+        Some(server("vite", "vite", "--host", true))
+    } else {
+        None
     }
 }
 

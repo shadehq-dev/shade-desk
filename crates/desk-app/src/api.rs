@@ -245,11 +245,15 @@ commands! {
         };
         shade_desk::browser::open(&url).map_err(|error| error.to_string())
     }
-    /// A new site: SHADE cloned into Desk's checkouts with its packages, then added. Minutes.
-    fn new_site(desk, name: String) -> () {
+    /// A new site: SHADE cloned into Desk's checkouts with its packages and, when one is chosen, a starter as its
+    /// frontend, then added. Minutes.
+    fn new_site(desk, name: String, starter: Option<String>) -> () {
         let name = name.trim().to_string();
         desk_core::registry::check_name(&name).map_err(|error| error.to_string())?;
-        desk.link.call(Method::POST, "/sites/new", Some(&serde_json::json!({ "name": name }))).await.map(|_| ())
+        if let Some(starter) = &starter {
+            desk_core::new_site::check_starter(starter).map_err(|error| error.to_string())?;
+        }
+        desk.link.call(Method::POST, "/sites/new", Some(&serde_json::json!({ "name": name, "starter": starter }))).await.map(|_| ())
     }
     /// Switches a running site's share link on or off; on, with its password to pass on.
     fn share(desk, site: String, on: bool) -> Option<ShareInfo> {

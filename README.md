@@ -29,7 +29,7 @@ the sites with their state and addresses, to start and stop, and each site's ove
 ports), logs (followed live, searchable), database (one read-only query, as a table), snapshots (take, restore with the
 site's name typed, delete), plugins (its own, and plugin folders linked to it) and services (Mail, Files and Services switched on and off,
 with links to the inbox and RustFS's console). A site's overview switches its share link and shows its address, user
-and password; New site clones SHADE as `shade-desk new` does. Settings lists the clients and adds one with its Coolify
+and password; New site clones SHADE as `shade-desk new` does, with a starter's frontend or none. Settings lists the clients and adds one with its Coolify
 token; a site's Client tab links it to one of a client's applications, pulls and pushes, each after the client's name
 is typed. Sites are added from a folder and
 removed with or without their data; a site's folder opens in the editor found (VS Code, Cursor, Zed…) or the file
@@ -65,7 +65,10 @@ shade-desk list
   `http://localhost:4780` lists the sites.
 - `shade-desk new <name>` makes a new site: SHADE cloned into Desk's `checkouts/<name>` (git uses your own access to
   `shadehq-dev/shade`, which is private until 0.1.0), its packages installed, and the site added. It has the API and
-  the admin; a frontend from SHADE's starters follows once SHADE has them.
+  the admin; `--starter astro|next|nuxt|sveltekit` also gives it a frontend: a copy of SHADE's starter for that
+  framework in the checkout's `site/` (kept out of its git), linked to the checkout's SDK packages until they are on
+  npm, with its own install (versions a week old, as SHADE's). Desk runs its dev server on the site's frontend port.
+  The starter's README lists the files only pages made in SHADE need.
 - The first `up` sets a site up: its database `desk_<site>` in Desk's own Postgres (127.0.0.1:5480), its Valkey number,
   the migrations and an admin, `admin@example.org`, whose generated password is in a `# shade-desk` block at the end of
   the site's `.env` (`shade/.env` in the workspace). Nothing else in that file changes, so `pnpm dev` keeps working.

@@ -376,14 +376,15 @@ impl Daemon {
         Ok(state)
     }
 
-    /// A new site: SHADE cloned into Desk's `checkouts/<name>` with its packages, then added (`new_site`). Minutes.
-    pub async fn new_site(&self, name: &str) -> Result<SiteState> {
+    /// A new site: SHADE cloned into Desk's `checkouts/<name>` with its packages and, when one is named, a starter as its
+    /// frontend, then added (`new_site`). Minutes.
+    pub async fn new_site(&self, name: &str, starter: Option<String>) -> Result<SiteState> {
         if self.site(name).is_ok() {
             return Err(Error::new(format!("A site is called \"{name}\" already")));
         }
         let folder = new_site::folder(&self.home, name)?;
         let target = folder.clone();
-        blocking(move || new_site::clone(&target)).await?;
+        blocking(move || new_site::clone(&target, starter.as_deref())).await?;
         self.add(&folder, Some(name))
     }
 
@@ -1751,7 +1752,7 @@ impl Daemon {
                 .and_then(|pushed| Ok(serde_json::to_value(pushed)?)),
             (&Method::POST, ["sites", "new"]) => match serde_json::from_slice::<NewRequest>(&body) {
                 Ok(request) => self
-                    .new_site(&request.name)
+                    .new_site(&request.name, request.starter)
                     .await
                     .and_then(|state| Ok(serde_json::to_value(state)?)),
                 Err(error) => Err(Error::new(error.to_string())),
@@ -1856,6 +1857,10 @@ pub struct ClientRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct NewRequest {
     pub name: String,
+    /// The framework of SHADE's starter its frontend is copied from (`new_site::STARTERS`); none for the API and admin
+    /// only.
+    #[serde(default)]
+    pub starter: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

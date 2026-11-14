@@ -30,3 +30,13 @@ fn a_shade_checkout_has_no_frontend_or_plugins() {
     assert_eq!(kind.frontend_dir(dir.path()), None);
     assert!(kind.dev_plugins(dir.path()).unwrap().is_empty());
 }
+
+#[test]
+fn a_shade_checkout_with_a_starter_has_its_frontend_in_site() {
+    let dir = TempDir::new();
+    fixtures::shade_checkout(dir.path());
+    fixtures::write(dir.path(), "site/package.json", "{}");
+    let kind = Kind::detect(dir.path()).unwrap();
+    assert_eq!(kind, Kind::Shade);
+    assert_eq!(kind.frontend_dir(dir.path()), Some(dir.path().join("site")));
+}
