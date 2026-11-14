@@ -46,6 +46,10 @@ fn check_identifier(name: &str) -> Result<()> {
         .ok_or_else(|| Error::new(format!("\"{name}\" is not a database name Desk makes")))
 }
 
+/// Columns the read role may not read, by name (a POSIX regular expression): passwords and their hashes, tokens
+/// (some stored as they are, such as a provider's OAuth tokens), secrets and sealed values, API keys.
+pub const SECRET_COLUMNS: &str = "^(password|password_hash|hash|token|token_hash|secret|secrets|private_key)$|_token$|^secret_|_secret$|_sealed$|(^|_)api_key$";
+
 /// The role that reads a site's database for `query_db`: `deskread_<site>`, which no site's own role can be (theirs
 /// start with `desk_`).
 pub fn read_role(database: &str) -> Result<String> {
@@ -176,6 +180,11 @@ impl Postgres {
 
     /// Runs `sql` as the superuser in the `postgres` database; returns its rows, `|`-separated.
     pub fn sql(&self, sql: &str) -> Result<String> {
+        self.sql_in("postgres", sql)
+    }
+
+    /// Runs `sql` as the superuser in `database` (`postgres`, or a site's checked by its caller).
+    fn sql_in(&self, database: &str, sql: &str) -> Result<String> {
         let mut psql = self.program("psql");
         psql.args([
             "-h",
@@ -185,7 +194,7 @@ impl Postgres {
             "-U",
             SUPERUSER,
             "-d",
-            "postgres",
+            database,
         ])
         .args(["-v", "ON_ERROR_STOP=1", "-X", "-q", "-t", "-A", "-f", "-"])
         .env("PGPASSWORD", self.superuser_password()?);
@@ -223,17 +232,42 @@ impl Postgres {
         Ok(())
     }
 
-    /// Makes the read role of a site's database, or gives it `password` (plans/d2-plan-2026-11-14.md, section 6): a
-    /// member of `pg_read_all_data` that may connect to that database alone, read-only by default, its statements
-    /// stopped after 10 seconds.
+    /// Makes the read role of a site's database, or gives it `password` (plans/d2-plan-2026-11-14.md, section 6): it
+    /// may connect to that database alone, read-only by default, its statements stopped after 10 seconds, and read
+    /// every column but those named like a secret (`SECRET_COLUMNS`). The grants are made again each time, so tables
+    /// and columns a migration added since are covered.
     pub fn ensure_read_role(&self, database: &str, password: &str) -> Result<()> {
         let role = read_role(database)?;
         check_password(password)?;
         let exists = self.sql(&format!("SELECT 1 FROM pg_roles WHERE rolname = '{role}';"))? == "1";
         let verb = if exists { "ALTER" } else { "CREATE" };
         self.sql(&format!(
-            "{verb} ROLE {role} LOGIN PASSWORD '{password}';\nGRANT pg_read_all_data TO {role};\nGRANT CONNECT ON DATABASE {database} TO {role};\nALTER ROLE {role} SET default_transaction_read_only = on;\nALTER ROLE {role} SET statement_timeout = '10s';"
+            "{verb} ROLE {role} LOGIN PASSWORD '{password}';\nGRANT CONNECT ON DATABASE {database} TO {role};\nALTER ROLE {role} SET default_transaction_read_only = on;\nALTER ROLE {role} SET statement_timeout = '10s';"
         ))?;
+        // Desk's first read roles were members of pg_read_all_data, which reads every column.
+        self.sql(&format!("REVOKE pg_read_all_data FROM {role};"))?;
+        self.sql_in(
+            database,
+            &format!(
+                "DO $grants$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT nspname FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg\\_%' LOOP
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO {role}', r.nspname);
+  END LOOP;
+  FOR r IN SELECT table_schema, table_name, column_name, column_name ~ '{SECRET_COLUMNS}' AS secret
+           FROM information_schema.columns
+           WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_schema NOT LIKE 'pg\\_%' LOOP
+    IF r.secret THEN
+      EXECUTE format('REVOKE SELECT (%I) ON %I.%I FROM {role}', r.column_name, r.table_schema, r.table_name);
+    ELSE
+      EXECUTE format('GRANT SELECT (%I) ON %I.%I TO {role}', r.column_name, r.table_schema, r.table_name);
+    END IF;
+  END LOOP;
+END
+$grants$;"
+            ),
+        )?;
         Ok(())
     }
 
@@ -260,7 +294,17 @@ impl Postgres {
         .args(["-X", "-q", "--csv", "-v", "ON_ERROR_STOP=1"])
         .args(["-c", "BEGIN READ ONLY", "-c", sql, "-c", "ROLLBACK"])
         .env("PGPASSWORD", password);
-        let rows = output(&mut psql, "the query")?;
+        let rows = output(&mut psql, "the query").map_err(|error| {
+            if error.0.contains("permission denied for") {
+                Error::new(format!(
+                    "{}\nDesk's read role reads no column named like a secret (password, hash, token, …_token, \
+secret…, …_sealed, api_key): name the columns you need instead of *.",
+                    error.0
+                ))
+            } else {
+                error
+            }
+        })?;
         // CSV's lines end with \r\n; `lines` takes either.
         let lines: Vec<&str> = rows.lines().collect();
         if lines.len() > max_lines {

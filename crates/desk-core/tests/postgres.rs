@@ -142,6 +142,48 @@ fn the_read_role_reads_its_sites_database_and_nothing_else() {
         // Another site's database is not its to connect to.
         assert!(psql_as(&postgres, "deskread_blog", "desk_shop", &read, "SELECT 1").is_err());
 
+        // A table a migration adds later, with secrets in it: readable once the grants are made again, but never its
+        // secret columns.
+        psql_as(
+            &postgres,
+            "desk_blog",
+            "desk_blog",
+            &blog,
+            "CREATE TABLE users (name text, password_hash text, ip_hash text); \
+             CREATE TABLE accounts (name text, access_token text, secret_sealed text, api_key text); \
+             INSERT INTO users VALUES ('Noor', 'x', 'y'); INSERT INTO accounts VALUES ('github', 't', 's', 'k');",
+        )
+        .unwrap();
+        assert!(
+            postgres
+                .query("desk_blog", &read, "SELECT name FROM users", 200)
+                .is_err()
+        );
+        postgres.ensure_read_role("desk_blog", &read).unwrap();
+        assert_eq!(
+            postgres
+                .query("desk_blog", &read, "SELECT name, ip_hash FROM users", 200)
+                .unwrap(),
+            "name,ip_hash\nNoor,y"
+        );
+        assert_eq!(
+            postgres
+                .query("desk_blog", &read, "SELECT name FROM accounts", 200)
+                .unwrap(),
+            "name\ngithub"
+        );
+        for secret in [
+            "SELECT * FROM users",
+            "SELECT password_hash FROM users",
+            "SELECT access_token FROM accounts",
+            "SELECT secret_sealed FROM accounts",
+            "SELECT api_key FROM accounts",
+            "SELECT count(*) FROM accounts WHERE access_token = 't'",
+        ] {
+            let error = postgres.query("desk_blog", &read, secret, 200).unwrap_err();
+            assert!(error.0.contains("name the columns you need"), "{secret}: {error}");
+        }
+
         postgres.drop_database("desk_blog").unwrap();
         assert_eq!(
             postgres
