@@ -207,10 +207,21 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Up { sites, attach } => {
             let names = pick(&home, sites, |_| true).await?;
-            let mut failed = false;
+            // Started at once (the daemon starts the shared Postgres and Valkey once); each reported as it is up.
+            client::start(&home).await?;
+            let mut starting = tokio::task::JoinSet::new();
             for name in &names {
                 println!("Starting {name}…");
-                match client::call(&home, Method::POST, &format!("/sites/{name}/up"), None).await {
+                let (home, name) = (home.clone(), name.clone());
+                starting.spawn(async move {
+                    let answer = client::call(&home, Method::POST, &format!("/sites/{name}/up"), None).await;
+                    (name, answer)
+                });
+            }
+            let mut failed = false;
+            while let Some(joined) = starting.join_next().await {
+                let (name, answer) = joined.map_err(|error| Error::new(error.to_string()))?;
+                match answer {
                     Ok(value) => print_site(&serde_json::from_value(value)?),
                     Err(error) => {
                         failed = true;
