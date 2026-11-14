@@ -34,7 +34,10 @@ const failed = computed(() => props.site.state === 'failed')
       <h2 id="processes" class="text-sm font-semibold text-highlighted">
         {{ t('pages.site.overview.processes') }}
       </h2>
-      <UTable :data="site.processes" :columns="columns" :empty="t('pages.site.overview.notRunning')" class="rounded-md border border-default" />
+      <UTable v-if="site.processes.length" :data="site.processes" :columns="columns" class="rounded-md border border-default" />
+      <p v-else class="text-ui text-muted">
+        {{ t('pages.site.overview.notRunning') }}
+      </p>
     </section>
   </div>
 </template>
