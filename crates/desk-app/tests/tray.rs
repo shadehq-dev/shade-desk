@@ -12,6 +12,7 @@ fn site(name: &str, state: State, frontend: bool) -> Site {
         processes: Vec::<Process>::new(),
         services: Vec::new(),
         share: None,
+        remote: None,
     }
 }
 

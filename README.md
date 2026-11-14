@@ -29,7 +29,9 @@ the sites with their state and addresses, to start and stop, and each site's ove
 ports), logs (followed live, searchable), database (one read-only query, as a table), snapshots (take, restore with the
 site's name typed, delete), plugins (its own, and plugin folders linked to it) and services (Mail, Files and Services switched on and off,
 with links to the inbox and RustFS's console). A site's overview switches its share link and shows its address, user
-and password; New site clones SHADE as `shade-desk new` does. Sites are added from a folder and
+and password; New site clones SHADE as `shade-desk new` does. Settings lists the clients and adds one with its Coolify
+token; a site's Client tab links it to one of a client's applications, pulls and pushes, each after the client's name
+is typed. Sites are added from a folder and
 removed with or without their data; a site's folder opens in the editor found (VS Code, Cursor, Zed…) or the file
 manager. An agent's migrate, restore or reset waits for the site's name typed in the window when its client cannot ask.
 A tray icon lists the sites, to open, start and stop them. It starts the daemon itself (`shade-desk`, beside the app)
