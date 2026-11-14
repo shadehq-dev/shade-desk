@@ -82,6 +82,8 @@ pub struct Daemon {
     runs: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Run>>>>,
     token: String,
     shutdown: Notify,
+    /// Held while Desk's Postgres and Valkey are made or started, so sites started at once never run `initdb` twice.
+    services: tokio::sync::Mutex<()>,
 }
 
 /// Whether a process that answered `status` is up: the API once its health is 200; the admin and the frontend on any
@@ -123,6 +125,7 @@ impl Daemon {
             runs: Mutex::new(HashMap::new()),
             token: secrets::random_hex(32)?,
             shutdown: Notify::new(),
+            services: tokio::sync::Mutex::new(()),
             home,
         })
     }
@@ -197,6 +200,7 @@ impl Daemon {
         }
         let site = self.site(name)?;
         if data {
+            let _services = self.services.lock().await;
             let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
             tokio::task::spawn_blocking(move || site::remove_data(&home, &site, &postgres, &valkey))
                 .await
@@ -339,10 +343,18 @@ impl Daemon {
         let (home, site_owned) = (self.home.clone(), site.clone());
         let postgres = self.postgres.clone();
         let valkey = self.valkey.clone();
+        {
+            let _services = self.services.lock().await;
+            let (postgres, valkey) = (postgres.clone(), valkey.clone());
+            tokio::task::spawn_blocking(move || -> Result<()> {
+                postgres.init()?;
+                postgres.start()?;
+                valkey.start()
+            })
+            .await
+            .map_err(|error| Error::new(error.to_string()))??;
+        }
         let (values, mut stored) = tokio::task::spawn_blocking(move || -> Result<(Values, Stored)> {
-            postgres.init()?;
-            postgres.start()?;
-            valkey.start()?;
             let mut stored = Stored::load(&home, &site_owned.name)?;
             let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
             site::set_up(&values, &mut stored, &postgres, &valkey)?;
