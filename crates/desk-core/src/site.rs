@@ -250,19 +250,14 @@ impl Values {
         }
     }
 
-    /// The API: `node --watch src/server.ts` in `apps/api`, as its `pnpm dev` runs it, but watching the site's own
-    /// sources only (`watch_paths`).
+    /// The API: `src/server.ts` in `apps/api`, as its `pnpm dev` runs it, started again by `API_WATCH` when one of the
+    /// site's own sources changes (`watch_paths`).
     pub fn api(&self) -> Spec {
         let mut env = self.shade_env();
         env.push(("PORT".into(), self.ports.api.to_string()));
         env.push(("HOST".into(), "127.0.0.1".into()));
-        let mut args: Vec<std::ffi::OsString> = vec!["--watch".into()];
-        for path in self.watch_paths() {
-            let mut arg = std::ffi::OsString::from("--watch-path=");
-            arg.push(path);
-            args.push(arg);
-        }
-        args.push("src/server.ts".into());
+        let mut args: Vec<std::ffi::OsString> = vec!["-e".into(), API_WATCH.into(), "src/server.ts".into()];
+        args.extend(self.watch_paths().into_iter().map(Into::into));
         self.spec("api", "node", args, self.shade_dir.join("apps/api"), env)
     }
 
@@ -537,6 +532,46 @@ impl Values {
         stored.set(SEEDED, "done")
     }
 }
+
+/// Node, running `argv[1]` and starting it again when a file under `argv[2..]` changes: what `node --watch` does, but a
+/// change is a new modification time or size. Windows also reports a read as a change when the drive keeps last-access
+/// times (on by default on many), so with `node --watch` every process reading SHADE's sources (the admin's and the
+/// frontend's dev servers, the API itself, a virus scanner) restarted the API, a request in between failing.
+pub const API_WATCH: &str = r"
+const { spawn } = require('node:child_process'), { watch, statSync, readdirSync } = require('node:fs'), { join } = require('node:path')
+const [entry, ...paths] = process.argv.slice(1)
+const stamp = path => { try { const found = statSync(path); return found.isDirectory() ? 'folder' : `${found.mtimeMs}:${found.size}` } catch { return null } }
+const known = new Map()
+const note = path => { const now = stamp(path); if (now === 'folder') { for (const name of readdirSync(path)) note(join(path, name)) } else if (now) known.set(path, now) }
+paths.forEach(note)
+let child = null, timer = null
+const start = () => {
+  const started = spawn(process.execPath, [entry], { stdio: 'inherit' })
+  child = started
+  started.on('exit', code => { if (child === started) console.log(`Failed running '${entry}' (exit ${code}). Waiting for file changes before restarting...`) })
+}
+const restart = file => {
+  console.log(`Change detected in '${file}'`)
+  clearTimeout(timer)
+  timer = setTimeout(() => {
+    console.log(`Restarting '${entry}'`)
+    const old = child
+    child = null
+    if (old.exitCode === null && old.signalCode === null) { old.once('exit', start); old.kill() } else start()
+  }, 100)
+}
+for (const path of paths) {
+  const folder = stamp(path) === 'folder'
+  watch(path, { recursive: folder }, (_, name) => {
+    const file = folder && name ? join(path, name) : path
+    const now = stamp(file)
+    if (now === 'folder' || now === known.get(file) || (now === null && !known.has(file))) return
+    if (now === null) known.delete(file); else known.set(file, now)
+    restart(file)
+  })
+}
+start()
+";
 
 /// How a frontend's dev server starts: the package whose program it is, and that program's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

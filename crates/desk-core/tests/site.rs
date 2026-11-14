@@ -156,13 +156,9 @@ fn every_process_gets_the_sites_own_values() {
     assert!(values.redis_url.ends_with("@127.0.0.1:5481/0"));
 
     let api = values.api();
-    assert_eq!(api.args.first().unwrap(), "--watch");
-    assert_eq!(api.args.last().unwrap(), "src/server.ts");
-    assert!(
-        api.args
-            .iter()
-            .any(|arg| arg.to_string_lossy().starts_with("--watch-path="))
-    );
+    // Desk's watcher, the entry, then the sources it watches (`watch_paths`).
+    assert_eq!(api.args[..3], ["-e", desk_core::site::API_WATCH, "src/server.ts"]);
+    assert_eq!(api.args[3..].len(), values.watch_paths().len());
     assert_eq!(api.cwd, site.folder.join("shade/apps/api"));
     assert_eq!(env(&api, "PORT"), "5500");
     assert_eq!(env(&api, "SHADE_API_URL"), "http://admin.ws.localhost:4780");
@@ -354,4 +350,83 @@ fn each_starters_dev_server_runs_on_the_sites_port_only() {
         ["dev", "--port", "5502", "--strictPort", "--host", "127.0.0.1"]
     );
     assert!(dev_server(&manifest("gatsby")).is_none());
+}
+
+/// How often the fake API wrote its start into `starts.txt`.
+fn starts(file: &Path) -> usize {
+    std::fs::read_to_string(file).map_or(0, |text| text.lines().count())
+}
+
+/// Waits up to 20 seconds for `count` starts.
+fn wait_for_starts(file: &Path, count: usize) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while starts(file) < count && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(
+        starts(file),
+        count,
+        "the API started {} times, not {count}",
+        starts(file)
+    );
+}
+
+#[test]
+fn the_api_restarts_when_a_source_changes_and_never_when_one_is_read() {
+    let dir = TempDir::new();
+    let (home, site) = workspace_site(dir.path());
+    let shade = site.folder.join("shade");
+    let source = shade.join("shade/kernel/a.ts");
+    fixtures::write(&shade, "shade/kernel/a.ts", "export const a = 1\n");
+    // The fake API notes each start, then keeps running as the real one does.
+    fixtures::write(
+        &shade,
+        "apps/api/src/server.ts",
+        "import { appendFileSync } from 'node:fs'\nappendFileSync('starts.txt', 'started\\n')\nsetInterval(() => {}, 1000)\n",
+    );
+    let postgres = Postgres::new(home.postgres_dir());
+    let valkey = Valkey::new(home.root().join("valkey"));
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    let api = Values::new(&home, &site, &postgres, &valkey, &mut stored)
+        .unwrap()
+        .api();
+    let starts_file = api.cwd.join("starts.txt");
+    let mut child = std::process::Command::new(&api.program)
+        .args(&api.args)
+        .current_dir(&api.cwd)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let result = std::panic::catch_unwind(|| {
+        wait_for_starts(&starts_file, 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        // Windows reports a read of a file whose last access is old as a change (last-access updates are on by
+        // default on many drives): another process reading SHADE's sources must not restart the API.
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+        std::fs::File::options()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_accessed(old))
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::fs::read(&source).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert_eq!(starts(&starts_file), 1, "a read restarted the API");
+        // A real change does.
+        std::fs::write(&source, "export const a = 2\n").unwrap();
+        wait_for_starts(&starts_file, 2);
+    });
+    if cfg!(windows) {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .output();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+    }
 }
