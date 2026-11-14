@@ -6,19 +6,65 @@ mod fixtures;
 use desk_core::daemon::{Daemon, DaemonInfo};
 use desk_core::home::Home;
 use fixtures::{TempDir, write};
-use rmcp::model::{CallToolRequestParams, CallToolResult, ClientConfig};
-use rmcp::service::RunningService;
-use rmcp::{ClientHandler, RoleClient, ServiceExt};
+use rmcp::model::{
+    CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, ElicitRequestParams, ElicitResult,
+    ElicitationAction, Implementation, InitializeResult, ProtocolVersion, ServerCapabilities,
+};
+use rmcp::service::{RequestContext, RunningService, serve_directly};
+use rmcp::{ClientHandler, ErrorData, RoleClient, RoleServer, ServiceExt};
 use shade_desk::mcp::Desk;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// A client that cannot ask the developer anything (no elicitation).
+/// An MCP client: one that cannot ask the developer anything (the default), or one that can and answers with
+/// `answer` typed (or declines, without one), counting the questions.
 #[derive(Clone, Default)]
-struct Client;
+struct Client {
+    can_ask: bool,
+    answer: Option<&'static str>,
+    asked: Arc<AtomicUsize>,
+    question: Arc<std::sync::Mutex<String>>,
+}
+
+impl Client {
+    fn answering(answer: Option<&'static str>) -> Client {
+        Client {
+            can_ask: true,
+            answer,
+            ..Client::default()
+        }
+    }
+
+    fn config(&self, protocol: ProtocolVersion) -> ClientConfig {
+        let capabilities = if self.can_ask {
+            ClientCapabilities::builder().enable_elicitation().build()
+        } else {
+            ClientCapabilities::default()
+        };
+        ClientConfig::new(capabilities, Implementation::new("desk-test", "0")).with_protocol_version(protocol)
+    }
+}
 
 impl ClientHandler for Client {
     fn get_info(&self) -> ClientConfig {
-        ClientConfig::default()
+        self.config(ProtocolVersion::V_2025_11_25)
+    }
+
+    async fn create_elicitation(
+        &self,
+        request: ElicitRequestParams,
+        _context: RequestContext<RoleClient>,
+    ) -> Result<ElicitResult, ErrorData> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        if let ElicitRequestParams::FormElicitationParams { message, .. } = request {
+            *self.question.lock().unwrap() = message;
+        }
+        Ok(match self.answer {
+            Some(name) => {
+                ElicitResult::new(ElicitationAction::Accept).with_content(serde_json::json!({ "site": name }))
+            }
+            None => ElicitResult::new(ElicitationAction::Decline),
+        })
     }
 }
 
@@ -29,8 +75,15 @@ struct Setup {
 }
 
 /// A daemon knowing one site, `blog` (a SHADE checkout, so without a frontend), its control API on a free port and
-/// written to `daemon.json` as `daemon run` writes it; and the MCP server started for `blog`.
+/// written to `daemon.json` as `daemon run` writes it; and the MCP server started for `blog`, talking with a client
+/// that cannot ask.
 async fn setup() -> Setup {
+    setup_with(Client::default(), None).await
+}
+
+/// As `setup`, with `client`; with `protocol`, the two agree on it without initializing (2026-07-28 has no
+/// initialization), else they initialize as a 2025-11-25 client does.
+async fn setup_with(client: Client, protocol: Option<ProtocolVersion>) -> Setup {
     let dir = TempDir::new();
     let folder = dir.path().join("blog");
     fixtures::shade_checkout(&folder);
@@ -48,12 +101,24 @@ async fn setup() -> Setup {
 
     let (server_side, client_side) = tokio::io::duplex(64 * 1024);
     let server = Desk::new(home.clone(), Some("blog".into())).unwrap();
-    tokio::spawn(async move {
-        if let Ok(running) = server.serve(server_side).await {
-            let _ = running.waiting().await;
+    let client = match protocol {
+        Some(protocol) => {
+            let client_info = client.config(protocol.clone());
+            let running = serve_directly::<RoleServer, _, _, _, _>(server, server_side, Some(client_info));
+            tokio::spawn(running.waiting());
+            let mut server_info = InitializeResult::new(ServerCapabilities::builder().enable_tools().build());
+            server_info.protocol_version = protocol;
+            serve_directly::<RoleClient, _, _, _, _>(client, client_side, Some(server_info.into()))
         }
-    });
-    let client = Client.serve(client_side).await.unwrap();
+        None => {
+            tokio::spawn(async move {
+                if let Ok(running) = server.serve(server_side).await {
+                    let _ = running.waiting().await;
+                }
+            });
+            client.serve(client_side).await.unwrap()
+        }
+    };
     Setup {
         _dir: dir,
         home,
@@ -95,9 +160,13 @@ async fn it_lists_its_tools() {
         [
             "doctor",
             "list_sites",
+            "migrate",
             "open_url",
+            "reset",
             "restart",
+            "restore",
             "site_status",
+            "snapshot",
             "start",
             "stop",
             "tail_logs"
@@ -154,4 +223,82 @@ async fn it_gives_a_sites_address_without_opening_it() {
     let result = call(&setup, "open_url", serde_json::json!({ "open": false })).await;
     // A SHADE checkout has no frontend: its admin.
     assert_eq!(text(&result), "http://admin.blog.localhost:4780");
+}
+
+/// `migrate` of `blog`, which is not set up: once the developer said yes, the daemon answers that it is not set up, so
+/// that answer means the tool got past the question.
+const GOT_PAST_THE_QUESTION: &str = "blog is not set up yet";
+
+#[tokio::test]
+async fn a_client_that_cannot_ask_is_refused_before_anything_happens() {
+    for protocol in [None, Some(ProtocolVersion::V_2026_07_28)] {
+        let setup = setup_with(Client::default(), protocol).await;
+        let result = call(&setup, "migrate", serde_json::json!({})).await;
+        assert!(failed(&result));
+        assert!(text(&result).contains("cannot ask the developer"), "{}", text(&result));
+    }
+}
+
+#[tokio::test]
+async fn the_developer_types_the_sites_name_to_go_on() {
+    for protocol in [None, Some(ProtocolVersion::V_2026_07_28)] {
+        let client = Client::answering(Some("blog"));
+        let (asked, question) = (client.asked.clone(), client.question.clone());
+        let setup = setup_with(client, protocol.clone()).await;
+        let result = call(&setup, "migrate", serde_json::json!({})).await;
+        assert!(
+            text(&result).contains(GOT_PAST_THE_QUESTION),
+            "{protocol:?}: {}",
+            text(&result)
+        );
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "{protocol:?}");
+        assert!(question.lock().unwrap().contains("runs the migrations for blog"));
+    }
+}
+
+#[tokio::test]
+async fn another_name_or_a_no_changes_nothing() {
+    for protocol in [None, Some(ProtocolVersion::V_2026_07_28)] {
+        let setup = setup_with(Client::answering(Some("shop")), protocol.clone()).await;
+        let result = call(&setup, "reset", serde_json::json!({})).await;
+        assert!(failed(&result));
+        assert!(
+            text(&result).contains("not the site's; nothing changed"),
+            "{protocol:?}: {}",
+            text(&result)
+        );
+
+        let setup = setup_with(Client::answering(None), protocol.clone()).await;
+        let result = call(&setup, "reset", serde_json::json!({})).await;
+        assert!(failed(&result));
+        assert!(
+            text(&result).contains("did not confirm"),
+            "{protocol:?}: {}",
+            text(&result)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_snapshot_that_is_not_there_is_not_asked_about() {
+    let client = Client::answering(Some("blog"));
+    let asked = client.asked.clone();
+    let setup = setup_with(client, None).await;
+    let result = call(&setup, "restore", serde_json::json!({ "id": "20261114-153012" })).await;
+    assert!(
+        text(&result).contains("blog has no snapshot 20261114-153012"),
+        "{}",
+        text(&result)
+    );
+    let result = call(&setup, "restore", serde_json::json!({ "id": "../../x" })).await;
+    assert!(text(&result).contains("is not a snapshot's id"), "{}", text(&result));
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_site_that_is_not_set_up_has_no_snapshots_yet() {
+    let setup = setup().await;
+    let status: serde_json::Value =
+        serde_json::from_str(&text(&call(&setup, "site_status", serde_json::json!({})).await)).unwrap();
+    assert_eq!(status["snapshots"], serde_json::json!([]));
 }

@@ -2,16 +2,21 @@
 //! as the command line is, and for operations only: a site's content goes through SHADE's own `/api/mcp`. Nothing
 //! secret is ever in what a tool answers.
 
+use crate::confirm::{self, Answer};
 use crate::{browser, client, logs};
 use desk_core::daemon::{SiteState, log_tail};
 use desk_core::home::Home;
 use desk_core::registry::check_name;
+use desk_core::snapshot::check_id;
 use desk_core::{Error, doctor};
 use hyper::Method;
 use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::tool::InputResponses as ToolInputResponses;
 use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{CallToolResponse, InputResponses};
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::schemars::JsonSchema;
+use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use serde::Deserialize;
 
@@ -68,11 +73,28 @@ pub struct OpenArgs {
     pub open: Option<bool>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct SnapshotArgs {
+    /// The site's name; left out, the site this server was started for.
+    pub site: Option<String>,
+    /// What the snapshot is for, in a few words.
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct RestoreArgs {
+    /// The site's name; left out, the site this server was started for.
+    pub site: Option<String>,
+    /// The snapshot's id, as site_status lists it.
+    pub id: String,
+}
+
 #[derive(Clone)]
 pub struct Desk {
     home: Home,
     site: Option<String>,
-    #[expect(dead_code, reason = "read by the code #[tool_handler] writes")]
     tool_router: ToolRouter<Desk>,
 }
 
@@ -98,7 +120,7 @@ impl Desk {
         Ok(Desk {
             home,
             site,
-            tool_router: Desk::tool_router(),
+            tool_router: Desk::tool_router() + Desk::data_router(),
         })
     }
 
@@ -127,6 +149,50 @@ impl Desk {
 
     async fn site_call(&self, name: &str, action: &str) -> desk_core::Result<serde_json::Value> {
         client::call(&self.home, Method::POST, &format!("/sites/{name}/{action}"), None).await
+    }
+
+    async fn snapshots(&self, name: &str) -> desk_core::Result<serde_json::Value> {
+        client::call(&self.home, Method::GET, &format!("/sites/{name}/snapshots"), None).await
+    }
+
+    /// A tool that replaces a site's data: the site is checked to exist, the developer is asked (`confirm::ask`), and
+    /// only on their yes is `action` asked of the daemon.
+    async fn after_asking(
+        &self,
+        context: &RequestContext<RoleServer>,
+        responses: Option<&InputResponses>,
+        name: desk_core::Result<String>,
+        what: &str,
+        action: impl FnOnce(&str) -> String,
+    ) -> std::result::Result<CallToolResponse, ErrorData> {
+        let name = match name {
+            Ok(name) => name,
+            Err(error) => return answer(Err(error)).map(Into::into),
+        };
+        if let Err(error) = self.state(&name).await {
+            return answer(Err(error)).map(Into::into);
+        }
+        match confirm::ask(context, responses, &name, what).await {
+            Answer::Yes => answer(self.site_call(&name, &action(&name)).await).map(Into::into),
+            Answer::No(why) => answer(Err(Error::new(why))).map(Into::into),
+            Answer::Ask(question) => Ok(question.into()),
+        }
+    }
+
+    /// The site of a restore, once its snapshot `id` is known to be there.
+    async fn restorable(&self, site: Option<String>, id: &str) -> desk_core::Result<String> {
+        let name = self.site_name(site)?;
+        check_id(id)?;
+        let snapshots = self.snapshots(&name).await?;
+        let known = snapshots
+            .as_array()
+            .is_some_and(|snapshots| snapshots.iter().any(|snapshot| snapshot["id"] == id));
+        if !known {
+            return Err(Error::new(format!(
+                "{name} has no snapshot {id} (site_status lists them)"
+            )));
+        }
+        Ok(name)
     }
 
     fn logs(&self, args: LogArgs) -> desk_core::Result<serde_json::Value> {
@@ -188,7 +254,9 @@ impl Desk {
     async fn site_status(&self, Parameters(args): Parameters<SiteArgs>) -> ToolResult {
         let result = async {
             let name = self.site_name(args.site)?;
-            Ok(serde_json::to_value(self.state(&name).await?)?)
+            let mut status = serde_json::to_value(self.state(&name).await?)?;
+            status["snapshots"] = self.snapshots(&name).await?;
+            Ok(status)
         };
         answer(result.await)
     }
@@ -253,7 +321,83 @@ impl Desk {
     }
 }
 
-#[tool_handler]
+#[tool_router(router = data_router)]
+impl Desk {
+    #[tool(
+        description = "Takes a snapshot of a site: its database and uploaded files, under a label. site_status lists them; restore puts one back."
+    )]
+    async fn snapshot(&self, Parameters(args): Parameters<SnapshotArgs>) -> ToolResult {
+        let result = async {
+            let name = self.site_name(args.site)?;
+            let label = args.label.unwrap_or_else(|| "taken by an agent".into());
+            let body = serde_json::json!({ "label": label });
+            client::call(
+                &self.home,
+                Method::POST,
+                &format!("/sites/{name}/snapshots"),
+                Some(&body),
+            )
+            .await
+        };
+        answer(result.await)
+    }
+
+    #[tool(
+        description = "Puts a site's database and uploaded files back as a snapshot has them (site_status lists the snapshots). Asks the developer first; a snapshot of what is there is taken before."
+    )]
+    async fn restore(
+        &self,
+        Parameters(args): Parameters<RestoreArgs>,
+        context: RequestContext<RoleServer>,
+        ToolInputResponses(responses): ToolInputResponses,
+    ) -> std::result::Result<CallToolResponse, ErrorData> {
+        let name = self.restorable(args.site, &args.id).await;
+        let id = args.id;
+        let what = format!("restores snapshot {id}, replacing the database and uploaded files");
+        self.after_asking(&context, responses.as_ref(), name, &what, |_| {
+            format!("snapshots/{id}/restore")
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Runs SHADE's migrations on a site (core's, then its plugins' as the API starts again). Asks the developer first; a snapshot is taken before."
+    )]
+    async fn migrate(
+        &self,
+        Parameters(args): Parameters<SiteArgs>,
+        context: RequestContext<RoleServer>,
+        ToolInputResponses(responses): ToolInputResponses,
+    ) -> std::result::Result<CallToolResponse, ErrorData> {
+        let name = self.site_name(args.site);
+        self.after_asking(&context, responses.as_ref(), name, "runs the migrations", |_| {
+            "migrate".into()
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Sets a site up again from an empty database with a new admin: its content and uploaded files go. Asks the developer first; a snapshot is taken before."
+    )]
+    async fn reset(
+        &self,
+        Parameters(args): Parameters<SiteArgs>,
+        context: RequestContext<RoleServer>,
+        ToolInputResponses(responses): ToolInputResponses,
+    ) -> std::result::Result<CallToolResponse, ErrorData> {
+        let name = self.site_name(args.site);
+        self.after_asking(
+            &context,
+            responses.as_ref(),
+            name,
+            "resets the site to an empty database",
+            |_| "reset".into(),
+        )
+        .await
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
 impl ServerHandler for Desk {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())

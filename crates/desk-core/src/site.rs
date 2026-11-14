@@ -25,6 +25,8 @@ const APP_SECRET: &str = "APP_SECRET";
 const SETUP: &str = "SETUP";
 const BUILD_TOKEN: &str = "SHADE_API_TOKEN";
 const SEEDED: &str = "SEEDED";
+/// The keys that follow the database: a snapshot keeps them, `forget_setup` drops them.
+const SETUP_KEYS: [&str; 3] = [SETUP, BUILD_TOKEN, SEEDED];
 
 /// A site's ports, from its block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,7 +148,7 @@ impl Values {
             redis_url: valkey.url(site.slot)?,
             app_secret,
             dev_plugins: site.kind.dev_plugins(&site.folder)?.join(","),
-            uploads: dir.join("uploads"),
+            uploads: uploads_dir(home, &site.name),
             plugin_packages: dir.join("plugin-packages"),
             logs: home.logs_dir(&site.name),
             site: site.clone(),
@@ -317,6 +319,19 @@ impl Values {
         Ok(token)
     }
 
+    /// Core's migrations (`drizzle-kit migrate` in SHADE's `shade/`); plugins' run when the API starts. Blocking.
+    pub fn migrate(&self) -> Result<()> {
+        let core = self.shade_dir.join("shade");
+        let drizzle = node_bin(&core, "drizzle-kit", "drizzle-kit")?;
+        self.run_step(
+            "migrations (drizzle-kit migrate)",
+            core,
+            &[drizzle.into(), "migrate".into()],
+            self.shade_env(),
+            None,
+        )
+    }
+
     /// The workspace's sample site (`scripts/screenshots/sample.mjs`: Voorbeeld, a made-up bicycle repair shop, with the
     /// website and analytics plugins switched on), once, after the first setup, so the frontend has pages to show.
     /// Only a workspace has the script; other sites are left as they are. Blocking.
@@ -341,6 +356,31 @@ impl Values {
         )?;
         stored.set(SEEDED, "done")
     }
+}
+
+/// Where a site's uploaded files are (`STORAGE_LOCAL_ROOT`).
+pub fn uploads_dir(home: &Home, site: &str) -> PathBuf {
+    home.site_dir(site).join("uploads")
+}
+
+/// What `site.env` says of a site's setup, which belongs with its database: whether it is set up and seeded, and the
+/// build token (a row of that database). A snapshot keeps it.
+pub fn setup_state(stored: &Stored) -> Vec<(String, String)> {
+    SETUP_KEYS
+        .iter()
+        .filter_map(|key| stored.get(key).map(|value| (key.to_string(), value.to_string())))
+        .collect()
+}
+
+/// Puts back what `setup_state` gave; other keys are ignored.
+pub fn put_setup_state(stored: &mut Stored, state: &[(String, String)]) -> Result<()> {
+    for key in SETUP_KEYS {
+        match state.iter().find(|(name, _)| name == key) {
+            Some((_, value)) => stored.set(key, value)?,
+            None => stored.unset(key)?,
+        }
+    }
+    Ok(())
 }
 
 /// The site's `.env`, where Desk keeps its block.
@@ -406,10 +446,10 @@ pub fn remove_env_block(site: &Site) -> Result<()> {
 
 /// Makes the next `up` set the site up again from an empty database, keeping its secrets; its uploads go too.
 pub fn forget_setup(home: &Home, site: &str, stored: &mut Stored) -> Result<()> {
-    stored.unset(SETUP)?;
-    stored.unset(BUILD_TOKEN)?;
-    stored.unset(SEEDED)?;
-    let uploads = home.site_dir(site).join("uploads");
+    for key in SETUP_KEYS {
+        stored.unset(key)?;
+    }
+    let uploads = uploads_dir(home, site);
     if uploads.is_dir() {
         std::fs::remove_dir_all(uploads)?;
     }
@@ -449,22 +489,14 @@ pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey:
         postgres.ensure_database(&name, &password)?;
         return Ok(());
     }
-    stored.unset(SETUP)?;
-    stored.unset(BUILD_TOKEN)?;
-    stored.unset(SEEDED)?;
+    for key in SETUP_KEYS {
+        stored.unset(key)?;
+    }
     postgres.drop_database(&name)?;
     postgres.ensure_database(&name, &password)?;
     valkey.flush(values.site.slot)?;
 
-    let core = values.shade_dir.join("shade");
-    let drizzle = node_bin(&core, "drizzle-kit", "drizzle-kit")?;
-    values.run_step(
-        "migrations (drizzle-kit migrate)",
-        core,
-        &[drizzle.into(), "migrate".into()],
-        values.shade_env(),
-        None,
-    )?;
+    values.migrate()?;
 
     let admin_password = secrets::random_hex(16)?;
     write_env_block(&values.site, &admin_password)?;

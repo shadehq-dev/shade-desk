@@ -215,6 +215,38 @@ impl Postgres {
         Ok(())
     }
 
+    /// psql's, pg_dump's and pg_restore's arguments to reach a site's database as its own role.
+    fn as_site(&self, name: &str) -> Result<Vec<String>> {
+        check_identifier(name)?;
+        Ok(
+            ["-h", "127.0.0.1", "-p", &self.port.to_string(), "-U", name, "-d", name]
+                .map(str::to_string)
+                .to_vec(),
+        )
+    }
+
+    /// Dumps a site's database to `file` (pg_dump's own format), as the site's role, so its objects keep their owner.
+    pub fn dump(&self, name: &str, password: &str, file: &Path) -> Result<()> {
+        let mut pg_dump = self.program("pg_dump");
+        pg_dump
+            .args(self.as_site(name)?)
+            .args(["-Fc", "-f"])
+            .arg(file)
+            .env("PGPASSWORD", password);
+        output(&mut pg_dump, "a snapshot of the database (pg_dump)").map(|_| ())
+    }
+
+    /// Restores a dump into a site's database, which must be new and empty (`ensure_database` makes it), as its role.
+    pub fn restore(&self, name: &str, password: &str, file: &Path) -> Result<()> {
+        let mut pg_restore = self.program("pg_restore");
+        pg_restore
+            .args(self.as_site(name)?)
+            .args(["--no-owner", "--exit-on-error"])
+            .arg(file)
+            .env("PGPASSWORD", password);
+        output(&mut pg_restore, "restoring the database (pg_restore)").map(|_| ())
+    }
+
     /// The connection string a site's processes use.
     pub fn url(&self, name: &str, password: &str) -> String {
         format!("postgres://{name}:{password}@127.0.0.1:{}/{name}", self.port)
