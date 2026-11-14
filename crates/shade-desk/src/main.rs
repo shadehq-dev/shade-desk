@@ -377,7 +377,7 @@ async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCo
     if let Some(info) = &info {
         sites = sites_of(&client::call_running(info, Method::GET, "/status", None).await?)?;
         for site in &sites {
-            checks.extend(doctor::site(site).await);
+            checks.extend(doctor::site(home, site).await);
         }
     }
     for check in &checks {

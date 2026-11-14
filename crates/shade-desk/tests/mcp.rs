@@ -189,6 +189,7 @@ async fn it_tells_the_sites_and_uses_its_own_site_when_none_is_named() {
     assert!(!failed(&status), "{}", text(&status));
     let status: serde_json::Value = serde_json::from_str(&text(&status)).unwrap();
     assert_eq!(status["admin_url"], "http://admin.blog.localhost:4780");
+    assert_eq!(status["services"], serde_json::json!([]));
 
     let unknown = call(&setup, "site_status", serde_json::json!({ "site": "shop" })).await;
     assert!(failed(&unknown));
