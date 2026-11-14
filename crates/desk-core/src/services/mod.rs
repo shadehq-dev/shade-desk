@@ -2,13 +2,14 @@
 //! before its API and stopped after it.
 
 pub mod files;
+pub mod host;
 pub mod mail;
 
+use crate::Result;
 use crate::container::Container;
 use crate::home::Home;
 use crate::registry::{Service, Site};
-use crate::site::{Stored, files_keys};
-use crate::{Error, Result};
+use crate::site::{Stored, files_keys, services_token};
 
 /// The container of one of the site's services.
 pub fn container(home: &Home, site: &Site, service: Service) -> Result<Container> {
@@ -18,10 +19,15 @@ pub fn container(home: &Home, site: &Site, service: Service) -> Result<Container
             let mut stored = Stored::load(home, &site.name)?;
             Ok(files::container(home, site, files_keys(&mut stored)?))
         }
-        Service::Services => Err(Error::new(format!(
-            "Desk cannot run the {} service yet",
-            service.name()
-        ))),
+        Service::Services => {
+            let mut stored = Stored::load(home, &site.name)?;
+            Ok(host::container(
+                home,
+                site,
+                host::image(home)?,
+                services_token(&mut stored)?,
+            ))
+        }
     }
 }
 
@@ -30,7 +36,8 @@ pub fn container(home: &Home, site: &Site, service: Service) -> Result<Container
 fn named(home: &Home, site: &Site, service: Service) -> Result<Container> {
     match service {
         Service::Files => Ok(files::container(home, site, Default::default())),
-        other => container(home, site, other),
+        Service::Services => Ok(host::container(home, site, String::new(), String::new())),
+        Service::Mail => container(home, site, service),
     }
 }
 
@@ -70,9 +77,11 @@ pub fn start(home: &Home, site: &Site) -> Result<()> {
 /// Stops every service container the site has, switched on or not (one switched off while it ran stops too). Blocking.
 pub fn stop(home: &Home, site: &Site) -> Result<()> {
     for service in Service::ALL {
-        if let Ok(container) = named(home, site, service) {
-            container.stop()?;
+        let container = named(home, site, service)?;
+        if service == Service::Services {
+            host::stop_its_services(&container)?;
         }
+        container.stop()?;
     }
     Ok(())
 }
@@ -80,8 +89,13 @@ pub fn stop(home: &Home, site: &Site) -> Result<()> {
 /// Removes them, with the site (their data in its folder goes with it). Blocking.
 pub fn remove(home: &Home, site: &Site) -> Result<()> {
     for service in Service::ALL {
-        if let Ok(container) = named(home, site, service) {
-            container.remove()?;
+        let container = named(home, site, service)?;
+        if service == Service::Services {
+            host::stop_its_services(&container)?;
+        }
+        container.remove()?;
+        if service == Service::Services {
+            host::remove_volume(&container)?;
         }
     }
     Ok(())

@@ -4,4 +4,5 @@
 mod fixtures;
 
 mod files;
+mod host;
 mod mail;
