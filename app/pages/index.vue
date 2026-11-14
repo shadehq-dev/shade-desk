@@ -32,9 +32,9 @@ const { add } = useSites()
         <code class="mt-2 block font-mono text-highlighted">shade-desk add ../shade-workspace --name workspace</code>
       </template>
     </UEmpty>
-    <div v-if="live.daemon.state === 'running' && live.sites.length" class="flex justify-end">
-      <UButton icon="i-lucide-folder-plus" :label="t('pages.index.add')" color="neutral" variant="outline" @click="add" />
-    </div>
+    <Teleport defer to="#toolbar-actions">
+      <UButton v-if="live.daemon.state === 'running' && live.sites.length" class="ms-auto" size="sm" icon="i-lucide-folder-plus" :label="t('pages.index.add')" color="neutral" variant="outline" @click="add" />
+    </Teleport>
     <ul v-if="live.daemon.state === 'running' && live.sites.length" class="grid grid-cols-1 gap-3" :aria-label="t('pages.index.title')">
       <li v-for="site in live.sites" :key="site.name">
         <SiteCard :site="site" />

@@ -22,13 +22,13 @@ const tabs = computed<NavigationMenuItem[]>(() => [
 
 <template>
   <div v-if="current" class="flex h-full flex-col">
-    <div class="flex flex-wrap items-center gap-3 border-b border-default px-4 py-2">
+    <Teleport defer to="#toolbar-actions">
       <SiteStateBadge :state="current.state" />
       <div class="ms-auto flex flex-wrap gap-2">
         <SiteMenu :site="current" />
         <SiteButtons :site="current" />
       </div>
-    </div>
+    </Teleport>
     <UNavigationMenu :items="tabs" :aria-label="t('pages.site.tabs')" class="border-b border-default px-2" />
     <div class="min-h-0 flex-1 overflow-auto">
       <NuxtPage :site="current" />

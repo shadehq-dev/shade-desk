@@ -79,13 +79,9 @@ async function link(): Promise<void> {
         {{ t('pages.site.plugins.ownTitle') }}
       </h2>
       <ul v-if="plugins?.own.length" class="divide-y divide-default rounded-md border border-default">
-        <li v-for="plugin in plugins.own" :key="plugin.folder" class="px-3 py-2">
-          <p class="text-ui text-highlighted">
-            {{ plugin.name }}
-          </p>
-          <p class="truncate font-mono text-label text-muted" :title="plugin.folder">
-            {{ plugin.folder }}
-          </p>
+        <li v-for="plugin in plugins.own" :key="plugin.folder" class="flex items-baseline gap-3 px-3 py-2" :title="plugin.folder">
+          <span class="text-ui text-highlighted">{{ plugin.name }}</span>
+          <span class="truncate font-mono text-label text-muted">plugins/{{ plugin.name }}</span>
         </li>
       </ul>
       <p v-else class="text-ui text-muted">
