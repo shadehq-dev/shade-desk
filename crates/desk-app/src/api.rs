@@ -187,6 +187,15 @@ commands! {
         }
         desk.link.call(Method::POST, "/sites", Some(&serde_json::json!({ "folder": folder, "name": name }))).await.map(|_| ())
     }
+    /// The name a site in `folder` gets when none is given (the folder's, made a host name).
+    fn suggest_name(_desk, folder: String) -> String { Ok(desk_core::registry::name_from_folder(std::path::Path::new(&folder))) }
+    /// Why `name` cannot be a site's (taken, or not a host name), or null when it can.
+    fn check_site_name(desk, name: String) -> Option<String> {
+        if let Err(error) = desk_core::registry::check_name(&name) {
+            return Ok(Some(error.to_string()));
+        }
+        Ok(desk.link.live().site(&name).map(|_| format!("A site is called \"{name}\" already")))
+    }
     /// Forgets a stopped site; with `data`, also its database, Valkey number, uploads, logs and snapshots, only with
     /// the site's name typed.
     fn remove_site(desk, site: String, data: bool, typed: String) -> () {

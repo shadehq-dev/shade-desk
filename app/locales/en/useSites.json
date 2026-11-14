@@ -2,7 +2,7 @@
   "pickFolder": "Choose the site's folder",
   "addTitle": "Add a site",
   "addDescription": "{folder} becomes a site: SHADE's workspace (shade/ and site/) or a SHADE checkout (apps/api and apps/admin).",
-  "name": "Name (lowercase letters, digits and -; the folder's when left empty)",
+  "name": "Name (lowercase letters, digits and inner hyphens; it becomes the site's address)",
   "add": "Add",
   "added": "Site added",
   "addFailed": "The site was not added",

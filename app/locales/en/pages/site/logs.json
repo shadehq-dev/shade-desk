@@ -10,5 +10,17 @@
   },
   "matching": "{count} of {total} lines",
   "ended": "The log stopped following: the daemon stopped.",
-  "label": "The {process} log of {site}"
+  "label": "The {process} log of {site}",
+  "pause": "Pause",
+  "resume": "Resume",
+  "copy": "Copy",
+  "copied": {
+    "one": "{count} line copied",
+    "other": "{count} lines copied"
+  },
+  "copyFailed": "Not copied",
+  "waiting": {
+    "one": "{count} new line waiting",
+    "other": "{count} new lines waiting"
+  }
 }

@@ -1,0 +1,14 @@
+{
+  "label": "Starting {site}",
+  "database": "Database",
+  "api": "API",
+  "sample": "Sample site",
+  "admin": "Admin",
+  "frontend": "Frontend",
+  "elapsed": "Starting for {time}; a first start takes a few minutes.",
+  "seconds": {
+    "one": "{count} second",
+    "other": "{count} seconds"
+  },
+  "minutes": "{minutes}:{seconds} minutes"
+}

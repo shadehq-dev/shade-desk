@@ -43,17 +43,25 @@ if (import.meta.client && !tauri()) {
 export async function listen(handler: (news: News) => void): Promise<() => void> {
   const app = tauri()
   if (app) return app.event.listen<News>('desk', event => handler(event.payload))
-  // The development bridge's server-sent events, read with fetch (an EventSource cannot send the x-desk header).
+  // The development bridge's server-sent events, read with fetch (an EventSource cannot send the x-desk header). The
+  // bridge says something every 15 seconds; a stream quiet for longer (the dev server's proxy hung while the app was
+  // still starting) is dropped and opened again.
   const stop = new AbortController()
   void (async () => {
     while (!stop.signal.aborted) {
+      const attempt = new AbortController()
+      const quit = () => attempt.abort()
+      stop.signal.addEventListener('abort', quit)
+      let watchdog = setTimeout(quit, 20000)
       try {
-        const answer = await fetch('/__desk/events', { headers: { 'x-desk': '1' }, signal: stop.signal })
-        if (!answer.body) throw new Error('no stream')
+        const answer = await fetch('/__desk/events', { headers: { 'x-desk': '1' }, signal: attempt.signal })
+        if (!answer.ok || !answer.body) throw new Error('no stream')
         const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader()
         let buffer = ''
         for (;;) {
           const { value, done } = await reader.read()
+          clearTimeout(watchdog)
+          watchdog = setTimeout(quit, 20000)
           if (done) break
           buffer += value
           let end: number
@@ -65,6 +73,8 @@ export async function listen(handler: (news: News) => void): Promise<() => void>
           }
         }
       } catch { /* the app is starting or restarting: try again */ }
+      clearTimeout(watchdog)
+      stop.signal.removeEventListener('abort', quit)
       if (!stop.signal.aborted) await new Promise(resolve => setTimeout(resolve, 1000))
     }
   })()

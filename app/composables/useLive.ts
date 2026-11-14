@@ -9,6 +9,17 @@ import type { News } from '~/utils/bridge'
 const live = shallowRef<Live>({ daemon: { state: 'connecting' }, sites: [], confirmations: [] })
 const problems = ref<string[]>([])
 const listeners = new Set<(news: News) => void>()
+/** When the window saw each starting site start (Date.now()), for how long it has been at it. */
+const startedAt = shallowRef<Record<string, number>>({})
+
+function noteStarts(next: Live): void {
+  const before = startedAt.value
+  const now: Record<string, number> = {}
+  for (const site of next.sites) {
+    if (site.state === 'starting') now[site.name] = before[site.name] ?? Date.now()
+  }
+  startedAt.value = now
+}
 
 /** Every piece of news from Rust while the caller's scope lives. */
 export function onNews(handler: (news: News) => void): void {
@@ -18,13 +29,17 @@ export function onNews(handler: (news: News) => void): void {
 
 export async function startLive(): Promise<void> {
   await listen((news) => {
-    if (news.type === 'live') live.value = news.live
+    if (news.type === 'live') {
+      noteStarts(news.live)
+      live.value = news.live
+    }
     for (const listener of listeners) listener(news)
   })
   // Asked again until the app answers: in a browser the development bridge may still be starting.
   for (;;) {
     try {
       live.value = await desk.live()
+      noteStarts(live.value)
       break
     } catch {
       await new Promise(resolve => setTimeout(resolve, 1000))
@@ -35,5 +50,5 @@ export async function startLive(): Promise<void> {
 
 export function useLive() {
   const site = (name: string): Site | undefined => live.value.sites.find(one => one.name === name)
-  return { live, problems, site }
+  return { live, problems, site, startedAt }
 }

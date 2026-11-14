@@ -2,7 +2,8 @@
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { Site } from '~/bindings'
 
-// A site's folder in the editor (the chosen one, or another found), in the file manager, and removing the site.
+// A site's folder in the editor (the chosen one, or another found), in the file manager, and removing the site (once
+// it is stopped).
 const props = defineProps<{ site: Site }>()
 const { found, chosen, editor, name } = useEditor()
 const { remove } = useSites()
@@ -26,7 +27,9 @@ async function removeSite(): Promise<void> {
 const items = computed<DropdownMenuItem[][]>(() => [
   (found.value ?? []).map(which => ({ label: t('SiteMenu.openIn', { editor: name(which) }), icon: 'i-lucide-code', onSelect: () => openIn(which) })),
   [{ label: t('SiteMenu.reveal'), icon: 'i-lucide-folder-open', onSelect: () => run(() => desk.revealSite(props.site.name), t('SiteMenu.revealFailed')) }],
-  [{ label: t('SiteMenu.remove'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: removeSite }]
+  props.site.state === 'running' || props.site.state === 'starting'
+    ? [{ label: t('SiteMenu.removeRunning'), icon: 'i-lucide-trash-2', disabled: true }]
+    : [{ label: t('SiteMenu.remove'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: removeSite }]
 ])
 </script>
 

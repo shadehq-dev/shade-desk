@@ -4,5 +4,6 @@
   "reveal": "Show in the file manager",
   "remove": "Remove the site…",
   "editorFailed": "The editor did not open",
-  "revealFailed": "The folder did not open"
+  "revealFailed": "The folder did not open",
+  "removeRunning": "Remove the site (stop it first)"
 }

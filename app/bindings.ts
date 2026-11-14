@@ -37,6 +37,10 @@ export const commands = {
 	restoreSnapshot: (site: string, id: string, typed: string) => __TAURI_INVOKE<null>("restore_snapshot", { site, id, typed }),
 	/**  Adds a folder as a site: SHADE's workspace or a SHADE checkout; the name is the folder's when none is given. */
 	addSite: (folder: string, name: string | null) => __TAURI_INVOKE<null>("add_site", { folder, name }),
+	/**  The name a site in `folder` gets when none is given (the folder's, made a host name). */
+	suggestName: (folder: string) => __TAURI_INVOKE<string>("suggest_name", { folder }),
+	/**  Why `name` cannot be a site's (taken, or not a host name), or null when it can. */
+	checkSiteName: (name: string) => __TAURI_INVOKE<string | null>("check_site_name", { name }),
 	/**
 	 *  Forgets a stopped site; with `data`, also its database, Valkey number, uploads, logs and snapshots, only with
 	 *  the site's name typed.

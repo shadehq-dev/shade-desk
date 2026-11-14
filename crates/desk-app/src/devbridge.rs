@@ -115,8 +115,16 @@ fn serve(stream: TcpStream, desk: &Arc<Desk>, events: &Events) -> std::io::Resul
             out,
             "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-store\r\nconnection: keep-alive\r\n\r\n"
         )?;
-        out.flush()?;
+        // Everything as it is first, so a page that connects again has missed nothing.
         let receiver = events.listen();
+        let live = serde_json::json!({ "type": "live", "live": desk.link.live() });
+        write!(
+            out,
+            "data: {live}
+
+"
+        )?;
+        out.flush()?;
         loop {
             match receiver.recv_timeout(Duration::from_secs(15)) {
                 Ok(news) => write!(out, "data: {news}\n\n")?,

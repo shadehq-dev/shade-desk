@@ -13,7 +13,7 @@ export function useSites() {
     const named = await dialog.prompt({
       title: t('useSites.addTitle'),
       description: t('useSites.addDescription', { folder }),
-      input: { label: t('useSites.name'), value: '', placeholder: folder.split(/[\\/]/).filter(Boolean).pop()?.toLowerCase() ?? '', required: false },
+      input: { label: t('useSites.name'), value: await desk.suggestName(folder).catch(() => ''), check: name => desk.checkSiteName(name) },
       confirm: t('useSites.add')
     })
     if (!named) return
