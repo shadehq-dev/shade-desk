@@ -20,8 +20,8 @@ pub fn render(pairs: &[(String, String)]) -> String {
     pairs.iter().map(|(name, value)| format!("{name}={value}\n")).collect()
 }
 
-/// `existing` with Desk's block replaced by `lines` (or added at the end), everything else kept as it was.
-pub fn with_block(existing: &str, lines: &[String]) -> String {
+/// `existing` without Desk's block (and the blank lines it leaves at the end), everything else kept as it was.
+pub fn without_block(existing: &str) -> String {
     let mut kept = Vec::new();
     let mut inside = false;
     for line in existing.lines() {
@@ -38,7 +38,16 @@ pub fn with_block(existing: &str, lines: &[String]) -> String {
     }
     let mut text = kept.join("\n");
     if !text.is_empty() {
-        text.push_str("\n\n");
+        text.push('\n');
+    }
+    text
+}
+
+/// `existing` with Desk's block replaced by `lines` (or added at the end), everything else kept as it was.
+pub fn with_block(existing: &str, lines: &[String]) -> String {
+    let mut text = without_block(existing);
+    if !text.is_empty() {
+        text.push('\n');
     }
     text.push_str(BLOCK_START);
     text.push('\n');

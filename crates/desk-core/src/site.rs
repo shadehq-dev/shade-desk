@@ -318,6 +318,51 @@ pub fn write_env_block(site: &Site, password: &str) -> Result<()> {
     std::fs::write(&path, env_file::with_block(&existing, &lines)).context(format!("writing {}", path.display()))
 }
 
+/// Takes Desk's block out of the site's `.env`, removing the file when nothing else was in it (Desk made it).
+pub fn remove_env_block(site: &Site) -> Result<()> {
+    let path = env_path(site);
+    let Ok(existing) = std::fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let rest = env_file::without_block(&existing);
+    if rest.trim().is_empty() {
+        std::fs::remove_file(&path)?;
+    } else if rest != existing {
+        std::fs::write(&path, rest)?;
+    }
+    Ok(())
+}
+
+/// Makes the next `up` set the site up again from an empty database, keeping its secrets; its uploads go too.
+pub fn forget_setup(home: &Home, site: &str, stored: &mut Stored) -> Result<()> {
+    stored.unset(SETUP)?;
+    stored.unset(BUILD_TOKEN)?;
+    let uploads = home.site_dir(site).join("uploads");
+    if uploads.is_dir() {
+        std::fs::remove_dir_all(uploads)?;
+    }
+    Ok(())
+}
+
+/// Everything Desk keeps of a site, gone: its database and role, its Valkey number emptied, its folder in Desk's data
+/// (secrets, uploads), its logs and Desk's block in its `.env`. The site's own folder stays. Blocking.
+pub fn remove_data(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valkey) -> Result<()> {
+    if postgres.is_initialized() {
+        postgres.start()?;
+        postgres.drop_database(&database_name(&site.name))?;
+    }
+    if valkey.exists()? {
+        valkey.start()?;
+        valkey.flush(site.slot)?;
+    }
+    for dir in [home.site_dir(&site.name), home.logs_dir(&site.name)] {
+        if dir.is_dir() {
+            std::fs::remove_dir_all(&dir).context(format!("removing {}", dir.display()))?;
+        }
+    }
+    remove_env_block(site)
+}
+
 /// Sets the site up when it is not yet: a new database (an unfinished one is dropped first), its Valkey number
 /// emptied, core's migrations, the admin, and Desk's block in the site's `.env`. Blocking: run it off the async
 /// threads.

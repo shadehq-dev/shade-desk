@@ -184,21 +184,38 @@ impl Daemon {
         Ok(state)
     }
 
-    pub fn remove(&self, name: &str) -> Result<()> {
-        if self
+    /// Forgets a stopped site; with `data`, also everything Desk keeps of it (`site::remove_data`).
+    pub async fn remove(&self, name: &str, data: bool) -> Result<()> {
+        let running = self
             .states
             .lock()
             .expect("states")
             .get(name)
-            .is_some_and(|state| state.state != State::Stopped && state.state != State::Failed)
-        {
+            .is_some_and(|state| state.state != State::Stopped && state.state != State::Failed);
+        if running {
             return Err(Error::new(format!("{name} runs: shade-desk down {name} first")));
+        }
+        let site = self.site(name)?;
+        if data {
+            let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+            tokio::task::spawn_blocking(move || site::remove_data(&home, &site, &postgres, &valkey))
+                .await
+                .map_err(|error| Error::new(error.to_string()))??;
         }
         let mut registry = self.registry.lock().expect("registry");
         registry.remove(name)?;
         registry.save(&self.home.sites_file())?;
         self.states.lock().expect("states").remove(name);
+        self.runs.lock().expect("runs").remove(name);
         Ok(())
+    }
+
+    /// Stops a site, forgets its setup and starts it again: a new, empty database with a new admin.
+    pub async fn reset(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
+        self.down(name).await?;
+        let mut stored = Stored::load(&self.home, name)?;
+        site::forget_setup(&self.home, name, &mut stored)?;
+        self.up(name).await
     }
 
     /// Where the proxy sends a host name.
@@ -539,6 +556,7 @@ impl Daemon {
         }
         let method = request.method().clone();
         let path = request.uri().path().to_string();
+        let request_query = request.uri().query().unwrap_or_default().to_string();
         let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
         let body = request
             .into_body()
@@ -561,7 +579,14 @@ impl Daemon {
                 self.add(&request.folder, request.name.as_deref())
                     .and_then(|state| Ok(serde_json::to_value(state)?))
             }
-            (&Method::DELETE, ["sites", name]) => self.remove(name).map(|()| serde_json::json!({})),
+            (&Method::DELETE, ["sites", name]) => {
+                let data = request_query.split('&').any(|pair| pair == "data=true");
+                self.remove(name, data).await.map(|()| serde_json::json!({}))
+            }
+            (&Method::POST, ["sites", name, "reset"]) => self
+                .reset(name)
+                .await
+                .and_then(|state| Ok(serde_json::to_value(state)?)),
             (&Method::POST, ["sites", name, "up"]) => {
                 self.up(name).await.and_then(|state| Ok(serde_json::to_value(state)?))
             }

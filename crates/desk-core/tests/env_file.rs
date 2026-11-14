@@ -35,3 +35,12 @@ fn the_block_is_added_then_replaced_and_the_rest_kept() {
         format!("{BLOCK_START}\n# x\n{BLOCK_END}\n")
     );
 }
+
+#[test]
+fn the_block_comes_out_again() {
+    use desk_core::env_file::without_block;
+    let original = "A=1\n";
+    assert_eq!(without_block(&with_block(original, &["# x".to_string()])), original);
+    assert_eq!(without_block(&with_block("", &["# x".to_string()])), "");
+    assert_eq!(without_block("B=2\n\n\n"), "B=2\n");
+}

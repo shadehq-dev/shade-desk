@@ -77,7 +77,7 @@ impl Postgres {
     /// Makes the cluster when there is none: a superuser with a new password, listening on this machine only, on
     /// Desk's port.
     pub fn init(&self) -> Result<()> {
-        if self.data().join("PG_VERSION").is_file() {
+        if self.is_initialized() {
             return Ok(());
         }
         let password_file = self.dir.join("superuser");
@@ -99,6 +99,11 @@ impl Postgres {
         text.push_str(&settings);
         std::fs::write(conf, text)?;
         Ok(())
+    }
+
+    /// Whether the cluster has been made (`init`).
+    pub fn is_initialized(&self) -> bool {
+        self.data().join("PG_VERSION").is_file()
     }
 
     pub fn is_running(&self) -> bool {
