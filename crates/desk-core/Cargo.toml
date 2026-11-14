@@ -14,3 +14,8 @@ hyper-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+
+# Tests that fit no single module (the principles' `flows/`).
+[[test]]
+name = "flows"
+path = "tests/flows/main.rs"

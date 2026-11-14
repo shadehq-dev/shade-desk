@@ -1,0 +1,176 @@
+//! The daemon running a whole site: a fake workspace whose API, admin and frontend are a few lines of Node each, with a
+//! real Postgres and Valkey of the test's own on free ports. Skipped (with a note) without Node, PostgreSQL or Docker.
+
+#[path = "../fixtures/mod.rs"]
+mod fixtures;
+
+use desk_core::daemon::{Daemon, State};
+use desk_core::home::Home;
+use desk_core::postgres::{Postgres, bin_dir};
+use desk_core::proxy::Route;
+use desk_core::registry::{Registry, Site};
+use desk_core::valkey::Valkey;
+use desk_core::{http, ports, site};
+use fixtures::{TempDir, write};
+use hyper::StatusCode;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// A small HTTP server in Node: `routes` is the body of `(req, res) => { … }`, the port from `port`.
+fn server(port: &str, routes: &str) -> String {
+    format!(
+        "import {{ createServer }} from 'node:http'\nconst port = Number({port})\ncreateServer((req, res) => {{\n{routes}\n}}).listen(port, '127.0.0.1')\n"
+    )
+}
+
+/// SHADE's workspace in miniature: what Desk runs and calls, answering as the real parts do.
+fn fake_workspace(folder: &Path) {
+    write(folder, "shade/apps/api/package.json", "{}");
+    write(
+        folder,
+        "shade/apps/api/src/server.ts",
+        &server(
+            "process.env.PORT",
+            "  if (req.url === '/health') { res.writeHead(200).end('{\"ok\":true}'); return }\n  if (req.url === '/api/auth/login') { res.writeHead(200, { 'set-cookie': 'shade.session_token=s; Path=/' }).end('{}'); return }\n  if (req.url === '/api/tokens' && req.headers.cookie === 'shade.session_token=s') { res.writeHead(201).end('{\"raw\":\"shd_test\"}'); return }\n  res.writeHead(404).end()",
+        ),
+    );
+    write(
+        folder,
+        "shade/apps/api/src/console/create-admin.ts",
+        "process.stdin.resume()\nprocess.stdin.on('end', () => process.exit(0))\n",
+    );
+    write(
+        folder,
+        "shade/shade/node_modules/drizzle-kit/package.json",
+        r#"{"bin":"./bin.cjs"}"#,
+    );
+    write(
+        folder,
+        "shade/shade/node_modules/drizzle-kit/bin.cjs",
+        "if (!process.env.DATABASE_URL) process.exit(1)\n",
+    );
+    write(folder, "shade/apps/admin/package.json", "{}");
+    write(
+        folder,
+        "shade/apps/admin/node_modules/nuxt/package.json",
+        r#"{"bin":{"nuxt":"bin/nuxt.mjs"}}"#,
+    );
+    write(
+        folder,
+        "shade/apps/admin/node_modules/nuxt/bin/nuxt.mjs",
+        &server(
+            "process.env.NUXT_PORT",
+            "  if (req.url === '/die') process.exit(3)\n  res.writeHead(200).end('admin')",
+        ),
+    );
+    write(folder, "site/package.json", "{}");
+    write(
+        folder,
+        "site/node_modules/astro/package.json",
+        r#"{"bin":{"astro":"./bin/astro.mjs"}}"#,
+    );
+    write(
+        folder,
+        "site/node_modules/astro/bin/astro.mjs",
+        &server(
+            "process.argv[process.argv.indexOf('--port') + 1]",
+            "  res.writeHead(process.env.SHADE_API_TOKEN === 'shd_test' ? 200 : 500).end('site')",
+        ),
+    );
+    write(folder, "plugins/website/plugin.ts", "");
+    write(
+        folder,
+        "scripts/screenshots/sample.mjs",
+        "import { writeFileSync } from 'node:fs'\nwriteFileSync('seeded.txt', 'yes')\n",
+    );
+}
+
+fn installed() -> bool {
+    let runs = |program: &std::ffi::OsStr, arg: &str| {
+        std::process::Command::new(program)
+            .arg(arg)
+            .output()
+            .is_ok_and(|out| out.status.success())
+    };
+    runs("node".as_ref(), "--version")
+        && runs(bin_dir().join("initdb").as_os_str(), "--version")
+        && runs("docker".as_ref(), "info")
+}
+
+async fn until(what: &str, check: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !check() {
+        assert!(started.elapsed() < Duration::from_secs(20), "waited in vain for {what}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[tokio::test]
+async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
+    if !installed() {
+        eprintln!("skipped: needs Node, PostgreSQL 18 and Docker");
+        return;
+    }
+    let dir = TempDir::new();
+    let folder = dir.path().join("fake-workspace");
+    fake_workspace(&folder);
+    let home = Home::at(dir.path().join("home"));
+    // The last slot (ports 5650 to 5652), clear of a real Desk's first sites.
+    let mut registry = Registry::default();
+    let added = registry.add(&folder, Some("fake")).unwrap().clone();
+    registry.sites[0] = Site {
+        slot: ports::MAX_SITES - 1,
+        ..added
+    };
+    registry.save(&home.sites_file()).unwrap();
+
+    let postgres = Postgres::with(bin_dir(), home.postgres_dir(), fixtures::free_port());
+    let valkey = Valkey::with(
+        "shade-desk-valkey-flows",
+        fixtures::free_port(),
+        home.root().join("valkey"),
+    );
+    let _ = valkey.remove();
+    let daemon = Arc::new(Daemon::with(home.clone(), postgres, valkey.clone()).unwrap());
+
+    let (daemon_in_test, home_in_test) = (daemon.clone(), home.clone());
+    let outcome = async move {
+        let (daemon, home) = (daemon_in_test, home_in_test);
+        // Up: set up, token made, sample site added, all three processes answering.
+        let state = daemon.up("fake").await.unwrap();
+        assert_eq!(state.state, State::Running, "{:?}", state.message);
+        assert_eq!(state.message, None);
+        let names: Vec<&str> = state.processes.iter().map(|process| process.name.as_str()).collect();
+        assert_eq!(names, ["api", "admin", "site"]);
+        let stored = site::Stored::load(&home, "fake").unwrap();
+        assert_eq!(stored.build_token(), Some("shd_test"));
+        assert!(folder.join("seeded.txt").is_file());
+        assert!(site::admin_password(&registry.sites[0]).is_ok());
+        // The frontend got the token: it answers 200 only with it.
+        assert_eq!(http::status(5652, "/").await, Some(StatusCode::OK));
+        assert_eq!(daemon.route("admin.fake.localhost"), Route::Port(5651));
+        assert_eq!(daemon.route("fake.localhost"), Route::Port(5652));
+
+        // The admin dies: the site's other processes are stopped and the site is marked failed, with why.
+        let _ = http::status(5651, "/die").await;
+        until("the site to fail", || daemon.status()[0].state == State::Failed).await;
+        let message = daemon.status()[0].message.clone().unwrap_or_default();
+        assert!(message.starts_with("admin stopped"), "{message}");
+        until("the API to stop", || ports::is_free(5650)).await;
+
+        // Up again: no second setup, everything answers; down frees every port.
+        let state = daemon.up("fake").await.unwrap();
+        assert_eq!(state.state, State::Running, "{:?}", state.message);
+        daemon.down("fake").await.unwrap();
+        for port in 5650..5653 {
+            until("the ports to be free", || ports::is_free(port)).await;
+        }
+    };
+    let result = tokio::spawn(outcome).await;
+    daemon.stop_everything().await;
+    let _ = valkey.remove();
+    if let Err(error) = result {
+        std::panic::resume_unwind(error.into_panic());
+    }
+}
