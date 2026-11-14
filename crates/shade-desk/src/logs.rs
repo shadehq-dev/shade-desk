@@ -4,7 +4,7 @@
 use desk_core::Result;
 use desk_core::daemon::log_tail;
 use desk_core::home::Home;
-use std::io::{Read, Seek, SeekFrom};
+use desk_core::logs::{added, check_name};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -12,6 +12,7 @@ use std::time::Duration;
 pub fn files(home: &Home, site: &str, process: Option<&str>) -> Result<Vec<(String, PathBuf)>> {
     let dir = home.logs_dir(site);
     if let Some(process) = process {
+        check_name(process)?;
         return Ok(vec![(process.to_string(), dir.join(format!("{process}.log")))]);
     }
     let mut files = Vec::new();
@@ -45,23 +46,7 @@ pub async fn follow(files: &[(String, PathBuf)]) -> Result<()> {
         .collect();
     loop {
         for ((name, path), offset) in files.iter().zip(offsets.iter_mut()) {
-            let Ok(mut file) = std::fs::File::open(path) else {
-                continue;
-            };
-            let length = file.metadata()?.len();
-            // Moved aside and begun again (past its size limit), or restarted: read it from the start.
-            if length < *offset {
-                *offset = 0;
-            }
-            if length == *offset {
-                continue;
-            }
-            file.seek(SeekFrom::Start(*offset))?;
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)?;
-            let added = String::from_utf8_lossy(&bytes);
-            *offset = length;
-            for line in added.lines() {
+            for line in added(path, offset)?.lines() {
                 if files.len() > 1 {
                     println!("[{name}] {line}");
                 } else {

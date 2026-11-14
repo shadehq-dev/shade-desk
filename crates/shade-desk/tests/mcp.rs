@@ -239,6 +239,7 @@ async fn a_client_that_cannot_ask_is_refused_before_anything_happens() {
         let result = call(&setup, "migrate", serde_json::json!({})).await;
         assert!(failed(&result));
         assert!(text(&result).contains("cannot ask the developer"), "{}", text(&result));
+        assert!(text(&result).contains("no Shade Desk app is open"), "{}", text(&result));
     }
 }
 
@@ -346,4 +347,40 @@ async fn tests_run_by_suite() {
         "{}",
         text(&result)
     );
+}
+
+#[tokio::test]
+async fn when_the_client_cannot_ask_the_open_app_asks_instead() {
+    let setup = setup().await;
+    let info: DaemonInfo = serde_json::from_str(&std::fs::read_to_string(setup.home.daemon_file()).unwrap()).unwrap();
+    let auth = format!("Bearer {}", info.token);
+    let mut events = desk_core::http::events(info.port, "/events", &[("authorization", &auth)])
+        .await
+        .unwrap();
+    // The app: it answers the first question with the site's name, as the developer types it.
+    let app = tokio::spawn(async move {
+        while let Some(event) = events.recv().await {
+            if event["type"] == "confirm" {
+                let id = event["confirmation"]["id"].as_str().unwrap();
+                let answer = serde_json::json!({ "site": "blog" });
+                let headers = [("authorization", auth.as_str())];
+                let path = format!("/confirmations/{id}");
+                desk_core::http::request(
+                    hyper::Method::POST,
+                    info.port,
+                    &path,
+                    &headers,
+                    Some(&answer),
+                    std::time::Duration::from_secs(5),
+                )
+                .await
+                .unwrap();
+                return event["confirmation"]["what"].as_str().unwrap().to_string();
+            }
+        }
+        panic!("the app was never asked");
+    });
+    let result = call(&setup, "migrate", serde_json::json!({})).await;
+    assert!(text(&result).contains(GOT_PAST_THE_QUESTION), "{}", text(&result));
+    assert_eq!(app.await.unwrap(), "An agent runs the migrations.");
 }

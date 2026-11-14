@@ -10,7 +10,7 @@ use crate::registry::{Registry, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
-use crate::{Error, Result, agent, http, ports, secrets};
+use crate::{Error, Result, agent, http, logs, ports, secrets, sse};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -68,6 +68,69 @@ pub struct SiteState {
     pub processes: Vec<ProcessState>,
 }
 
+/// The actions an agent's request may be held for in the app (`Daemon::ask`).
+pub const CONFIRMED_ACTIONS: [&str; 3] = ["migrate", "restore", "reset"];
+/// How long `POST /confirmations` waits for the developer's answer.
+pub const CONFIRM_WAIT: Duration = Duration::from_secs(120);
+
+/// An action held until the developer confirms it in the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Confirmation {
+    pub id: String,
+    pub site: String,
+    /// `migrate`, `restore` or `reset`.
+    pub action: String,
+    /// What it will do, as the agent's tool says it.
+    pub what: String,
+}
+
+/// What the daemon's `/events` stream says, one JSON object each, its kind in `type`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Event {
+    /// First on every stream, and again after one fell behind: everything as it is.
+    Sites {
+        sites: Vec<SiteState>,
+        confirmations: Vec<Confirmation>,
+    },
+    /// A site added, or its state changed.
+    Site {
+        site: SiteState,
+    },
+    Removed {
+        name: String,
+    },
+    Snapshot {
+        site: String,
+        snapshot: Snapshot,
+    },
+    SnapshotDeleted {
+        site: String,
+        id: String,
+    },
+    /// An agent's action waits for the developer's yes.
+    Confirm {
+        confirmation: Confirmation,
+    },
+    /// It was answered, or it waited in vain.
+    Answered {
+        id: String,
+        confirmed: bool,
+    },
+}
+
+/// One line of a followed log (`GET /sites/<site>/logs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogLine {
+    pub process: String,
+    pub line: String,
+}
+
+/// How many of a log's last lines a followed log starts with, unless `lines` asks for another number (at most 2000).
+const FOLLOW_START: usize = 200;
+/// How often a followed log is looked at.
+const FOLLOW_EVERY: Duration = Duration::from_millis(300);
+
 /// The processes of one site, while they run.
 #[derive(Default)]
 struct Run {
@@ -85,6 +148,10 @@ pub struct Daemon {
     shutdown: Notify,
     /// Held while Desk's Postgres and Valkey are made or started, so sites started at once never run `initdb` twice.
     services: tokio::sync::Mutex<()>,
+    /// What `/events` streams carry (the app's live view); a stream that falls behind starts again from `everything`.
+    events: tokio::sync::broadcast::Sender<Event>,
+    /// Actions waiting for the developer's yes in the app, by id, with where the answer goes.
+    confirmations: Mutex<HashMap<String, (Confirmation, tokio::sync::oneshot::Sender<bool>)>>,
     /// This program, which a site's `.mcp.json` starts as its MCP server (`agent::write`).
     exe: PathBuf,
 }
@@ -145,6 +212,8 @@ impl Daemon {
             shutdown: Notify::new(),
             services: tokio::sync::Mutex::new(()),
             exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("shade-desk")),
+            events: tokio::sync::broadcast::channel(256).0,
+            confirmations: Mutex::new(HashMap::new()),
             home,
         })
     }
@@ -164,9 +233,33 @@ impl Daemon {
         }
     }
 
+    /// Changes a site's state and tells whoever follows the daemon's events (the app).
     fn set_state(&self, name: &str, change: impl FnOnce(&mut SiteState)) {
-        if let Some(state) = self.states.lock().expect("states").get_mut(name) {
+        let changed = self.states.lock().expect("states").get_mut(name).map(|state| {
             change(state);
+            state.clone()
+        });
+        if let Some(site) = changed {
+            self.announce(Event::Site { site });
+        }
+    }
+
+    /// Sends an event to the `/events` streams; none listening is fine.
+    fn announce(&self, event: Event) {
+        let _ = self.events.send(event);
+    }
+
+    /// What a new `/events` stream starts with: every site, and the confirmations waiting for an answer.
+    fn everything(&self) -> Event {
+        Event::Sites {
+            sites: self.status(),
+            confirmations: self
+                .confirmations
+                .lock()
+                .expect("confirmations")
+                .values()
+                .map(|(confirmation, _)| confirmation.clone())
+                .collect(),
         }
     }
 
@@ -203,6 +296,7 @@ impl Daemon {
             .lock()
             .expect("states")
             .insert(site.name.clone(), state.clone());
+        self.announce(Event::Site { site: state.clone() });
         if let Err(error) = agent::write(&site, &self.exe) {
             self.message(
                 &site.name,
@@ -249,6 +343,7 @@ impl Daemon {
         registry.remove(name)?;
         registry.save(&self.home.sites_file())?;
         self.states.lock().expect("states").remove(name);
+        self.announce(Event::Removed { name: name.to_string() });
         self.runs.lock().expect("runs").remove(name);
         Ok(())
     }
@@ -274,7 +369,15 @@ impl Daemon {
             self.postgres.clone(),
             label.to_string(),
         );
-        blocking(move || snapshot::take_if_set_up(&home, &site, &postgres, &label)).await
+        let name = site.name.clone();
+        let taken = blocking(move || snapshot::take_if_set_up(&home, &site, &postgres, &label)).await?;
+        if let Some(snapshot) = &taken {
+            self.announce(Event::Snapshot {
+                site: name,
+                snapshot: snapshot.clone(),
+            });
+        }
+        Ok(taken)
     }
 
     fn is_running(&self, name: &str) -> bool {
@@ -303,7 +406,177 @@ impl Daemon {
         snapshot::check_label(label)?;
         self.services_up().await?;
         let (home, postgres, label) = (self.home.clone(), self.postgres.clone(), label.to_string());
-        blocking(move || snapshot::take(&home, &site, &postgres, &label)).await
+        let snapshot = blocking(move || snapshot::take(&home, &site, &postgres, &label)).await?;
+        self.announce(Event::Snapshot {
+            site: name.to_string(),
+            snapshot: snapshot.clone(),
+        });
+        Ok(snapshot)
+    }
+
+    /// `GET /events`: everything first, then each event as it happens, a ping when it is quiet; a stream that fell
+    /// behind gets everything again.
+    fn events_stream(self: &Arc<Daemon>) -> Response<Body> {
+        let (response, sender) = sse::response();
+        let mut receiver = self.events.subscribe();
+        let daemon = self.clone();
+        tokio::spawn(async move {
+            if sender.send(sse::event(&daemon.everything())).await.is_err() {
+                return;
+            }
+            loop {
+                let bytes = tokio::select! {
+                    received = receiver.recv() => match received {
+                        Ok(event) => sse::event(&event),
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => sse::event(&daemon.everything()),
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                    },
+                    _ = tokio::time::sleep(sse::PING_EVERY) => sse::ping(),
+                };
+                if sender.send(bytes).await.is_err() {
+                    return;
+                }
+            }
+        });
+        response
+    }
+
+    /// `GET /sites/<site>/logs?process=<name>[&lines=<n>]`: the log's last lines, then each line as it is written,
+    /// from the start again when the log is moved aside.
+    fn log_stream(&self, name: &str, query: &str) -> Result<Response<Body>> {
+        self.site(name)?;
+        let (mut process, mut start) = (None, FOLLOW_START);
+        for pair in query.split('&') {
+            if let Some(value) = pair.strip_prefix("process=") {
+                process = Some(value.to_string());
+            } else if let Some(value) = pair.strip_prefix("lines=") {
+                start = value
+                    .parse::<usize>()
+                    .map_err(|_| Error::new("lines is a number"))?
+                    .min(2000);
+            }
+        }
+        let process =
+            process.ok_or_else(|| Error::new(format!("Which log? ?process= one of {}", logs::NAMES.join(", "))))?;
+        logs::check_name(&process)?;
+        let path = self.home.logs_dir(name).join(format!("{process}.log"));
+        let (response, sender) = sse::response();
+        tokio::spawn(async move {
+            let bytes = tokio::fs::read(&path).await.unwrap_or_default();
+            let mut offset = bytes.len() as u64;
+            let text = String::from_utf8_lossy(&bytes);
+            let lines: Vec<&str> = text.lines().collect();
+            for line in &lines[lines.len().saturating_sub(start)..] {
+                let line = LogLine {
+                    process: process.clone(),
+                    line: line.to_string(),
+                };
+                if sender.send(sse::event(&line)).await.is_err() {
+                    return;
+                }
+            }
+            let mut quiet = Instant::now();
+            loop {
+                tokio::time::sleep(FOLLOW_EVERY).await;
+                let added = logs::added(&path, &mut offset).unwrap_or_default();
+                for line in added.lines() {
+                    let line = LogLine {
+                        process: process.clone(),
+                        line: line.to_string(),
+                    };
+                    if sender.send(sse::event(&line)).await.is_err() {
+                        return;
+                    }
+                    quiet = Instant::now();
+                }
+                if quiet.elapsed() >= sse::PING_EVERY {
+                    if sender.send(sse::ping()).await.is_err() {
+                        return;
+                    }
+                    quiet = Instant::now();
+                }
+            }
+        });
+        Ok(response)
+    }
+
+    /// Deletes a site's snapshot `id` (the app asks first; agents cannot).
+    pub fn delete_snapshot(&self, name: &str, id: &str) -> Result<()> {
+        self.site(name)?;
+        snapshot::delete(&self.home, name, id)?;
+        self.announce(Event::SnapshotDeleted {
+            site: name.to_string(),
+            id: id.to_string(),
+        });
+        Ok(())
+    }
+
+    /// Holds `action` (`migrate`, `restore` or `reset`) of `site` until the developer confirms it in the app, at most
+    /// `wait` (plans/d3-plan-2026-11-14.md, section 5): for an agent whose client cannot ask. Refused at once when no
+    /// app follows the daemon's events, since no one could answer.
+    pub async fn ask(&self, site: &str, action: &str, what: &str, wait: Duration) -> Result<()> {
+        self.site(site)?;
+        if !CONFIRMED_ACTIONS.contains(&action) {
+            return Err(Error::new(format!(
+                "{action} is not asked about; only {}",
+                CONFIRMED_ACTIONS.join(", ")
+            )));
+        }
+        if what.chars().count() > 300 || what.chars().any(char::is_control) {
+            return Err(Error::new("What is asked is one line of at most 300 characters"));
+        }
+        if self.events.receiver_count() == 0 {
+            return Err(Error::new("no Shade Desk app is open to ask the developer"));
+        }
+        let confirmation = Confirmation {
+            id: secrets::random_hex(8)?,
+            site: site.to_string(),
+            action: action.to_string(),
+            what: what.to_string(),
+        };
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        self.confirmations
+            .lock()
+            .expect("confirmations")
+            .insert(confirmation.id.clone(), (confirmation.clone(), answer));
+        self.announce(Event::Confirm {
+            confirmation: confirmation.clone(),
+        });
+        let outcome = tokio::time::timeout(wait, answered).await;
+        self.confirmations
+            .lock()
+            .expect("confirmations")
+            .remove(&confirmation.id);
+        let confirmed = matches!(outcome, Ok(Ok(true)));
+        self.announce(Event::Answered {
+            id: confirmation.id,
+            confirmed,
+        });
+        match outcome {
+            Ok(Ok(true)) => Ok(()),
+            Ok(_) => Err(Error::new("the developer did not confirm it in Shade Desk")),
+            Err(_) => Err(Error::new(format!(
+                "no one confirmed it in Shade Desk within {} seconds",
+                wait.as_secs()
+            ))),
+        }
+    }
+
+    /// The developer's answer to confirmation `id`: the site's name typed (`Some`), or no (`None`). A wrong name is
+    /// refused and the question stays.
+    pub fn answer(&self, id: &str, typed: Option<&str>) -> Result<()> {
+        let mut confirmations = self.confirmations.lock().expect("confirmations");
+        let Some((confirmation, _)) = confirmations.get(id) else {
+            return Err(Error::new(format!("No confirmation {id} is waiting")));
+        };
+        let confirmed = match typed {
+            Some(typed) if typed.trim() == confirmation.site => true,
+            Some(_) => return Err(Error::new("The name typed is not the site's")),
+            None => false,
+        };
+        let (_, answer) = confirmations.remove(id).expect("checked above");
+        let _ = answer.send(confirmed);
+        Ok(())
     }
 
     /// Puts a site back as snapshot `id` has it: a snapshot of what is there first, the site stopped meanwhile and
@@ -752,8 +1025,36 @@ impl Daemon {
             .await
             .map(|body| body.to_bytes())
             .unwrap_or_default();
+        // The two streams answer with server-sent events, not one JSON value.
+        match (&method, segments.as_slice()) {
+            (&Method::GET, ["events"]) => return self.events_stream(),
+            (&Method::GET, ["sites", name, "logs"]) => {
+                return match self.log_stream(name, &request_query) {
+                    Ok(response) => response,
+                    Err(error) => json(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        &serde_json::json!({ "error": error.0 }),
+                    ),
+                };
+            }
+            _ => {}
+        }
         let result: Result<serde_json::Value> = match (&method, segments.as_slice()) {
             (&Method::GET, ["status"]) => Ok(serde_json::json!({ "sites": self.status() })),
+            (&Method::DELETE, ["sites", name, "snapshots", id]) => {
+                self.delete_snapshot(name, id).map(|()| serde_json::json!({}))
+            }
+            (&Method::POST, ["confirmations"]) => match serde_json::from_slice::<ConfirmRequest>(&body) {
+                Ok(request) => self
+                    .ask(&request.site, &request.action, &request.what, CONFIRM_WAIT)
+                    .await
+                    .map(|()| serde_json::json!({ "confirmed": true })),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::POST, ["confirmations", id]) => match serde_json::from_slice::<AnswerRequest>(&body) {
+                Ok(request) => self.answer(id, request.site.as_deref()).map(|()| serde_json::json!({})),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
             (&Method::POST, ["sites"]) => {
                 let request: AddRequest = match serde_json::from_slice(&body) {
                     Ok(request) => request,
@@ -837,6 +1138,19 @@ impl Daemon {
 pub struct AddRequest {
     pub folder: PathBuf,
     pub name: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ConfirmRequest {
+    pub site: String,
+    pub action: String,
+    pub what: String,
+}
+
+/// The developer's answer: the site's name as typed, or none for no.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct AnswerRequest {
+    pub site: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -136,6 +136,13 @@ fn a_snapshot_puts_back_the_database_the_uploads_and_the_setup() {
             "{listed}"
         );
         assert!(snapshot::restore(&home, &site, &postgres, &valkey, "20000101-000000").is_err());
+
+        // Deleted, it is gone with its files; there is nothing to delete twice.
+        snapshot::delete(&home, "blog", &taken.id).unwrap();
+        assert!(snapshot::list(&home, "blog").unwrap().is_empty());
+        assert!(!home.site_dir("blog").join("snapshots").join(&taken.id).exists());
+        assert!(snapshot::delete(&home, "blog", &taken.id).is_err());
+        assert!(snapshot::delete(&home, "blog", "..").is_err());
     });
     let _ = valkey.remove();
     postgres.stop().unwrap();

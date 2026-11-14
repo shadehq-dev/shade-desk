@@ -23,8 +23,6 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use serde::Deserialize;
 
-/// The logs a site can have: its processes', its setup's and its test runs'.
-const LOGS: [&str; 5] = ["api", "admin", "site", "setup", "tests"];
 /// At most this many lines of a log in one answer.
 const MAX_LINES: usize = 500;
 
@@ -197,7 +195,8 @@ impl Desk {
         responses: Option<&InputResponses>,
         name: desk_core::Result<String>,
         what: &str,
-        action: impl FnOnce(&str) -> String,
+        action: &str,
+        path: &str,
     ) -> std::result::Result<CallToolResponse, ErrorData> {
         let name = match name {
             Ok(name) => name,
@@ -207,9 +206,21 @@ impl Desk {
             return answer(Err(error)).map(Into::into);
         }
         match confirm::ask(context, responses, &name, what).await {
-            Answer::Yes => answer(self.site_call(&name, &action(&name)).await).map(Into::into),
+            Answer::Yes => answer(self.site_call(&name, path).await).map(Into::into),
             Answer::No(why) => answer(Err(Error::new(why))).map(Into::into),
             Answer::Ask(question) => Ok(question.into()),
+            Answer::CannotAsk => {
+                // Held by the daemon until the developer answers in the app, at most two minutes.
+                let body = serde_json::json!({ "site": name, "action": action, "what": format!("An agent {what}.") });
+                match client::call(&self.home, Method::POST, "/confirmations", Some(&body)).await {
+                    Ok(_) => answer(self.site_call(&name, path).await).map(Into::into),
+                    Err(error) => answer(Err(Error::new(format!(
+                        "This MCP client cannot ask the developer (it has no elicitation), and {error}. Nothing \
+changed; the developer can do it in the Shade Desk app or with the shade-desk command line."
+                    ))))
+                    .map(Into::into),
+                }
+            }
         }
     }
 
@@ -231,14 +242,7 @@ impl Desk {
 
     fn logs(&self, args: LogArgs) -> desk_core::Result<serde_json::Value> {
         let name = self.site_name(args.site)?;
-        if let Some(process) = &args.process
-            && !LOGS.contains(&process.as_str())
-        {
-            return Err(Error::new(format!(
-                "There is no {process} log; the logs are {}",
-                LOGS.join(", ")
-            )));
-        }
+        // `logs::files` takes only the names of Desk's own logs (`desk_core::logs::NAMES`).
         let lines = args.lines.unwrap_or(60).min(MAX_LINES);
         let files = logs::files(&self.home, &name, args.process.as_deref())?;
         let mut text = String::new();
@@ -388,9 +392,14 @@ impl Desk {
         let name = self.restorable(args.site, &args.id).await;
         let id = args.id;
         let what = format!("restores snapshot {id}, replacing the database and uploaded files");
-        self.after_asking(&context, responses.as_ref(), name, &what, |_| {
-            format!("snapshots/{id}/restore")
-        })
+        self.after_asking(
+            &context,
+            responses.as_ref(),
+            name,
+            &what,
+            "restore",
+            &format!("snapshots/{id}/restore"),
+        )
         .await
     }
 
@@ -404,9 +413,14 @@ impl Desk {
         ToolInputResponses(responses): ToolInputResponses,
     ) -> std::result::Result<CallToolResponse, ErrorData> {
         let name = self.site_name(args.site);
-        self.after_asking(&context, responses.as_ref(), name, "runs the migrations", |_| {
-            "migrate".into()
-        })
+        self.after_asking(
+            &context,
+            responses.as_ref(),
+            name,
+            "runs the migrations",
+            "migrate",
+            "migrate",
+        )
         .await
     }
 
@@ -425,7 +439,8 @@ impl Desk {
             responses.as_ref(),
             name,
             "resets the site to an empty database",
-            |_| "reset".into(),
+            "reset",
+            "reset",
         )
         .await
     }
