@@ -90,11 +90,19 @@ pub fn run() {
             #[cfg(not(debug_assertions))]
             let _ = (desk, events);
 
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App(PathBuf::from("index.html")))
+            let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(PathBuf::from("index.html")))
                 .title("Shade Desk")
                 .inner_size(1200.0, 800.0)
-                .min_inner_size(MIN_WIDTH, MIN_HEIGHT)
-                .build()?;
+                .min_inner_size(MIN_WIDTH, MIN_HEIGHT);
+            // The window's own title bar (TitleBar.vue), as in Haunt: on macOS over the system's traffic lights,
+            // elsewhere with Desk's own window buttons and no system frame (the shadow keeps the edges for resizing).
+            #[cfg(target_os = "macos")]
+            let builder = builder
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true);
+            #[cfg(not(target_os = "macos"))]
+            let builder = builder.decorations(false).shadow(true);
+            builder.build()?;
             Ok(())
         })
         .run(tauri::generate_context!())
