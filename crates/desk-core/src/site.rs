@@ -11,7 +11,7 @@ use crate::process::{Spec, node_bin};
 use crate::registry::Site;
 use crate::valkey::Valkey;
 use crate::{Error, Result, env_file, ports, secrets};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The admin every site gets; its password is generated and kept in the site's `.env` only.
 pub const ADMIN_EMAIL: &str = "admin@example.org";
@@ -204,18 +204,43 @@ impl Values {
         }
     }
 
-    /// The API: `node --watch src/server.ts` in `apps/api`, as its `pnpm dev` runs it.
+    /// The API: `node --watch src/server.ts` in `apps/api`, as its `pnpm dev` runs it, but watching the site's own
+    /// sources only (`watch_paths`).
     pub fn api(&self) -> Spec {
         let mut env = self.shade_env();
         env.push(("PORT".into(), self.ports.api.to_string()));
         env.push(("HOST".into(), "127.0.0.1".into()));
-        self.spec(
-            "api",
-            "node",
-            vec!["--watch".into(), "src/server.ts".into()],
-            self.shade_dir.join("apps/api"),
-            env,
-        )
+        let mut args: Vec<std::ffi::OsString> = vec!["--watch".into()];
+        for path in self.watch_paths() {
+            let mut arg = std::ffi::OsString::from("--watch-path=");
+            arg.push(path);
+            args.push(arg);
+        }
+        args.push("src/server.ts".into());
+        self.spec("api", "node", args, self.shade_dir.join("apps/api"), env)
+    }
+
+    /// What the API restarts for: the API's, core's and the packages' sources and the plugin folders, never their
+    /// dependencies. Node's own `--watch` follows every imported file, `node_modules` included, and pnpm links those
+    /// from one store into every checkout: another checkout touching one restarted this site's API.
+    pub fn watch_paths(&self) -> Vec<PathBuf> {
+        let mut roots = vec![self.shade_dir.join("apps/api"), self.shade_dir.join("shade")];
+        if let Ok(packages) = std::fs::read_dir(self.shade_dir.join("packages")) {
+            let mut packages: Vec<PathBuf> = packages.flatten().map(|entry| entry.path()).collect();
+            packages.sort();
+            roots.extend(packages.into_iter().filter(|path| path.is_dir()));
+        }
+        roots.extend(
+            self.dev_plugins
+                .split(',')
+                .filter(|plugin| !plugin.is_empty())
+                .map(|plugin| self.shade_dir.join(plugin)),
+        );
+        let mut paths = Vec::new();
+        for root in roots {
+            sources(&root, &mut paths);
+        }
+        paths
     }
 
     /// The admin's dev server, forwarding the API's paths to the site's API.
@@ -395,6 +420,30 @@ pub fn put_setup_state(stored: &mut Stored, state: &[(String, String)]) -> Resul
         }
     }
     Ok(())
+}
+
+/// Folders a package's sources never are in: its dependencies, builds, tests and what tests write.
+const NOT_SOURCES: [&str; 5] = ["node_modules", "dist", "test", "coverage", ".data"];
+
+/// What in `dir` the API watches: each entry but `NOT_SOURCES` and hidden ones; a folder with dependencies of its
+/// own (a package inside a package) is looked into instead of watched whole.
+fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    entries.sort();
+    for path in entries {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        if NOT_SOURCES.contains(&name.as_str()) || name.starts_with('.') {
+            continue;
+        }
+        if path.join("node_modules").is_dir() {
+            sources(&path, into);
+        } else {
+            into.push(path);
+        }
+    }
 }
 
 /// The site's `.env`, where Desk keeps its block.

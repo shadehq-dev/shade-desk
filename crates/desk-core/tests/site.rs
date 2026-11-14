@@ -78,7 +78,13 @@ fn every_process_gets_the_sites_own_values() {
     assert!(values.redis_url.ends_with("@127.0.0.1:5481/0"));
 
     let api = values.api();
-    assert_eq!(api.args, ["--watch", "src/server.ts"]);
+    assert_eq!(api.args.first().unwrap(), "--watch");
+    assert_eq!(api.args.last().unwrap(), "src/server.ts");
+    assert!(
+        api.args
+            .iter()
+            .any(|arg| arg.to_string_lossy().starts_with("--watch-path="))
+    );
     assert_eq!(api.cwd, site.folder.join("shade/apps/api"));
     assert_eq!(env(&api, "PORT"), "5500");
     assert_eq!(env(&api, "SHADE_API_URL"), "http://admin.ws.localhost:4780");
@@ -204,4 +210,49 @@ fn linked_plugins_join_the_sites_own() {
     site.plugins.push(plugin.clone());
     let all = desk_core::site::dev_plugins(&site).unwrap();
     assert_eq!(all, format!("{own},{}", plugin.display()));
+}
+
+#[test]
+fn the_api_watches_the_sites_sources_and_never_their_dependencies() {
+    let dir = TempDir::new();
+    let (home, site) = workspace_site(dir.path());
+    let shade = site.folder.join("shade");
+    for file in [
+        "apps/api/src/server.ts",
+        "apps/api/node_modules/dep/index.js",
+        "apps/api/test/x.test.ts",
+        "shade/kernel/a.ts",
+        "shade/node_modules/dep/index.js",
+        "shade/plugin-sdk/src/b.ts",
+        "shade/plugin-sdk/node_modules/dep/index.js",
+        "packages/render/src/c.ts",
+        "packages/render/dist/c.js",
+    ] {
+        fixtures::write(&shade, file, "");
+    }
+    let postgres = Postgres::new(home.postgres_dir());
+    let valkey = Valkey::new(home.root().join("valkey"));
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    let watched: Vec<String> = values
+        .watch_paths()
+        .iter()
+        .map(|path| {
+            path.strip_prefix(&site.folder)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect();
+    assert_eq!(
+        watched,
+        [
+            "shade/apps/api/package.json",
+            "shade/apps/api/src",
+            "shade/shade/kernel",
+            "shade/shade/plugin-sdk/src",
+            "shade/packages/render/src",
+            "shade/../plugins/website/plugin.ts",
+        ]
+    );
 }
