@@ -37,9 +37,30 @@ shade-desk list
   the site's `.env` (`shade/.env` in the workspace). Nothing else in that file changes, so `pnpm dev` keeps working.
   A workspace also gets the sample site Voorbeeld (`scripts/screenshots/sample.mjs`: the website and analytics plugins
   switched on, pages in Dutch and English), so its frontend has something to show.
-- `shade-desk logs <site> [api|admin|site|setup] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
+- `shade-desk logs <site> [api|admin|site|setup|tests] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
 - `shade-desk doctor` checks the tools, Desk's parts and every running site; `--dev-check <site>` also runs SHADE's
   `pnpm dev:check` there.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.
 
 Desk's data (registry, Postgres, logs) is in `%LOCALAPPDATA%\shade-desk`, or `SHADE_DESK_HOME`.
+
+## Agents
+
+`shade-desk mcp [--site <site>]` is Desk's MCP server, on stdin and stdout. When a site is added and each time it
+starts, Desk writes the site's `.mcp.json` (a server `shade-desk` that runs `shade-desk mcp --site <site>`) and a
+section in its `CLAUDE.md` between `<!-- shade-desk: begin -->` and `<!-- shade-desk: end -->`. Desk only changes its own
+server and section, and `shade-desk remove` takes both out again.
+
+| Tools | |
+| --- | --- |
+| `list_sites`, `site_status`, `start`, `stop`, `restart`, `doctor`, `open_url` | as the commands of the same purpose |
+| `tail_logs` | the end of a site's api, admin, site, setup or tests log |
+| `query_db` | one query, read-only (role `deskread_<site>`, a read-only transaction, 10 seconds), CSV |
+| `snapshot`, `restore` | the database (`pg_dump`) and uploads, in `sites/<site>/snapshots/` |
+| `migrate`, `reset` | core's migrations, then the plugins' as the site starts again; a site set up again from empty |
+| `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), under SHADE's browser-test lock |
+| `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_PLUGINS`) |
+
+`restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP
+elicitation); a client that cannot ask is refused. A site's content goes through SHADE's own MCP at
+`http://admin.<site>.localhost:4780/api/mcp`, not through Desk.

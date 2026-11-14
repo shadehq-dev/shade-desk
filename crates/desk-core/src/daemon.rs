@@ -10,7 +10,7 @@ use crate::registry::{Registry, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
-use crate::{Error, Result, http, ports, secrets};
+use crate::{Error, Result, agent, http, ports, secrets};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -85,6 +85,8 @@ pub struct Daemon {
     shutdown: Notify,
     /// Held while Desk's Postgres and Valkey are made or started, so sites started at once never run `initdb` twice.
     services: tokio::sync::Mutex<()>,
+    /// This program, which a site's `.mcp.json` starts as its MCP server (`agent::write`).
+    exe: PathBuf,
 }
 
 /// Whether a process that answered `status` is up: the API once its health is 200; the admin and the frontend on any
@@ -142,6 +144,7 @@ impl Daemon {
             token: secrets::random_hex(32)?,
             shutdown: Notify::new(),
             services: tokio::sync::Mutex::new(()),
+            exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("shade-desk")),
             home,
         })
     }
@@ -200,6 +203,16 @@ impl Daemon {
             .lock()
             .expect("states")
             .insert(site.name.clone(), state.clone());
+        if let Err(error) = agent::write(&site, &self.exe) {
+            self.message(
+                &site.name,
+                &format!(
+                    "Desk did not write the site's .mcp.json and {}: {error}",
+                    agent::INSTRUCTIONS
+                ),
+            );
+            return Ok(self.state_of(&site.name));
+        }
         Ok(state)
     }
 
@@ -215,6 +228,7 @@ impl Daemon {
             return Err(Error::new(format!("{name} runs: shade-desk down {name} first")));
         }
         let site = self.site(name)?;
+        agent::remove(&site)?;
         if data {
             let _services = self.services.lock().await;
             let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
@@ -449,6 +463,8 @@ impl Daemon {
     /// Starts a site: Desk's Postgres and Valkey, the site's setup, then its processes, each once it answers.
     pub async fn up(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
         let site = self.site(name)?;
+        // Kept up to date (where shade-desk is may have changed); a site runs without them.
+        let _ = agent::write(&site, &self.exe);
         let lock = self.run_lock(name);
         let mut run = lock.lock().await;
         if !run.processes.is_empty() {

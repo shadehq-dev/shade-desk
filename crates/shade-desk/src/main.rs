@@ -66,7 +66,7 @@ enum Command {
     /// A site's logs: the last lines, or following them.
     Logs {
         site: String,
-        /// api, admin, site or setup; all of them when left out.
+        /// api, admin, site, setup or tests; all of them when left out.
         process: Option<String>,
         #[arg(short, long)]
         follow: bool,
