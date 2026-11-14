@@ -215,6 +215,36 @@ commands! {
         let site = self::site(&desk, &site)?;
         desk.link.call(Method::POST, &format!("/sites/{}/plugins", site.name), Some(&serde_json::json!({ "folder": folder, "linked": linked }))).await.map(|_| ())
     }
+    /// Switches one of a site's services on or off (mail, files, services); a running site starts again with it.
+    /// Files sets a set-up site up again from empty after a snapshot, so it goes on only with the site's name typed;
+    /// the services host needs a shade-services checkout named once (`services_checkout`).
+    fn switch_service(desk, site: String, service: String, on: bool, typed: String, checkout: Option<String>) -> () {
+        let site = self::site(&desk, &site)?;
+        let service = desk_core::registry::Service::parse(&service).map_err(|error| error.to_string())?;
+        if service == desk_core::registry::Service::Files && typed.trim() != site.name {
+            return Err("The name typed is not the site's.".into());
+        }
+        let body = serde_json::json!({ "on": on, "checkout": checkout });
+        desk.link.call(Method::POST, &format!("/sites/{}/services/{}", site.name, service.name()), Some(&body)).await.map(|_| ())
+    }
+    /// The shade-services checkout the services host's image is built from, or null before one is named.
+    fn services_checkout(desk) -> Option<String> {
+        Ok(desk_core::services::host::checkout(desk.link.home()).ok().map(|folder| folder.to_string_lossy().into_owned()))
+    }
+    /// Opens a site's service in the browser: Mailpit's inbox, or RustFS's console. Only a site's own addresses.
+    fn open_service(desk, site: String, service: String) -> () {
+        let site = self::site(&desk, &site)?;
+        let url = match service.as_str() {
+            "mail" => desk_core::site::mail_url(&site.name),
+            "files" => {
+                let registry = desk_core::registry::Registry::load(&desk.link.home().sites_file()).map_err(|error| error.to_string())?;
+                let ports = desk_core::site::Ports::of(registry.get(&site.name).map_err(|error| error.to_string())?);
+                format!("http://127.0.0.1:{}", ports.files_console)
+            }
+            other => return Err(format!("{other} has no page to open.")),
+        };
+        shade_desk::browser::open(&url).map_err(|error| error.to_string())
+    }
     /// The editors found on this machine (Visual Studio Code, Cursor, Zed…), by name.
     fn editors(_desk) -> Vec<String> {
         tokio::task::spawn_blocking(crate::editor::installed).await.map_err(|error| error.to_string())

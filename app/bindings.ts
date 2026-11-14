@@ -50,6 +50,16 @@ export const commands = {
 	plugins: (site: string) => __TAURI_INVOKE<Plugins>("plugins", { site }),
 	/**  Links a plugin folder of the developer's to a site, or unlinks it; a running site starts again to load it. */
 	linkPlugin: (site: string, folder: string, linked: boolean) => __TAURI_INVOKE<null>("link_plugin", { site, folder, linked }),
+	/**
+	 *  Switches one of a site's services on or off (mail, files, services); a running site starts again with it.
+	 *  Files sets a set-up site up again from empty after a snapshot, so it goes on only with the site's name typed;
+	 *  the services host needs a shade-services checkout named once (`services_checkout`).
+	 */
+	switchService: (site: string, service: string, on: boolean, typed: string, checkout: string | null) => __TAURI_INVOKE<null>("switch_service", { site, service, on, typed, checkout }),
+	/**  The shade-services checkout the services host's image is built from, or null before one is named. */
+	servicesCheckout: () => __TAURI_INVOKE<string | null>("services_checkout"),
+	/**  Opens a site's service in the browser: Mailpit's inbox, or RustFS's console. Only a site's own addresses. */
+	openService: (site: string, service: string) => __TAURI_INVOKE<null>("open_service", { site, service }),
 	/**  The editors found on this machine (Visual Studio Code, Cursor, Zed…), by name. */
 	editors: () => __TAURI_INVOKE<string[]>("editors"),
 	/**  Opens a site's folder in an editor of `editors`. */
@@ -131,6 +141,8 @@ export type Site = {
 	adminUrl: string,
 	frontendUrl: string | null,
 	processes: Process[],
+	/**  The services switched on for it: `mail`, `files`, `services`. */
+	services: string[],
 };
 
 /**  A site's snapshot (the daemon's `Snapshot`): its id is the time it was taken. */

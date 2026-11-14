@@ -66,6 +66,9 @@ pub struct SiteState {
     pub admin_url: String,
     pub frontend_url: Option<String>,
     pub processes: Vec<ProcessState>,
+    /// The services switched on for it (plans/d4-plan-2026-11-14.md).
+    #[serde(default)]
+    pub services: Vec<Service>,
 }
 
 /// The actions an agent's request may be held for in the app (`Daemon::ask`).
@@ -230,6 +233,7 @@ impl Daemon {
                 .frontend_dir(&site.folder)
                 .map(|_| site::frontend_url(&site.name)),
             processes: Vec::new(),
+            services: site.services.clone(),
         }
     }
 
@@ -934,13 +938,13 @@ impl Daemon {
         if set_up_again {
             site::forget_setup(&self.home, name, &mut Stored::load(&self.home, name)?)?;
         }
-        let state = if running {
-            self.up(name).await?
+        let services = self.site(name)?.services;
+        self.set_state(name, |state| state.services = services);
+        if running {
+            self.up(name).await
         } else {
-            self.state_of(name)
-        };
-        self.announce(Event::Site { site: state.clone() });
-        Ok(state)
+            Ok(self.state_of(name))
+        }
     }
 
     fn message(&self, name: &str, message: &str) {

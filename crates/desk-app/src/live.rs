@@ -49,6 +49,8 @@ pub struct Site {
     pub admin_url: String,
     pub frontend_url: Option<String>,
     pub processes: Vec<Process>,
+    /// The services switched on for it: `mail`, `files`, `services`.
+    pub services: Vec<String>,
 }
 
 /// An agent's action held until the developer confirms it (the daemon's `Confirmation`).
@@ -124,6 +126,7 @@ impl From<daemon::SiteState> for Site {
                     log: process.log.to_string_lossy().into_owned(),
                 })
                 .collect(),
+            services: site.services.iter().map(|service| service.name().to_string()).collect(),
         }
     }
 }

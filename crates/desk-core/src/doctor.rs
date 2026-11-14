@@ -136,7 +136,7 @@ pub async fn desk(home: &Home, daemon_running: bool) -> Vec<Check> {
 }
 
 /// A running site's processes: each must answer on its port.
-pub async fn site(state: &SiteState) -> Vec<Check> {
+pub async fn site(home: &Home, state: &SiteState) -> Vec<Check> {
     if state.state != State::Running {
         let detail = format!(
             "{:?}{}",
@@ -179,6 +179,28 @@ pub async fn site(state: &SiteState) -> Vec<Check> {
                     }
                 }),
         ));
+    }
+    // Its services' containers, by the port each answers on (plans/d4-plan-2026-11-14.md).
+    let registry = crate::registry::Registry::load(&home.sites_file()).unwrap_or_default();
+    if let Ok(site) = registry.get(&state.name) {
+        let ports = crate::site::Ports::of(site);
+        for service in &state.services {
+            let (port, path) = match service {
+                crate::registry::Service::Mail => (ports.mail_inbox, "/"),
+                crate::registry::Service::Files => (ports.files, "/health"),
+                crate::registry::Service::Services => (ports.services, "/health"),
+            };
+            let name = format!("{} {}", state.name, service.name());
+            let answer = http::status(port, path).await;
+            checks.push(check(
+                &name,
+                match answer {
+                    Some(status) if status.is_success() => Ok(format!("answers {} on {port}", status.as_u16())),
+                    Some(status) => Err(format!("answers {} on {port}", status.as_u16())),
+                    None => Err(format!("does not answer on {port}: shade-desk restart {}", state.name)),
+                },
+            ));
+        }
     }
     checks
 }

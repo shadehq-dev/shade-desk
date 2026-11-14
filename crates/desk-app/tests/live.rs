@@ -11,6 +11,7 @@ fn site(name: &str, state: daemon::State) -> SiteState {
         admin_url: format!("http://admin.{name}.localhost:4780"),
         frontend_url: None,
         processes: Vec::new(),
+        services: Vec::new(),
     }
 }
 

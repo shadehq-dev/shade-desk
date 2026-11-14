@@ -10,6 +10,7 @@ fn site(name: &str, state: State, frontend: bool) -> Site {
         admin_url: format!("http://admin.{name}.localhost:4780"),
         frontend_url: frontend.then(|| format!("http://{name}.localhost:4780")),
         processes: Vec::<Process>::new(),
+        services: Vec::new(),
     }
 }
 

@@ -27,7 +27,8 @@ The binary is `target/release/shade-desk`.
 Shade Desk's window (`crates/desk-app`, Tauri with a Nuxt front in `app/`) shows the same daemon as the command line:
 the sites with their state and addresses, to start and stop, and each site's overview (why it failed, its processes and
 ports), logs (followed live, searchable), database (one read-only query, as a table), snapshots (take, restore with the
-site's name typed, delete) and plugins (its own, and plugin folders linked to it). Sites are added from a folder and
+site's name typed, delete), plugins (its own, and plugin folders linked to it) and services (Mail, Files and Services switched on and off,
+with links to the inbox and RustFS's console). Sites are added from a folder and
 removed with or without their data; a site's folder opens in the editor found (VS Code, Cursor, Zed…) or the file
 manager. An agent's migrate, restore or reset waits for the site's name typed in the window when its client cannot ask.
 A tray icon lists the sites, to open, start and stop them. It starts the daemon itself (`shade-desk`, beside the app)

@@ -266,7 +266,7 @@ changed; the developer can do it in the Shade Desk app or with the shade-desk co
         if running {
             for state in self.sites().await? {
                 if only.as_ref().is_none_or(|name| *name == state.name) {
-                    checks.extend(doctor::site(&state).await);
+                    checks.extend(doctor::site(&self.home, &state).await);
                 }
             }
         }
@@ -292,7 +292,9 @@ impl Desk {
     async fn site_status(&self, Parameters(args): Parameters<SiteArgs>) -> ToolResult {
         let result = async {
             let name = self.site_name(args.site)?;
-            let mut status = serde_json::to_value(self.state(&name).await?)?;
+            let state = self.state(&name).await?;
+            let mut status = serde_json::to_value(&state)?;
+            status["services"] = service_addresses(&self.home, &name, &state.services)?;
             status["snapshots"] = self.snapshots(&name).await?;
             Ok(status)
         };
@@ -499,4 +501,32 @@ impl ServerHandler for Desk {
             .with_server_info(Implementation::new("shade-desk", env!("CARGO_PKG_VERSION")))
             .with_instructions(INSTRUCTIONS)
     }
+}
+
+/// The services switched on for a site, each with where it answers: Mailpit's inbox and SMTP, the bucket's public
+/// address and S3 endpoint, shade-services' API. Never a key or token.
+fn service_addresses(
+    home: &desk_core::home::Home,
+    name: &str,
+    services: &[desk_core::registry::Service],
+) -> desk_core::Result<serde_json::Value> {
+    use desk_core::registry::{Registry, Service};
+    use desk_core::site::{Ports, files_url, mail_url};
+    let registry = Registry::load(&home.sites_file())?;
+    let ports = Ports::of(registry.get(name)?);
+    Ok(services
+        .iter()
+        .map(|service| match service {
+            Service::Mail => serde_json::json!({
+                "name": "mail", "inbox": mail_url(name), "smtp": format!("127.0.0.1:{}", ports.mail_smtp)
+            }),
+            Service::Files => serde_json::json!({
+                "name": "files", "public": format!("{}/{}", files_url(name), desk_core::site::FILES_BUCKET),
+                "s3": format!("http://127.0.0.1:{}", ports.files)
+            }),
+            Service::Services => serde_json::json!({
+                "name": "services", "api": format!("http://127.0.0.1:{}", ports.services), "gvisor": false
+            }),
+        })
+        .collect())
 }
