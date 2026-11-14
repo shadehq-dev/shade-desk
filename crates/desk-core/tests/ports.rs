@@ -29,3 +29,12 @@ fn a_held_port_is_not_free() {
     drop(held);
     assert!(ports::is_free(port));
 }
+
+#[test]
+fn a_port_held_on_every_address_or_ipv6_only_is_not_free() {
+    let everywhere = TcpListener::bind(("0.0.0.0", 0)).unwrap();
+    assert!(!ports::is_free(everywhere.local_addr().unwrap().port()));
+    if let Ok(v6) = TcpListener::bind(("::1", 0)) {
+        assert!(!ports::is_free(v6.local_addr().unwrap().port()));
+    }
+}
