@@ -17,6 +17,44 @@ pub struct Site {
     /// Plugin folders of the developer's own, loaded besides the site's (`link_plugin`), as absolute paths.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<PathBuf>,
+    /// The services switched on for the site (plans/d4-plan-2026-11-14.md), in `Service::ALL`'s order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub services: Vec<Service>,
+}
+
+/// A service a site can have beside its own processes, each a container of the site's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Service {
+    /// Mailpit, catching what the site sends.
+    Mail,
+    /// RustFS, holding the site's uploads over S3.
+    Files,
+    /// shade-services, running the site's plugins' services.
+    Services,
+}
+
+impl Service {
+    pub const ALL: [Service; 3] = [Service::Mail, Service::Files, Service::Services];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Service::Mail => "mail",
+            Service::Files => "files",
+            Service::Services => "services",
+        }
+    }
+
+    pub fn parse(name: &str) -> Result<Service> {
+        Service::ALL
+            .into_iter()
+            .find(|service| service.name() == name)
+            .ok_or_else(|| {
+                Error::new(format!(
+                    "\"{name}\" is not a service; there are mail, files and services"
+                ))
+            })
+    }
 }
 
 impl Site {
@@ -123,6 +161,7 @@ impl Registry {
             kind,
             slot,
             plugins: Vec::new(),
+            services: Vec::new(),
         });
         Ok(self.sites.last().expect("just pushed"))
     }
@@ -157,6 +196,22 @@ impl Registry {
             plugins.remove(at);
         } else {
             return Err(Error::new(format!("{} is not linked to {name}", folder.display())));
+        }
+        Ok(&self.sites[index])
+    }
+
+    /// Switches a service on or off for a site; switching it to what it is already changes nothing.
+    pub fn switch(&mut self, name: &str, service: Service, on: bool) -> Result<&Site> {
+        let index = self
+            .sites
+            .iter()
+            .position(|site| site.name == name)
+            .ok_or_else(|| Error::new(format!("No site is called \"{name}\"")))?;
+        let services = &mut self.sites[index].services;
+        services.retain(|other| *other != service);
+        if on {
+            services.push(service);
+            services.sort();
         }
         Ok(&self.sites[index])
     }

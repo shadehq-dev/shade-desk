@@ -804,7 +804,9 @@ impl Daemon {
         .await
         .map_err(|error| Error::new(error.to_string()))??;
 
-        let Ports { api, admin, frontend } = values.ports;
+        let Ports {
+            api, admin, frontend, ..
+        } = values.ports;
         for port in [api, admin, frontend] {
             if !ports::is_free(port) {
                 return Err(Error::new(format!(

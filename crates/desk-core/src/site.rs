@@ -8,7 +8,7 @@ use crate::home::Home;
 use crate::layout::Kind;
 use crate::postgres::{Postgres, database_name};
 use crate::process::{Spec, node_bin};
-use crate::registry::Site;
+use crate::registry::{Service, Site};
 use crate::valkey::Valkey;
 use crate::{Error, Result, env_file, ports, secrets};
 use std::path::{Path, PathBuf};
@@ -27,6 +27,12 @@ const BUILD_TOKEN: &str = "SHADE_API_TOKEN";
 const SEEDED: &str = "SEEDED";
 /// The password of the role `query_db` reads the database with.
 const READ_PASSWORD: &str = "READ_PASSWORD";
+/// RustFS's keys and shade-services' token, made when the service is first switched on.
+const FILES_ACCESS_KEY: &str = "FILES_ACCESS_KEY";
+const FILES_SECRET_KEY: &str = "FILES_SECRET_KEY";
+const SERVICES_TOKEN: &str = "SERVICES_TOKEN";
+/// The bucket the site's uploads go in, in its RustFS.
+pub const FILES_BUCKET: &str = "uploads";
 /// The keys that follow the database: a snapshot keeps them, `forget_setup` drops them.
 const SETUP_KEYS: [&str; 3] = [SETUP, BUILD_TOKEN, SEEDED];
 
@@ -36,6 +42,14 @@ pub struct Ports {
     pub api: u16,
     pub admin: u16,
     pub frontend: u16,
+    /// Mailpit's SMTP and its inbox (plans/d4-plan-2026-11-14.md, section 2).
+    pub mail_smtp: u16,
+    pub mail_inbox: u16,
+    /// RustFS's S3 API and its console.
+    pub files: u16,
+    pub files_console: u16,
+    /// shade-services' API.
+    pub services: u16,
 }
 
 impl Ports {
@@ -45,6 +59,11 @@ impl Ports {
             api: first,
             admin: first + 1,
             frontend: first + 2,
+            mail_smtp: first + 3,
+            mail_inbox: first + 4,
+            files: first + 5,
+            files_console: first + 6,
+            services: first + 7,
         }
     }
 }
@@ -57,6 +76,16 @@ pub fn admin_url(name: &str) -> String {
 /// Where the frontend answers.
 pub fn frontend_url(name: &str) -> String {
     format!("http://{name}.localhost:{}", ports::PROXY)
+}
+
+/// Where the site's Mailpit inbox opens.
+pub fn mail_url(name: &str) -> String {
+    format!("http://mail.{name}.localhost:{}", ports::PROXY)
+}
+
+/// Where the site's RustFS answers for the browser: the uploads' public address, with the bucket.
+pub fn files_url(name: &str) -> String {
+    format!("http://files.{name}.localhost:{}", ports::PROXY)
 }
 
 /// What Desk keeps of a site in `sites/<name>/site.env`.
@@ -137,6 +166,8 @@ pub struct Values {
     pub redis_url: String,
     pub app_secret: String,
     pub dev_plugins: String,
+    /// What the site's services add to SHADE's environment (`services_env`).
+    services_env: Vec<(String, String)>,
     uploads: PathBuf,
     plugin_packages: PathBuf,
     logs: PathBuf,
@@ -155,6 +186,7 @@ impl Values {
             redis_url: valkey.url(site.slot)?,
             app_secret,
             dev_plugins: dev_plugins(site)?,
+            services_env: services_env(site, stored)?,
             uploads: uploads_dir(home, &site.name),
             plugin_packages: dir.join("plugin-packages"),
             logs: home.logs_dir(&site.name),
@@ -164,7 +196,7 @@ impl Values {
 
     /// What SHADE's API, its console commands and the admin's dev server all get.
     fn shade_env(&self) -> Vec<(String, String)> {
-        [
+        let mut env = [
             ("DATABASE_URL", self.database_url.clone()),
             ("REDIS_URL", self.redis_url.clone()),
             ("APP_SECRET", self.app_secret.clone()),
@@ -174,16 +206,25 @@ impl Values {
             ("SHADE_API_ROLE", "all".to_string()),
             // Plugins' migrations run only when the API starts (and core's with them).
             ("MIGRATE_ON_START", "true".to_string()),
-            ("STORAGE_DRIVER", "local".to_string()),
-            ("STORAGE_LOCAL_ROOT", self.uploads.display().to_string()),
-            ("STORAGE_PUBLIC_BASE_URL", String::new()),
             ("PLUGIN_PACKAGES_DIR", self.plugin_packages.display().to_string()),
             ("SHADE_DEV_PLUGINS", self.dev_plugins.clone()),
             ("SHADE_LOG_FORMAT", "text".to_string()),
         ]
         .into_iter()
         .map(|(name, value)| (name.to_string(), value))
-        .collect()
+        .collect::<Vec<_>>();
+        if !self.site.services.contains(&Service::Files) {
+            env.extend(
+                [
+                    ("STORAGE_DRIVER", "local".to_string()),
+                    ("STORAGE_LOCAL_ROOT", self.uploads.display().to_string()),
+                    ("STORAGE_PUBLIC_BASE_URL", String::new()),
+                ]
+                .map(|(name, value)| (name.to_string(), value)),
+            );
+        }
+        env.extend(self.services_env.iter().cloned());
+        env
     }
 
     fn spec(
@@ -395,6 +436,53 @@ pub fn dev_plugins(site: &Site) -> Result<String> {
     let mut plugins = site.kind.dev_plugins(&site.folder)?;
     plugins.extend(site.plugins.iter().map(|folder| folder.display().to_string()));
     Ok(plugins.join(","))
+}
+
+/// What the site's services add to SHADE's environment, their secrets made the first time (plans/d4-plan-2026-11-14.md,
+/// section 3).
+fn services_env(site: &Site, stored: &mut Stored) -> Result<Vec<(String, String)>> {
+    let ports = Ports::of(site);
+    let mut env = Vec::new();
+    for service in &site.services {
+        match service {
+            // SHADE refuses an SMTP host on an internal address without it (shade#148).
+            Service::Mail => env.push(("SHADE_SMTP_ALLOW_INTERNAL", "true".to_string())),
+            Service::Files => {
+                let (access, secret) = files_keys(stored)?;
+                env.extend([
+                    ("STORAGE_DRIVER", "s3".to_string()),
+                    ("STORAGE_S3_ENDPOINT", format!("http://127.0.0.1:{}", ports.files)),
+                    ("STORAGE_S3_BUCKET", FILES_BUCKET.to_string()),
+                    ("STORAGE_S3_REGION", "us-east-1".to_string()),
+                    ("STORAGE_S3_FORCE_PATH_STYLE", "true".to_string()),
+                    ("STORAGE_S3_ACCESS_KEY_ID", access),
+                    ("STORAGE_S3_SECRET_ACCESS_KEY", secret),
+                    (
+                        "STORAGE_PUBLIC_BASE_URL",
+                        format!("{}/{FILES_BUCKET}", files_url(&site.name)),
+                    ),
+                ]);
+            }
+            Service::Services => env.extend([
+                ("SHADE_SERVICES_URL", format!("http://127.0.0.1:{}", ports.services)),
+                ("SHADE_SERVICES_TOKEN", services_token(stored)?),
+            ]),
+        }
+    }
+    Ok(env.into_iter().map(|(name, value)| (name.to_string(), value)).collect())
+}
+
+/// The site's RustFS access key and secret, made the first time.
+pub fn files_keys(stored: &mut Stored) -> Result<(String, String)> {
+    Ok((
+        stored.get_or_generate(FILES_ACCESS_KEY, 10)?,
+        stored.get_or_generate(FILES_SECRET_KEY, 24)?,
+    ))
+}
+
+/// The token SHADE and the site's shade-services share (at least 32 characters), made the first time.
+pub fn services_token(stored: &mut Stored) -> Result<String> {
+    stored.get_or_generate(SERVICES_TOKEN, 24)
 }
 
 /// Where a site's uploaded files are (`STORAGE_LOCAL_ROOT`).

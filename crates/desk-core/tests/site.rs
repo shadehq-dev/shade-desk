@@ -2,8 +2,10 @@ mod fixtures;
 
 use desk_core::home::Home;
 use desk_core::postgres::Postgres;
-use desk_core::registry::Registry;
-use desk_core::site::{Ports, Stored, Values, admin_password, admin_url, env_path, frontend_url, write_env_block};
+use desk_core::registry::{Registry, Service};
+use desk_core::site::{
+    Ports, Stored, Values, admin_password, admin_url, env_path, files_url, frontend_url, mail_url, write_env_block,
+};
 use desk_core::valkey::Valkey;
 use fixtures::TempDir;
 use std::path::Path;
@@ -39,6 +41,76 @@ fn env<'a>(spec: &'a desk_core::process::Spec, name: &str) -> &'a str {
 fn addresses_and_ports() {
     assert_eq!(admin_url("blog"), "http://admin.blog.localhost:4780");
     assert_eq!(frontend_url("blog"), "http://blog.localhost:4780");
+    assert_eq!(mail_url("blog"), "http://mail.blog.localhost:4780");
+    assert_eq!(files_url("blog"), "http://files.blog.localhost:4780");
+}
+
+#[test]
+fn services_switched_on_add_their_environment_and_keep_their_secrets() {
+    let dir = TempDir::new();
+    let (home, mut site) = workspace_site(dir.path());
+    let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
+    let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
+    let api = |site: &desk_core::registry::Site| {
+        Values::new(
+            &home,
+            site,
+            &postgres,
+            &valkey,
+            &mut Stored::load(&home, &site.name).unwrap(),
+        )
+        .unwrap()
+        .api()
+    };
+    let has = |spec: &desk_core::process::Spec, name: &str| spec.env.iter().any(|(key, _)| key == name);
+
+    // None on: uploads in the site's folder, nothing else.
+    let none = api(&site);
+    assert_eq!(env(&none, "STORAGE_DRIVER"), "local");
+    for name in ["SHADE_SMTP_ALLOW_INTERNAL", "SHADE_SERVICES_URL", "STORAGE_S3_BUCKET"] {
+        assert!(!has(&none, name), "{name}");
+    }
+
+    site.services = Service::ALL.to_vec();
+    let all = api(&site);
+    assert_eq!(env(&all, "SHADE_SMTP_ALLOW_INTERNAL"), "true");
+    assert_eq!(env(&all, "STORAGE_DRIVER"), "s3");
+    // Once: s3 replaces the local driver rather than following it.
+    assert_eq!(all.env.iter().filter(|(key, _)| key == "STORAGE_DRIVER").count(), 1);
+    assert!(!has(&all, "STORAGE_LOCAL_ROOT"));
+    assert_eq!(env(&all, "STORAGE_S3_ENDPOINT"), "http://127.0.0.1:5505");
+    assert_eq!(env(&all, "STORAGE_S3_FORCE_PATH_STYLE"), "true");
+    assert_eq!(
+        env(&all, "STORAGE_PUBLIC_BASE_URL"),
+        "http://files.ws.localhost:4780/uploads"
+    );
+    assert_eq!(env(&all, "SHADE_SERVICES_URL"), "http://127.0.0.1:5507");
+    // shade-services wants a token of at least 32 characters.
+    assert!(env(&all, "SHADE_SERVICES_TOKEN").len() >= 32);
+
+    // The secrets are made once and kept.
+    let again = api(&site);
+    for name in [
+        "STORAGE_S3_ACCESS_KEY_ID",
+        "STORAGE_S3_SECRET_ACCESS_KEY",
+        "SHADE_SERVICES_TOKEN",
+    ] {
+        assert_eq!(env(&again, name), env(&all, name), "{name}");
+    }
+    // The admin's dev server gets them as the API does; the frontend never.
+    let values = Values::new(
+        &home,
+        &site,
+        &postgres,
+        &valkey,
+        &mut Stored::load(&home, "ws").unwrap(),
+    )
+    .unwrap();
+    assert_eq!(env(&values.admin().unwrap(), "STORAGE_DRIVER"), "s3");
+    let frontend = values.frontend(&Stored::load(&home, "ws").unwrap()).unwrap().unwrap();
+    for name in ["STORAGE_S3_SECRET_ACCESS_KEY", "SHADE_SERVICES_TOKEN"] {
+        assert!(!has(&frontend, name), "{name}");
+    }
 }
 
 #[test]
@@ -54,7 +126,12 @@ fn every_process_gets_the_sites_own_values() {
         Ports {
             api: 5500,
             admin: 5501,
-            frontend: 5502
+            frontend: 5502,
+            mail_smtp: 5503,
+            mail_inbox: 5504,
+            files: 5505,
+            files_console: 5506,
+            services: 5507,
         }
     );
 
