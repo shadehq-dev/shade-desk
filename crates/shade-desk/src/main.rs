@@ -73,6 +73,15 @@ enum Command {
         #[arg(short = 'n', long, default_value_t = 40)]
         lines: usize,
     },
+    /// Switches one of a site's services on or off: mail (Mailpit), files (RustFS) or services (shade-services). A
+    /// running site starts again with it.
+    Service {
+        site: String,
+        #[arg(value_parser = ["mail", "files", "services"])]
+        service: String,
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
     /// Opens a site's frontend, or its admin, in the browser.
     Open {
         site: String,
@@ -279,6 +288,18 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 logs::print_tails(&files, lines);
             }
+        }
+        Command::Service { site, service, state } => {
+            let body = serde_json::json!({ "on": state == "on" });
+            let value = client::call(
+                &home,
+                Method::POST,
+                &format!("/sites/{site}/services/{service}"),
+                Some(&body),
+            )
+            .await?;
+            println!("{service} is {state} for {site}");
+            print_site(&serde_json::from_value(value)?);
         }
         Command::Open { site, part } => {
             let sites = sites_of(&client::call(&home, Method::GET, "/status", None).await?)?;

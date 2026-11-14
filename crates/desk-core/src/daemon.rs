@@ -6,11 +6,11 @@ use crate::home::Home;
 use crate::postgres::Postgres;
 use crate::process::{self, Running, Spec};
 use crate::proxy::{self, Body, Route, Router, Target};
-use crate::registry::{Registry, Site};
+use crate::registry::{Registry, Service, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
-use crate::{Error, Result, agent, http, logs, ports, secrets, sse};
+use crate::{Error, Result, agent, http, logs, ports, secrets, services, sse};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -335,9 +335,12 @@ impl Daemon {
         if data {
             let _services = self.services.lock().await;
             let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
-            tokio::task::spawn_blocking(move || site::remove_data(&home, &site, &postgres, &valkey))
-                .await
-                .map_err(|error| Error::new(error.to_string()))??;
+            tokio::task::spawn_blocking(move || {
+                services::remove(&home, &site)?;
+                site::remove_data(&home, &site, &postgres, &valkey)
+            })
+            .await
+            .map_err(|error| Error::new(error.to_string()))??;
         }
         let mut registry = self.registry.lock().expect("registry");
         registry.remove(name)?;
@@ -770,6 +773,7 @@ impl Daemon {
             }
             Err(error) => {
                 stop_all(&mut run).await;
+                let _ = self.stop_services(&site).await;
                 self.set_state(name, |state| {
                     state.state = State::Failed;
                     state.message = Some(error.0.clone());
@@ -799,6 +803,8 @@ impl Daemon {
             let mut stored = Stored::load(&home, &site_owned.name)?;
             let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
             site::set_up(&values, &mut stored, &postgres, &valkey)?;
+            services::start(&home, &site_owned)?;
+            values.point_mail(&mut stored)?;
             Ok((values, stored))
         })
         .await
@@ -841,6 +847,37 @@ impl Daemon {
             self.start_one(site, run, spec, frontend, "/").await?;
         }
         Ok(warning)
+    }
+
+    /// Stops the site's service containers (`services::stop`).
+    async fn stop_services(&self, site: &Site) -> Result<()> {
+        let (home, site) = (self.home.clone(), site.clone());
+        blocking(move || services::stop(&home, &site)).await
+    }
+
+    /// Switches one of a site's services on or off (plans/d4-plan-2026-11-14.md); a running site starts again with it.
+    pub async fn switch_service(self: &Arc<Daemon>, name: &str, service: Service, on: bool) -> Result<SiteState> {
+        let site = self.site(name)?;
+        if on {
+            // Refused before anything changes when Desk cannot run it.
+            services::container(&self.home, &site, service)?;
+        }
+        let running = self.is_running(name);
+        if running {
+            self.down(name).await?;
+        }
+        {
+            let mut registry = self.registry.lock().expect("registry");
+            registry.switch(name, service, on)?;
+            registry.save(&self.home.sites_file())?;
+        }
+        let state = if running {
+            self.up(name).await?
+        } else {
+            self.state_of(name)
+        };
+        self.announce(Event::Site { site: state.clone() });
+        Ok(state)
     }
 
     fn message(&self, name: &str, message: &str) {
@@ -920,10 +957,11 @@ impl Daemon {
     }
 
     pub async fn down(&self, name: &str) -> Result<SiteState> {
-        self.site(name)?;
+        let site = self.site(name)?;
         let lock = self.run_lock(name);
         let mut run = lock.lock().await;
         stop_all(&mut run).await;
+        self.stop_services(&site).await?;
         self.set_state(name, |state| {
             state.state = State::Stopped;
             state.message = None;
@@ -1105,6 +1143,16 @@ impl Daemon {
                     .and_then(|state| Ok(serde_json::to_value(state)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::POST, ["sites", name, "services", service]) => {
+                match (Service::parse(service), serde_json::from_slice::<SwitchRequest>(&body)) {
+                    (Ok(service), Ok(request)) => self
+                        .switch_service(name, service, request.on)
+                        .await
+                        .and_then(|state| Ok(serde_json::to_value(state)?)),
+                    (Err(error), _) => Err(error),
+                    (_, Err(error)) => Err(Error::new(error.to_string())),
+                }
+            }
             (&Method::POST, ["sites", name, "migrate"]) => self
                 .migrate(name)
                 .await
@@ -1158,6 +1206,11 @@ pub struct AnswerRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct QueryRequest {
     pub sql: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SwitchRequest {
+    pub on: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

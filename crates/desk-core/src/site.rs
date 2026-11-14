@@ -34,7 +34,9 @@ const SERVICES_TOKEN: &str = "SERVICES_TOKEN";
 /// The bucket the site's uploads go in, in its RustFS.
 pub const FILES_BUCKET: &str = "uploads";
 /// The keys that follow the database: a snapshot keeps them, `forget_setup` drops them.
-const SETUP_KEYS: [&str; 3] = [SETUP, BUILD_TOKEN, SEEDED];
+const SETUP_KEYS: [&str; 4] = [SETUP, BUILD_TOKEN, SEEDED, MAIL_SET];
+/// The SMTP port the site's email settings were pointed at (`point_mail`); they are in its database.
+const MAIL_SET: &str = "MAIL_SET";
 
 /// A site's ports, from its block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -390,6 +392,48 @@ impl Values {
             return Err(Error::new("create-token printed something other than a token"));
         }
         Ok(token)
+    }
+
+    /// Points the site's email at its Mailpit with SHADE's `settings` console command, as an operator would, once per
+    /// database (`MAIL_SET`). Switching mail off leaves the settings: SHADE then fails to send, and says so.
+    /// Blocking.
+    pub fn point_mail(&self, stored: &mut Stored) -> Result<()> {
+        let port = self.ports.mail_smtp.to_string();
+        if !self.site.services.contains(&Service::Mail) || stored.get(MAIL_SET) == Some(port.as_str()) {
+            return Ok(());
+        }
+        let api = self.shade_dir.join("apps/api");
+        if !api.join("src/console/settings.ts").is_file() {
+            return Err(Error::new(format!(
+                "{} has no settings console command: update its SHADE checkout",
+                self.shade_dir.display()
+            )));
+        }
+        let name = &self.site.name;
+        let args: Vec<std::ffi::OsString> = [
+            "src/console/settings.ts",
+            "email",
+            "smtp",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &port,
+            "--from-name",
+            name,
+            "--from-address",
+            &format!("noreply@{name}.localhost"),
+        ]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+        self.run_step(
+            "email to Mailpit (settings email smtp)",
+            api,
+            &args,
+            self.shade_env(),
+            None,
+        )?;
+        stored.set(MAIL_SET, &port)
     }
 
     /// Core's migrations (`drizzle-kit migrate` in SHADE's `shade/`); plugins' run when the API starts. Blocking.

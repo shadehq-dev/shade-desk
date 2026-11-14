@@ -19,3 +19,8 @@ tokio.workspace = true
 [[test]]
 name = "flows"
 path = "tests/flows/main.rs"
+
+# One module per file under `src/services/`.
+[[test]]
+name = "services"
+path = "tests/services/main.rs"
