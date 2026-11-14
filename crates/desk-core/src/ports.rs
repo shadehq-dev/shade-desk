@@ -1,7 +1,8 @@
 //! Desk's ports, clear of SHADE's own (plans/d1-plan-2026-11-14.md, section 5).
 
-use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::ops::RangeInclusive;
+use std::time::Duration;
 
 /// The daemon's control API.
 pub const CONTROL: u16 = 4779;
@@ -30,20 +31,15 @@ pub fn block(index: u16) -> u16 {
     FIRST_BLOCK + index * BLOCK_SIZE
 }
 
-/// Whether nothing listens on `port` on this machine: it can be bound on every address Desk's processes use. A port
-/// held on IPv6 only (Docker's `[::1]`) counts as taken too.
+/// Whether nothing listens on `port` on this machine. Asked by connecting to it on 127.0.0.1 and ::1 (which also finds
+/// a program listening on every address, as Docker does) and by binding it on 127.0.0.1. Never by listening on every
+/// address: that would open the port to the network for a moment, and Windows' firewall asks about it.
 pub fn is_free(port: u16) -> bool {
-    let v4 = [Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED]
+    let timeout = Duration::from_millis(250);
+    let answers = [IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)]
         .iter()
-        .all(|ip| TcpListener::bind((*ip, port)).is_ok());
-    let v6 = [Ipv6Addr::LOCALHOST, Ipv6Addr::UNSPECIFIED]
-        .iter()
-        .all(|ip| match TcpListener::bind((*ip, port)) {
-            Ok(_) => true,
-            // No IPv6 on this machine: nothing can hold the port there.
-            Err(error) => error.kind() == std::io::ErrorKind::AddrNotAvailable,
-        });
-    v4 && v6
+        .any(|ip| TcpStream::connect_timeout(&SocketAddr::new(*ip, port), timeout).is_ok());
+    !answers && TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
 }
 
 /// Whether `port` is one SHADE uses for development or its tests, which Desk never takes.

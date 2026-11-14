@@ -468,9 +468,12 @@ impl Daemon {
             "Port {} is taken: is another Shade Desk running?",
             ports::CONTROL
         ))?;
-        let proxy_listener = TcpListener::bind(("0.0.0.0", ports::PROXY))
+        // This machine only, on IPv4 and IPv6 (browsers may try either for `*.localhost`): never the network, where anyone
+        // could name a site in the Host header and reach its admin.
+        let proxy_v4 = TcpListener::bind(("127.0.0.1", ports::PROXY))
             .await
             .context(format!("Port {} (the .localhost proxy) is taken", ports::PROXY))?;
+        let proxy_v6 = TcpListener::bind(("::1", ports::PROXY)).await.ok();
         let info = DaemonInfo {
             pid: std::process::id(),
             port: ports::CONTROL,
@@ -482,7 +485,10 @@ impl Daemon {
             let daemon = self.clone();
             Arc::new(move |host| daemon.route(host))
         };
-        let proxy_task = tokio::spawn(proxy::serve(proxy_listener, router));
+        let mut proxy_tasks = vec![tokio::spawn(proxy::serve(proxy_v4, router.clone()))];
+        if let Some(listener) = proxy_v6 {
+            proxy_tasks.push(tokio::spawn(proxy::serve(listener, router)));
+        }
         let control_task = {
             let daemon = self.clone();
             tokio::spawn(async move { daemon.serve_control(control).await })
@@ -492,7 +498,9 @@ impl Daemon {
             _ = tokio::signal::ctrl_c() => {}
         }
         control_task.abort();
-        proxy_task.abort();
+        for task in proxy_tasks {
+            task.abort();
+        }
         self.stop_everything().await;
         let _ = std::fs::remove_file(self.home.daemon_file());
         Ok(())
