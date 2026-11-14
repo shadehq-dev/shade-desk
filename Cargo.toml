@@ -16,6 +16,9 @@ getrandom = "=0.4.3"
 http-body-util = "=0.1.5"
 hyper = { version = "=1.12.0", features = ["http1", "server", "client"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
+# The official Rust SDK of the Model Context Protocol, for `shade-desk mcp`. Approved by Dimitri on 14 November 2026
+# (plans/d2-plan-2026-11-14.md, section 1).
+rmcp = { version = "=3.8.0", default-features = false, features = ["server", "macros", "elicitation", "transport-io"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "process", "net", "io-util", "fs", "time", "sync", "signal"] }
