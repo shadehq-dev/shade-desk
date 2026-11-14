@@ -95,6 +95,13 @@ shade-desk list
 - `shade-desk remote <site> <client> <app>` links a site to the client's SHADE API application (its Coolify id, from
   `client apps`); `--none` unlinks it. `shade-desk push <site>` asks Coolify to deploy that application from the branch
   it builds, after you type the client's name. It deploys code; content is never pushed from your machine.
+- `shade-desk pull <site>` replaces the site's content and settings with the client's, never its people or secrets:
+  SHADE's `export --content` runs in the linked application's container over SSH, with your own key and SSH settings
+  (`ssh` never asks for a password: use a key or an agent), into `pulls/<site>/` in Desk's data folder. After a
+  snapshot the site is set up again from empty, without the sample content, and SHADE's `import` loads it; a refused
+  import puts the snapshot back. Then the site's address is `<site>.localhost` again, its email goes to Mailpit when
+  mail is on, and the plugins that were on at the client's are switched on. Set the secrets again yourself.
+  `--file <export.tar>` loads an export already on this machine instead (one kept in `pulls/`, or one the client sent).
 - `shade-desk doctor` checks the tools, Desk's parts and every running site; `--dev-check <site>` also runs SHADE's
   `pnpm dev:check` there.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.
