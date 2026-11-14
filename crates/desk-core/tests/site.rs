@@ -164,3 +164,33 @@ fn forgetting_the_setup_keeps_the_secrets_and_drops_the_uploads() {
     .unwrap();
     assert_eq!(again.app_secret, values.app_secret);
 }
+
+#[test]
+fn a_workspace_gets_the_sample_site_once() {
+    let dir = TempDir::new();
+    let (home, site) = workspace_site(dir.path());
+    // A stand-in for the workspace's script: it notes what it was given (the password only as its length).
+    fixtures::write(
+        &site.folder,
+        "scripts/screenshots/sample.mjs",
+        "import { appendFileSync } from 'node:fs'\nconst e = process.env\nappendFileSync('seeded.txt', `${e.SHADE_API_URL} ${e.SHADE_ADMIN_URL} ${e.SHADE_SITE_URL} ${e.SHADE_ADMIN_EMAIL} ${e.SHADE_ADMIN_PASSWORD.length}\n`)\n",
+    );
+    write_env_block(&site, "0123456789abcdef0123456789abcdef").unwrap();
+    let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
+    let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+
+    values.seed(&mut stored).unwrap();
+    values.seed(&mut stored).unwrap();
+    let seeded = std::fs::read_to_string(site.folder.join("seeded.txt")).unwrap();
+    assert_eq!(
+        seeded,
+        "http://localhost:5500 http://admin.ws.localhost:4780 http://ws.localhost:4780 admin@example.org 32\n"
+    );
+    assert!(
+        std::fs::read_to_string(home.logs_dir("ws").join("setup.log"))
+            .unwrap()
+            .contains("sample site")
+    );
+}

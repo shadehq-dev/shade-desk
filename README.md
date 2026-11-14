@@ -35,6 +35,8 @@ shade-desk list
 - The first `up` sets a site up: its database `desk_<site>` in Desk's own Postgres (127.0.0.1:5480), its Valkey number,
   the migrations and an admin, `admin@example.org`, whose generated password is in a `# shade-desk` block at the end of
   the site's `.env` (`shade/.env` in the workspace). Nothing else in that file changes, so `pnpm dev` keeps working.
+  A workspace also gets the sample site Voorbeeld (`scripts/screenshots/sample.mjs`: the website and analytics plugins
+  switched on, pages in Dutch and English), so its frontend has something to show.
 - `shade-desk logs <site> [api|admin|site|setup] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
 - `shade-desk doctor` checks the tools, Desk's parts and every running site; `--dev-check <site>` also runs SHADE's
   `pnpm dev:check` there.

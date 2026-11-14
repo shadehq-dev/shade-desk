@@ -308,10 +308,10 @@ impl Daemon {
             state.processes.clear();
         });
         match self.start_processes(&site, &mut run).await {
-            Ok(()) => {
+            Ok(warning) => {
                 self.set_state(name, |state| {
                     state.state = State::Running;
-                    state.message = None;
+                    state.message = warning;
                 });
                 let daemon = self.clone();
                 let name = name.to_string();
@@ -339,7 +339,8 @@ impl Daemon {
             .expect("a registered site has a state")
     }
 
-    async fn start_processes(&self, site: &Site, run: &mut Run) -> Result<()> {
+    /// Starts a site's processes; returns what went wrong without stopping it (the sample site not added).
+    async fn start_processes(&self, site: &Site, run: &mut Run) -> Result<Option<String>> {
         let (home, site_owned) = (self.home.clone(), site.clone());
         let postgres = self.postgres.clone();
         let valkey = self.valkey.clone();
@@ -378,13 +379,30 @@ impl Daemon {
             self.message(&site.name, "making the frontend's build token");
             site::ensure_token(&values, &mut stored).await?;
         }
+        // Before the frontend starts: it reads which plugins have site parts when it starts.
+        self.message(&site.name, "adding the sample site");
+        let (seed_values, mut seed_stored) = (values.clone(), stored.clone());
+        let seeded = tokio::task::spawn_blocking(move || seed_values.seed(&mut seed_stored).map(|()| seed_stored))
+            .await
+            .map_err(|error| Error::new(error.to_string()))?;
+        let warning = match seeded {
+            Ok(seeded) => {
+                stored = seeded;
+                None
+            }
+            Err(error) => Some(format!(
+                "The sample site was not added (shade-desk logs {} setup): {}",
+                site.name,
+                error.0.lines().next().unwrap_or_default()
+            )),
+        };
         self.message(&site.name, "starting the admin");
         self.start_one(site, run, values.admin()?, admin, "/").await?;
         if let Some(spec) = values.frontend(&stored)? {
             self.message(&site.name, "starting the frontend");
             self.start_one(site, run, spec, frontend, "/").await?;
         }
-        Ok(())
+        Ok(warning)
     }
 
     fn message(&self, name: &str, message: &str) {

@@ -27,6 +27,7 @@ const DATABASE_PASSWORD: &str = "DATABASE_PASSWORD";
 const APP_SECRET: &str = "APP_SECRET";
 const SETUP: &str = "SETUP";
 const BUILD_TOKEN: &str = "SHADE_API_TOKEN";
+const SEEDED: &str = "SEEDED";
 
 /// A site's ports, from its block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +122,7 @@ impl Stored {
 }
 
 /// Everything a site's processes and setup need to know.
+#[derive(Clone)]
 pub struct Values {
     pub site: Site,
     pub ports: Ports,
@@ -260,19 +262,55 @@ impl Values {
     }
 
     /// Runs a console step in `dir` with SHADE's environment; its output goes to the site's `setup.log`.
-    fn run_step(&self, what: &str, dir: PathBuf, args: &[std::ffi::OsString], input: Option<&str>) -> Result<()> {
+    fn run_step(
+        &self,
+        what: &str,
+        dir: PathBuf,
+        args: &[std::ffi::OsString],
+        env: Vec<(String, String)>,
+        input: Option<&str>,
+    ) -> Result<()> {
         let mut command = quiet("node");
-        command.args(args).current_dir(dir).envs(self.shade_env());
-        let said = match input {
-            Some(input) => output_with_input(&mut command, input, what)?,
-            None => output(&mut command, what)?,
+        command.args(args).current_dir(dir).envs(env);
+        let result = match input {
+            Some(input) => output_with_input(&mut command, input, what),
+            None => output(&mut command, what),
+        };
+        let said = match &result {
+            Ok(said) => said.clone(),
+            Err(error) => error.0.clone(),
         };
         let log = self.logs.join("setup.log");
         std::fs::create_dir_all(&self.logs)?;
         let mut text = std::fs::read_to_string(&log).unwrap_or_default();
         text.push_str(&format!("[shade-desk] {what}\n{said}\n"));
         std::fs::write(log, text)?;
-        Ok(())
+        result.map(|_| ())
+    }
+
+    /// The workspace's sample site (`scripts/screenshots/sample.mjs`: Voorbeeld, a made-up bicycle repair shop, with the
+    /// website and analytics plugins switched on), once, after the first setup, so the frontend has pages to show.
+    /// Only a workspace has the script; other sites are left as they are. Blocking.
+    pub fn seed(&self, stored: &mut Stored) -> Result<()> {
+        let script = self.site.folder.join("scripts/screenshots/sample.mjs");
+        if self.site.kind != Kind::Workspace || !script.is_file() || stored.get(SEEDED) == Some("done") {
+            return Ok(());
+        }
+        let env = vec![
+            ("SHADE_API_URL".into(), format!("http://localhost:{}", self.ports.api)),
+            ("SHADE_ADMIN_URL".into(), admin_url(&self.site.name)),
+            ("SHADE_SITE_URL".into(), frontend_url(&self.site.name)),
+            ("SHADE_ADMIN_EMAIL".into(), ADMIN_EMAIL.into()),
+            ("SHADE_ADMIN_PASSWORD".into(), admin_password(&self.site)?),
+        ];
+        self.run_step(
+            "the sample site (scripts/screenshots/sample.mjs)",
+            self.site.folder.clone(),
+            &[script.into()],
+            env,
+            None,
+        )?;
+        stored.set(SEEDED, "done")
     }
 }
 
@@ -341,6 +379,7 @@ pub fn remove_env_block(site: &Site) -> Result<()> {
 pub fn forget_setup(home: &Home, site: &str, stored: &mut Stored) -> Result<()> {
     stored.unset(SETUP)?;
     stored.unset(BUILD_TOKEN)?;
+    stored.unset(SEEDED)?;
     let uploads = home.site_dir(site).join("uploads");
     if uploads.is_dir() {
         std::fs::remove_dir_all(uploads)?;
@@ -383,6 +422,7 @@ pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey:
     }
     stored.unset(SETUP)?;
     stored.unset(BUILD_TOKEN)?;
+    stored.unset(SEEDED)?;
     postgres.drop_database(&name)?;
     postgres.ensure_database(&name, &password)?;
     valkey.flush(values.site.slot)?;
@@ -393,6 +433,7 @@ pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey:
         "migrations (drizzle-kit migrate)",
         core,
         &[drizzle.into(), "migrate".into()],
+        values.shade_env(),
         None,
     )?;
 
@@ -409,6 +450,7 @@ pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey:
             ADMIN_NAME.into(),
             "--password-stdin".into(),
         ],
+        values.shade_env(),
         Some(&format!("{admin_password}\n")),
     )?;
     stored.set(SETUP, "done")
