@@ -10,7 +10,7 @@ use crate::registry::{Registry, Service, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
-use crate::{Error, Result, agent, http, logs, ports, secrets, services, share, sse};
+use crate::{Error, Result, agent, http, logs, new_site, ports, secrets, services, share, sse};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -343,6 +343,17 @@ impl Daemon {
             return Ok(self.state_of(&site.name));
         }
         Ok(state)
+    }
+
+    /// A new site: SHADE cloned into Desk's `checkouts/<name>` with its packages, then added (`new_site`). Minutes.
+    pub async fn new_site(&self, name: &str) -> Result<SiteState> {
+        if self.site(name).is_ok() {
+            return Err(Error::new(format!("A site is called \"{name}\" already")));
+        }
+        let folder = new_site::folder(&self.home, name)?;
+        let target = folder.clone();
+        blocking(move || new_site::clone(&target)).await?;
+        self.add(&folder, Some(name))
     }
 
     /// Forgets a stopped site; with `data`, also everything Desk keeps of it (`site::remove_data`).
@@ -1379,6 +1390,13 @@ impl Daemon {
                     .and_then(|info| Ok(serde_json::to_value(info)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::POST, ["sites", "new"]) => match serde_json::from_slice::<NewRequest>(&body) {
+                Ok(request) => self
+                    .new_site(&request.name)
+                    .await
+                    .and_then(|state| Ok(serde_json::to_value(state)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
             (&Method::POST, ["sites", name, "plugins"]) => match serde_json::from_slice::<LinkRequest>(&body) {
                 Ok(request) => self
                     .link_plugin(name, &request.folder, request.linked)
@@ -1458,6 +1476,11 @@ pub struct AnswerRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct QueryRequest {
     pub sql: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct NewRequest {
+    pub name: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

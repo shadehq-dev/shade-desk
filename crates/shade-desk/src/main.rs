@@ -24,6 +24,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// A new site: SHADE cloned (with your own access to shadehq-dev/shade) into Desk's checkouts/<name>, its packages
+    /// installed, and added. Minutes. Start it with shade-desk up <name>.
+    New { name: String },
     /// Registers a folder (SHADE's workspace or a SHADE checkout) as a site.
     Add {
         folder: PathBuf,
@@ -330,6 +333,13 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             .await?;
             println!("{service} is {state} for {site}");
             print_site(&serde_json::from_value(value)?);
+        }
+        Command::New { name } => {
+            println!("Cloning SHADE for {name} and installing its packages (minutes)…");
+            let body = serde_json::json!({ "name": name });
+            let value = client::call(&home, Method::POST, "/sites/new", Some(&body)).await?;
+            print_site(&serde_json::from_value(value)?);
+            println!("Start it with: shade-desk up {name}");
         }
         Command::Share { site, state } => {
             let value = match state.as_deref() {
