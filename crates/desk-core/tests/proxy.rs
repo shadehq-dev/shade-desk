@@ -123,3 +123,44 @@ async fn passes_websocket_upgrades_both_ways() {
         .unwrap();
     assert_eq!(&echoed, b"reload");
 }
+
+/// This machine's own address on its network, when it has one (a UDP "connection" only picks the route; nothing is
+/// sent).
+fn network_address() -> Option<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok()?;
+    socket.connect(("192.0.2.1", 9)).ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
+}
+
+#[tokio::test]
+async fn the_proxy_listens_on_this_machine_only() {
+    let port = {
+        let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        probe.local_addr().unwrap().port()
+    };
+    let listeners = desk_core::proxy::bind(port).await.unwrap();
+    for listener in &listeners {
+        assert!(
+            listener.local_addr().unwrap().ip().is_loopback(),
+            "{:?}",
+            listener.local_addr()
+        );
+    }
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_ok());
+    match network_address() {
+        Some(ip) => {
+            let reached = tokio::time::timeout(Duration::from_secs(3), TcpStream::connect((ip, port))).await;
+            assert!(!matches!(reached, Ok(Ok(_))), "the proxy answered on {ip}");
+            // The control: a listener on every address is reached this way, so the check above can tell the two apart.
+            let everywhere = TcpListener::bind(("0.0.0.0", 0)).await.unwrap();
+            let open = everywhere.local_addr().unwrap().port();
+            let reached = tokio::time::timeout(Duration::from_secs(3), TcpStream::connect((ip, open))).await;
+            assert!(
+                matches!(reached, Ok(Ok(_))),
+                "{ip} does not reach this machine's own listeners"
+            );
+        }
+        None => eprintln!("no network address on this machine: checked the bound addresses only"),
+    }
+}

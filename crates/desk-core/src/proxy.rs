@@ -78,6 +78,20 @@ pub fn page(status: StatusCode, html: String) -> Response<Body> {
     response
 }
 
+/// The proxy's listeners on `port`: this machine only, on 127.0.0.1 and (where the machine has IPv6) ::1, since
+/// browsers may try either for `*.localhost`. Never the network, where anyone could name a site in the Host header and
+/// reach its admin.
+pub async fn bind(port: u16) -> Result<Vec<TcpListener>> {
+    let v4 = TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|error| crate::Error::new(format!("Port {port} (the .localhost proxy) is taken: {error}")))?;
+    let mut listeners = vec![v4];
+    if let Ok(v6) = TcpListener::bind(("::1", port)).await {
+        listeners.push(v6);
+    }
+    Ok(listeners)
+}
+
 /// Serves the proxy on `listener` until the task is dropped.
 pub async fn serve(listener: TcpListener, router: Router) -> Result<()> {
     loop {
