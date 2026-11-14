@@ -11,6 +11,7 @@ fn site(name: &str, state: State, frontend: bool) -> Site {
         frontend_url: frontend.then(|| format!("http://{name}.localhost:4780")),
         processes: Vec::<Process>::new(),
         services: Vec::new(),
+        share: None,
     }
 }
 

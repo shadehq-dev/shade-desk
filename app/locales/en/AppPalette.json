@@ -6,6 +6,7 @@
   "sites": "Sites",
   "settings": "Settings",
   "add": "Add a site",
+  "new": "New site",
   "goTo": "Go to",
   "actions": "Actions",
   "start": "Start {site}",

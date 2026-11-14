@@ -1,0 +1,18 @@
+{
+  "title": "Share link",
+  "hint": "A public address for the frontend only, through a Cloudflare tunnel, behind a password. It ends when switched off, when the site stops, or after eight hours.",
+  "needsFrontend": "A site shares its frontend while it runs; one without a frontend has nothing to share.",
+  "switch": "Share link for {site}",
+  "opening": "Opening a tunnel (the first time, cloudflared is downloaded). A new link answers after a few seconds.",
+  "address": "Address",
+  "open": "Open {site}'s share link",
+  "copyAddress": "Copy the address",
+  "user": "User",
+  "password": "Password",
+  "show": "Show the password",
+  "hide": "Hide the password",
+  "copyPassword": "Copy the password",
+  "until": "Until",
+  "copied": "{what} copied",
+  "failed": "It did not work"
+}

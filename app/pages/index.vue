@@ -4,7 +4,7 @@
 // folder.
 definePageMeta({ title: 'pages.index.title' })
 const { live } = useLive()
-const { add } = useSites()
+const { add, create } = useSites()
 </script>
 
 <template>
@@ -25,7 +25,7 @@ const { add } = useSites()
       v-else-if="!live.sites.length"
       icon="i-lucide-server"
       :title="t('pages.index.empty')"
-      :actions="[{ label: t('pages.index.add'), icon: 'i-lucide-folder-plus', onClick: add }]"
+      :actions="[{ label: t('pages.index.add'), icon: 'i-lucide-folder-plus', onClick: add }, { label: t('pages.index.new'), icon: 'i-lucide-git-branch-plus', color: 'neutral', variant: 'outline', onClick: create }]"
     >
       <template #description>
         {{ t('pages.index.emptyHint') }}
@@ -33,7 +33,10 @@ const { add } = useSites()
       </template>
     </UEmpty>
     <Teleport defer to="#toolbar-actions">
-      <UButton v-if="live.daemon.state === 'running' && live.sites.length" class="ms-auto" size="sm" icon="i-lucide-folder-plus" :label="t('pages.index.add')" color="neutral" variant="outline" @click="add" />
+      <div v-if="live.daemon.state === 'running' && live.sites.length" class="ms-auto flex gap-2">
+        <UButton size="sm" icon="i-lucide-git-branch-plus" :label="t('pages.index.new')" color="neutral" variant="outline" @click="create" />
+        <UButton size="sm" icon="i-lucide-folder-plus" :label="t('pages.index.add')" color="neutral" variant="outline" @click="add" />
+      </div>
     </Teleport>
     <ul v-if="live.daemon.state === 'running' && live.sites.length" class="grid grid-cols-1 gap-3" :aria-label="t('pages.index.title')">
       <li v-for="site in live.sites" :key="site.name">

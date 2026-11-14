@@ -60,6 +60,14 @@ export const commands = {
 	servicesCheckout: () => __TAURI_INVOKE<string | null>("services_checkout"),
 	/**  Opens a site's service in the browser: Mailpit's inbox, or RustFS's console. Only a site's own addresses. */
 	openService: (site: string, service: string) => __TAURI_INVOKE<null>("open_service", { site, service }),
+	/**  A new site: SHADE cloned into Desk's checkouts with its packages, then added. Minutes. */
+	newSite: (name: string) => __TAURI_INVOKE<null>("new_site", { name }),
+	/**  Switches a running site's share link on or off; on, with its password to pass on. */
+	share: (site: string, on: boolean) => __TAURI_INVOKE<ShareInfo | null>("share", { site, on }),
+	/**  A site's share link with its password, while it is on. */
+	shareInfo: (site: string) => __TAURI_INVOKE<ShareInfo | null>("share_info", { site }),
+	/**  Opens a site's share link in the developer's browser: only the link Desk made. */
+	openShare: (site: string) => __TAURI_INVOKE<null>("open_share", { site }),
 	/**  The editors found on this machine (Visual Studio Code, Cursor, Zed…), by name. */
 	editors: () => __TAURI_INVOKE<string[]>("editors"),
 	/**  Opens a site's folder in an editor of `editors`. */
@@ -131,6 +139,21 @@ export type Process = {
 	log: string,
 };
 
+/**  A share link with its password, for the developer to pass on. */
+export type ShareInfo = {
+	url: string,
+	expiresAt: string,
+	user: string,
+	password: string,
+};
+
+/**  A site's public link and when it ends. */
+export type ShareLink = {
+	url: string,
+	/**  `2026-11-14T23:30:12Z`. */
+	expiresAt: string,
+};
+
 /**  A site as the window shows it (the daemon's `SiteState`). */
 export type Site = {
 	name: string,
@@ -143,6 +166,8 @@ export type Site = {
 	processes: Process[],
 	/**  The services switched on for it: `mail`, `files`, `services`. */
 	services: string[],
+	/**  Its share link while it is on (never its password: `share_info` gives that). */
+	share: ShareLink | null,
 };
 
 /**  A site's snapshot (the daemon's `Snapshot`): its id is the time it was taken. */

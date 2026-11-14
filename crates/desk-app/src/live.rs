@@ -51,6 +51,38 @@ pub struct Site {
     pub processes: Vec<Process>,
     /// The services switched on for it: `mail`, `files`, `services`.
     pub services: Vec<String>,
+    /// Its share link while it is on (never its password: `share_info` gives that).
+    pub share: Option<ShareLink>,
+}
+
+/// A site's public link and when it ends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareLink {
+    pub url: String,
+    /// `2026-11-14T23:30:12Z`.
+    pub expires_at: String,
+}
+
+/// A share link with its password, for the developer to pass on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareInfo {
+    pub url: String,
+    pub expires_at: String,
+    pub user: String,
+    pub password: String,
+}
+
+impl From<daemon::ShareInfo> for ShareInfo {
+    fn from(info: daemon::ShareInfo) -> ShareInfo {
+        ShareInfo {
+            url: info.url,
+            expires_at: info.expires_at,
+            user: desk_core::share::USER.to_string(),
+            password: info.password,
+        }
+    }
 }
 
 /// An agent's action held until the developer confirms it (the daemon's `Confirmation`).
@@ -127,6 +159,10 @@ impl From<daemon::SiteState> for Site {
                 })
                 .collect(),
             services: site.services.iter().map(|service| service.name().to_string()).collect(),
+            share: site.share.map(|link| ShareLink {
+                url: link.url,
+                expires_at: link.expires_at,
+            }),
         }
     }
 }
