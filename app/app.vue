@@ -2,7 +2,8 @@
 import { en } from '@nuxt/ui/locale'
 
 /*
- * The window: the sidebar on the left, the toolbar above the screen, and what is missing on this machine above both.
+ * The window: its own title bar on top, the sidebar on the left, the toolbar above the screen, and what is missing on
+ * this machine under the title bar.
  */
 const { problems } = useLive()
 useHead({ title: 'Shade Desk', htmlAttrs: { lang: useLanguage() }, link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }] })
@@ -11,6 +12,7 @@ useHead({ title: 'Shade Desk', htmlAttrs: { lang: useLanguage() }, link: [{ rel:
 <template>
   <UApp :locale="en">
     <div class="flex h-dvh flex-col">
+      <TitleBar />
       <UAlert v-if="problems.length" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="t('app.missing')" class="rounded-none">
         <template #description>
           <p v-for="problem in problems" :key="problem">

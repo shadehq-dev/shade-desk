@@ -1,7 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Shade Desk's window (its own built pages, or the dev server's while the app is worked on): the calls to Rust, the folder picker (a site's folder, a plugin's) and the window's place and size.",
+  "description": "Shade Desk's window (its own built pages, or the dev server's while the app is worked on): the calls to Rust, the folder picker (a site's folder, a plugin's), the window's place and size, and its own title bar: dragging it, double-clicking it, and its minimise, maximise and close buttons.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "window-state:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "dialog:allow-open",
+    "window-state:default"
+  ]
 }
