@@ -151,8 +151,7 @@ pub fn exclude_file(folder: &Path) -> Result<Option<PathBuf>> {
     Ok(Some(common.join("info").join("exclude")))
 }
 
-/// Lists Desk's two files in the checkout's `info/exclude` when they are not there yet. They stay on `remove`: other
-/// worktrees of the same repository share the file, and the lines are harmless.
+/// Lists Desk's two files in the checkout's `info/exclude` when they are not there yet.
 fn exclude(folder: &Path) -> Result<()> {
     let Some(file) = exclude_file(folder)? else {
         return Ok(());
@@ -183,6 +182,44 @@ fn exclude(folder: &Path) -> Result<()> {
     std::fs::write(&file, text).context(format!("writing {}", file.display()))
 }
 
+/// The same file, however its path was spelled (a worktree's names the common folder with `..`).
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Takes Desk's lines out of the checkout's `info/exclude`, unless another site's checkout reads the same file.
+fn unexclude(folder: &Path, others: &[Site]) -> Result<()> {
+    let Some(file) = exclude_file(folder)? else {
+        return Ok(());
+    };
+    for other in others {
+        if let Ok(Some(theirs)) = exclude_file(&other.folder)
+            && same_file(&theirs, &file)
+        {
+            return Ok(());
+        }
+    }
+    let Some(old) = read(&file)? else {
+        return Ok(());
+    };
+    let kept: Vec<&str> = old
+        .lines()
+        .filter(|line| line.trim() != EXCLUDE_NOTE && !EXCLUDED.contains(&line.trim()))
+        .collect();
+    let text = if kept.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", kept.join("\n"))
+    };
+    if text != old {
+        std::fs::write(&file, text).context(format!("writing {}", file.display()))?;
+    }
+    Ok(())
+}
+
 /// Writes (or brings up to date) the site's `.mcp.json` and Desk's section of its agent instructions; `exe` is the
 /// `shade-desk` program the agent's client starts.
 pub fn write(site: &Site, exe: &Path) -> Result<()> {
@@ -196,8 +233,11 @@ pub fn write(site: &Site, exe: &Path) -> Result<()> {
     write_if_changed(&path, old.as_deref(), &text)
 }
 
-/// Takes Desk's server and section out again; a file left with nothing else in it (Desk made it) goes.
-pub fn remove(site: &Site) -> Result<()> {
+/// Takes Desk's server and section out again; a file left with nothing else in it (Desk made it) goes. Its lines in
+/// `info/exclude` go too, unless one of `others` (the sites still registered) shares that file: worktrees of one
+/// repository do.
+pub fn remove(site: &Site, others: &[Site]) -> Result<()> {
+    unexclude(&site.folder, others)?;
     let path = mcp_json(site);
     if let Some(old) = read(&path)?
         && let Ok(mut json) = serde_json::from_str::<serde_json::Value>(&old)
