@@ -1,5 +1,7 @@
-//! Desk's Valkey: one container (Valkey has no Windows build), a database number per site, on this machine only. Its
-//! settings are those of SHADE's own Redis (shade/docker-compose.yml): a password, `noeviction`, nothing on disk.
+//! Desk's Valkey: one container per data folder (Valkey has no Windows build), a database number per site, on this
+//! machine only. Its settings are those of SHADE's own Redis (shade/docker-compose.yml): a password, `noeviction`,
+//! nothing on disk. Each data folder keeps its own password, so each has a container of its own (`container_name`);
+//! one that does not take the folder's password is made again, which loses only what it held in memory.
 
 use crate::command::{output, quiet};
 use crate::{Error, Result, ports, secrets};
@@ -7,7 +9,19 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub const IMAGE: &str = "valkey/valkey:9.1-alpine";
+/// The start of every Desk Valkey container's name.
 pub const CONTAINER: &str = "shade-desk-valkey";
+
+/// The container of the data folder whose Valkey files are in `dir`: `shade-desk-valkey-` and a hash of the folder's
+/// path (FNV-1a, which stays the same across Rust versions), so two data folders never share one.
+pub fn container_name(dir: &std::path::Path) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in dir.to_string_lossy().to_lowercase().bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{CONTAINER}-{:08x}", hash as u32)
+}
 
 #[derive(Clone)]
 pub struct Valkey {
@@ -18,9 +32,9 @@ pub struct Valkey {
 }
 
 impl Valkey {
-    /// Desk's Valkey, its password in `dir` (`<home>/valkey`).
+    /// Desk's Valkey, its password in `dir` (`<home>/valkey`), in the container of that data folder.
     pub fn new(dir: PathBuf) -> Valkey {
-        Valkey::with(CONTAINER, ports::VALKEY, dir)
+        Valkey::with(&container_name(&dir), ports::VALKEY, dir)
     }
 
     pub fn with(container: &str, port: u16, dir: PathBuf) -> Valkey {
@@ -63,8 +77,19 @@ impl Valkey {
         Ok(self.state()?.is_some())
     }
 
-    /// Starts the container, making it first when there is none, and waits until Valkey answers.
+    /// Starts the container, making it first when there is none, and waits until Valkey answers. A container that
+    /// refuses the password (its password file was replaced) is made again.
     pub fn start(&self) -> Result<()> {
+        match self.start_once() {
+            Err(error) if error.0.contains("NOAUTH") || error.0.contains("WRONGPASS") => {
+                self.remove()?;
+                self.start_once()
+            }
+            other => other,
+        }
+    }
+
+    fn start_once(&self) -> Result<()> {
         match self.state()?.as_deref() {
             Some("running") => {}
             Some(_) => {
@@ -117,10 +142,12 @@ impl Valkey {
             }
         }
         for _ in 0..40 {
-            if self.ping().is_ok() {
-                return Ok(());
+            match self.ping() {
+                Ok(()) => return Ok(()),
+                // It answers, with another password: waiting will not change that.
+                Err(error) if error.0.contains("NOAUTH") || error.0.contains("WRONGPASS") => return Err(error),
+                Err(_) => std::thread::sleep(Duration::from_millis(250)),
             }
-            std::thread::sleep(Duration::from_millis(250));
         }
         self.ping()
     }
