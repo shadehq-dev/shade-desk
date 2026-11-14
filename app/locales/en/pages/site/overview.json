@@ -1,10 +1,10 @@
 {
   "failed": "Why it failed",
-  "starting": "What it is doing",
   "processes": "Processes",
   "process": "Process",
   "port": "Port",
   "pid": "Process id",
   "notRunning": "Nothing runs while the site is stopped.",
-  "addresses": "Addresses"
+  "addresses": "Addresses",
+  "note": "Note"
 }

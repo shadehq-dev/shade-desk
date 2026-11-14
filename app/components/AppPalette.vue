@@ -11,6 +11,7 @@ const { live } = useLive()
 const { run: act, open: openSite } = useSiteActions()
 const { editor, name: editorName } = useEditor()
 const { add } = useSites()
+const { link } = useSiteTabs()
 
 defineShortcuts({ meta_k: () => { open.value = !open.value } })
 watch(open, (now) => { if (!now) term.value = '' })
@@ -33,7 +34,7 @@ const groups = computed(() => [
   {
     id: 'sites',
     label: t('AppPalette.goTo'),
-    items: live.value.sites.map(site => ({ label: site.name, suffix: t(`SiteStateBadge.${site.state}`), icon: 'i-lucide-globe', onSelect: () => run(() => router.push(`/sites/${site.name}`)) }))
+    items: live.value.sites.map(site => ({ label: site.name, suffix: t(`SiteStateBadge.${site.state}`), icon: 'i-lucide-globe', onSelect: () => run(() => router.push(link(site.name))) }))
   },
   {
     id: 'actions',

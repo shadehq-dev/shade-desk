@@ -9,5 +9,12 @@
     "one": "{count} row",
     "other": "{count} rows"
   },
-  "result": "Result"
+  "result": "Result",
+  "tables": "Tables",
+  "findTable": "Find a table",
+  "noTables": "No tables (not set up yet?)",
+  "recent": "Recent queries",
+  "copy": "Copy as CSV",
+  "copied": "Copied as CSV",
+  "copyFailed": "Not copied"
 }

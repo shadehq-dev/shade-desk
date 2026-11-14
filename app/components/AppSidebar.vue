@@ -4,13 +4,16 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 // The sidebar: Desk's screens: the Sites screen, then each site's own, with its state when it is not
 // stopped; Settings at the bottom.
 const { live } = useLive()
+const route = useRoute()
+const { link } = useSiteTabs()
 const colors = { running: 'success', starting: 'warning', failed: 'error', stopped: 'neutral' } as const
 const items = computed<NavigationMenuItem[][]>(() => [
   [{ label: t('AppSidebar.sites'), icon: 'i-lucide-server', to: '/', exact: true }],
   live.value.sites.map(site => ({
     label: site.name,
     icon: 'i-lucide-globe',
-    to: `/sites/${site.name}`,
+    to: link(site.name),
+    active: route.path === `/sites/${site.name}` || route.path.startsWith(`/sites/${site.name}/`),
     badge: site.state === 'stopped' ? undefined : { label: t(`SiteStateBadge.${site.state}`), color: colors[site.state], variant: 'subtle' as const }
   }))
 ])
@@ -19,6 +22,6 @@ const items = computed<NavigationMenuItem[][]>(() => [
 <template>
   <nav class="flex w-56 shrink-0 flex-col gap-2 border-r border-default bg-elevated/40 p-2" :aria-label="t('AppSidebar.label')">
     <UNavigationMenu :items="items" orientation="vertical" />
-    <UNavigationMenu :items="[{ label: t('AppSidebar.settings'), icon: 'i-lucide-settings', to: '/settings' }]" orientation="vertical" class="mt-auto" />
+    <UNavigationMenu :items="[{ label: t('AppSidebar.settings'), icon: 'i-lucide-settings', to: '/settings', active: route.path === '/settings' }]" orientation="vertical" class="mt-auto" />
   </nav>
 </template>

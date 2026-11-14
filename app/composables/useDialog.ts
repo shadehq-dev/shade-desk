@@ -8,8 +8,9 @@ export interface Choice<T> { label: string, value: T, color?: 'primary' | 'neutr
 export interface Asking {
   title: string
   description?: string
-  /** A text to type: a name (one line) or a message (several); with `match`, OK waits until exactly that is typed. */
-  input?: { label: string, value: string, placeholder?: string, multiline?: boolean, required?: boolean, secret?: boolean, match?: string }
+  /** A text to type: a name (one line) or a message (several); with `match`, OK waits until exactly that is typed;
+   * with `check`, until it says nothing is wrong (its sentence shows under the field). */
+  input?: { label: string, value: string, placeholder?: string, multiline?: boolean, required?: boolean, secret?: boolean, match?: string, check?: (text: string) => Promise<string | null> }
   /** A second text, optional. */
   note?: { label: string, value: string, placeholder?: string }
   checkbox?: { label: string, value: boolean }

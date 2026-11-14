@@ -14,13 +14,15 @@ const failed = computed(() => props.site.state === 'failed')
 
 <template>
   <div class="grid grid-cols-1 gap-4 p-4">
+    <StartProgress v-if="site.state === 'starting'" :site="site" />
     <UAlert
-      v-if="site.message"
+      v-else-if="site.message"
       :color="failed ? 'error' : 'info'"
       variant="subtle"
       :icon="failed ? 'i-lucide-circle-x' : 'i-lucide-info'"
-      :title="failed ? t('pages.site.overview.failed') : t('pages.site.overview.starting')"
+      :title="failed ? t('pages.site.overview.failed') : t('pages.site.overview.note')"
       :description="site.message"
+      :actions="failed ? [{ label: t('SiteCard.showLog'), icon: 'i-lucide-scroll-text', to: `/sites/${site.name}/logs?process=${failedLog(site.message)}`, color: 'neutral', variant: 'outline', size: 'xs' }] : undefined"
     />
     <section class="grid grid-cols-1 gap-2" aria-labelledby="addresses">
       <h2 id="addresses" class="text-sm font-semibold text-highlighted">

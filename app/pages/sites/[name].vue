@@ -7,6 +7,10 @@ const route = useRoute()
 const name = computed(() => String(route.params.name))
 const { live, site } = useLive()
 const current = computed(() => site(name.value))
+const { remember } = useSiteTabs()
+watch(() => route.path, () => {
+  if (name.value) remember(name.value, route.path.split('/')[3] ?? null)
+}, { immediate: true })
 const tabs = computed<NavigationMenuItem[]>(() => [
   { label: t('pages.site.overviewTab'), icon: 'i-lucide-gauge', to: `/sites/${name.value}`, exact: true },
   { label: t('pages.site.logsTab'), icon: 'i-lucide-scroll-text', to: `/sites/${name.value}/logs` },

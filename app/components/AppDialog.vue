@@ -19,11 +19,28 @@ watch(asking, (now) => {
   }
 })
 
+// What `check` says of the text typed, asked again as it changes; the last answer wins.
+const problem = ref<string | null>(null)
+const checking = ref(false)
+let asked = 0
+watch([input, asking], async ([text, now]) => {
+  const check = now?.input?.check
+  problem.value = null
+  if (!check) return
+  const ticket = ++asked
+  checking.value = true
+  const said = await check(text.trim()).catch((error: unknown) => failure(error))
+  if (ticket !== asked) return
+  problem.value = said
+  checking.value = false
+}, { immediate: true })
+
 const open = computed({ get: () => !!asking.value, set: (value) => { if (!value) asking.value?.done(null) } })
 const blocked = computed(() => {
   const asked = asking.value?.input
   if (!asked) return false
   if (asked.match !== undefined) return input.value.trim() !== asked.match
+  if (asked.check && (checking.value || problem.value)) return true
   return asked.required !== false && !input.value.trim()
 })
 function answer(choice: string): void {
@@ -36,7 +53,7 @@ function answer(choice: string): void {
   <UModal v-model:open="open" :title="asking?.title ?? ''" :description="asking?.description">
     <template v-if="asking?.input || asking?.checkbox" #body>
       <form class="grid gap-3" @submit.prevent="answer(asking!.choices[0]!.value)">
-        <UFormField v-if="asking?.input" :label="asking.input.label">
+        <UFormField v-if="asking?.input" :label="asking.input.label" :error="problem ?? undefined">
           <UTextarea v-if="asking.input.multiline" ref="field" v-model="input" :placeholder="asking.input.placeholder" :rows="3" autoresize class="w-full" autofocus />
           <UInput v-else ref="field" v-model="input" :type="asking.input.secret ? 'password' : 'text'" :placeholder="asking.input.placeholder" class="w-full" :ui="{ base: 'font-mono' }" autocomplete="off" autofocus />
         </UFormField>
