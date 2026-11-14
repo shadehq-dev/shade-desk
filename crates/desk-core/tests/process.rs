@@ -58,6 +58,20 @@ async fn until_gone(pid: u32) -> bool {
     false
 }
 
+/// The log, once it holds every one of `wanted` (the output pumps finish a moment after the process ends; longer on a
+/// busy machine), or as it is after five seconds.
+#[cfg(windows)]
+async fn log_with(path: &std::path::Path, wanted: impl Fn(&str) -> bool) -> String {
+    for _ in 0..50 {
+        let log = std::fs::read_to_string(path).unwrap_or_default();
+        if wanted(&log) {
+            return log;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
 #[cfg(windows)]
 #[tokio::test]
 async fn the_log_has_stdout_stderr_and_the_environment() {
@@ -65,9 +79,7 @@ async fn the_log_has_stdout_stderr_and_the_environment() {
     let spec = spec(&dir, "cmd", &["/c", "echo out %DESK_TEST_VALUE% & echo err 1>&2"]);
     let mut running = start(&spec).await.unwrap();
     assert!(running.wait().await.unwrap().success());
-    // The pumps finish once the pipes close.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let log = std::fs::read_to_string(&spec.log).unwrap();
+    let log = log_with(&spec.log, |log| log.contains("out from-desk") && log.contains("err")).await;
     assert!(log.starts_with("[shade-desk] test starts: cmd"), "{log}");
     assert!(log.contains("out from-desk"), "{log}");
     assert!(log.contains("err"), "{log}");
@@ -75,8 +87,10 @@ async fn the_log_has_stdout_stderr_and_the_environment() {
     // A second start appends.
     let mut again = start(&spec).await.unwrap();
     again.wait().await.unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let log = std::fs::read_to_string(&spec.log).unwrap();
+    let log = log_with(&spec.log, |log| {
+        log.matches("starts: cmd").count() == 2 && log.matches("err").count() == 2
+    })
+    .await;
     assert_eq!(log.matches("starts: cmd").count(), 2, "{log}");
 }
 

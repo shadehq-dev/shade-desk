@@ -117,6 +117,9 @@ impl Log {
             }
         }
         self.file.write_all(bytes).await?;
+        // Tokio hands the write to another thread and answers before it is done: flushing waits for it, so whoever
+        // reads the log next (tail_logs, a failure's last lines) sees the line.
+        self.file.flush().await?;
         self.size += bytes.len() as u64;
         Ok(())
     }
