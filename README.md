@@ -60,6 +60,9 @@ shade-desk list
 
 - `http://workspace.localhost:4780` is the frontend, `http://admin.workspace.localhost:4780` the admin, and
   `http://localhost:4780` lists the sites.
+- `shade-desk new <name>` makes a new site: SHADE cloned into Desk's `checkouts/<name>` (git uses your own access to
+  `shadehq-dev/shade`, which is private until 0.1.0), its packages installed, and the site added. It has the API and
+  the admin; a frontend from SHADE's starters follows once SHADE has them.
 - The first `up` sets a site up: its database `desk_<site>` in Desk's own Postgres (127.0.0.1:5480), its Valkey number,
   the migrations and an admin, `admin@example.org`, whose generated password is in a `# shade-desk` block at the end of
   the site's `.env` (`shade/.env` in the workspace). Nothing else in that file changes, so `pnpm dev` keeps working.

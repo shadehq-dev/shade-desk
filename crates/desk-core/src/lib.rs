@@ -13,6 +13,7 @@ pub mod home;
 pub mod http;
 pub mod layout;
 pub mod logs;
+pub mod new_site;
 pub mod ports;
 pub mod postgres;
 pub mod process;
