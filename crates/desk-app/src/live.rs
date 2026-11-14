@@ -61,6 +61,26 @@ pub struct Confirmation {
     pub what: String,
 }
 
+/// A site's snapshot (the daemon's `Snapshot`): its id is the time it was taken.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub id: String,
+    pub label: String,
+    /// `2026-11-14T15:30:12Z`.
+    pub taken_at: String,
+}
+
+impl From<desk_core::snapshot::Snapshot> for Snapshot {
+    fn from(snapshot: desk_core::snapshot::Snapshot) -> Snapshot {
+        Snapshot {
+            id: snapshot.id,
+            label: snapshot.label,
+            taken_at: snapshot.taken_at,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Live {

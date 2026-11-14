@@ -147,6 +147,11 @@ impl Link {
             let Ok(event) = serde_json::from_value::<Event>(value) else {
                 continue;
             };
+            // A snapshot taken or deleted: the window reads that site's list again.
+            if let Event::Snapshot { site, .. } | Event::SnapshotDeleted { site, .. } = &event {
+                self.events
+                    .send(&serde_json::json!({ "type": "snapshots", "site": site }));
+            }
             let changed = lock(&self.live).apply(event);
             if changed {
                 self.publish();

@@ -4,7 +4,8 @@
 //! it, and a site the daemon does not know is refused before anything is asked of the daemon.
 
 use crate::link::Link;
-use crate::live::{Live, Site};
+use crate::live::{Live, Site, Snapshot};
+use crate::table::Table;
 use hyper::Method;
 use serde::Serialize;
 use serde_json::Value;
@@ -141,5 +142,45 @@ commands! {
     fn stop_log(desk, follow: String) -> () {
         desk.follows.stop(&follow);
         Ok(())
+    }
+    /// One read-only query in a site's database, as its read role (`query_db`): at most 200 lines, as a table.
+    fn query(desk, site: String, sql: String) -> Table {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/query", site.name), Some(&serde_json::json!({ "sql": sql }))).await?;
+        Ok(crate::table::parse(answer.as_str().unwrap_or_default()))
+    }
+    /// A site's snapshots, the newest first.
+    fn snapshots(desk, site: String) -> Vec<Snapshot> {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::GET, &format!("/sites/{}/snapshots", site.name), None).await?;
+        let mut snapshots: Vec<Snapshot> = serde_json::from_value::<Vec<desk_core::snapshot::Snapshot>>(answer)
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .map(Snapshot::from)
+            .collect();
+        snapshots.sort_by(|a, b| b.id.cmp(&a.id));
+        Ok(snapshots)
+    }
+    /// Takes a snapshot of a site's database and uploads, under a label (one line, may be empty).
+    fn take_snapshot(desk, site: String, label: String) -> Snapshot {
+        let site = self::site(&desk, &site)?;
+        desk_core::snapshot::check_label(&label).map_err(|error| error.to_string())?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/snapshots", site.name), Some(&serde_json::json!({ "label": label }))).await?;
+        serde_json::from_value::<desk_core::snapshot::Snapshot>(answer).map(Snapshot::from).map_err(|error| error.to_string())
+    }
+    /// Puts a site back as a snapshot has it (a snapshot of what is there first); only with the site's name typed, as
+    /// the window asks for it.
+    fn restore_snapshot(desk, site: String, id: String, typed: String) -> () {
+        let site = self::site(&desk, &site)?;
+        if typed.trim() != site.name {
+            return Err("The name typed is not the site's.".into());
+        }
+        desk_core::snapshot::check_id(&id).map_err(|error| error.to_string())?;
+        desk.link.call(Method::POST, &format!("/sites/{}/snapshots/{id}/restore", site.name), None).await.map(|_| ())
+    }
+    fn delete_snapshot(desk, site: String, id: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk_core::snapshot::check_id(&id).map_err(|error| error.to_string())?;
+        desk.link.call(Method::DELETE, &format!("/sites/{}/snapshots/{id}", site.name), None).await.map(|_| ())
     }
 }
