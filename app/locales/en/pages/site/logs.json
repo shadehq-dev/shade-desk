@@ -1,0 +1,14 @@
+{
+  "which": "Log",
+  "search": "Search the log",
+  "none": "No logs yet: they start with the site's first start.",
+  "empty": "Nothing in this log yet.",
+  "noMatch": "No line has “{text}”.",
+  "shown": {
+    "one": "{count} line",
+    "other": "{count} lines"
+  },
+  "matching": "{count} of {total} lines",
+  "ended": "The log stopped following: the daemon stopped.",
+  "label": "The {process} log of {site}"
+}

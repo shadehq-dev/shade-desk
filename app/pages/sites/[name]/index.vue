@@ -1,0 +1,38 @@
+<script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
+import type { Process, Site } from '~/bindings'
+
+// A site's overview: why it failed or what it is doing, its addresses and folder, and its processes with their ports.
+const props = defineProps<{ site: Site }>()
+const columns: TableColumn<Process>[] = [
+  { accessorKey: 'name', header: t('pages.site.overview.process') },
+  { accessorKey: 'port', header: t('pages.site.overview.port') },
+  { accessorKey: 'pid', header: t('pages.site.overview.pid') }
+]
+const failed = computed(() => props.site.state === 'failed')
+</script>
+
+<template>
+  <div class="grid gap-4 p-4">
+    <UAlert
+      v-if="site.message"
+      :color="failed ? 'error' : 'info'"
+      variant="subtle"
+      :icon="failed ? 'i-lucide-circle-x' : 'i-lucide-info'"
+      :title="failed ? t('pages.site.overview.failed') : t('pages.site.overview.starting')"
+      :description="site.message"
+    />
+    <section class="grid gap-2" aria-labelledby="addresses">
+      <h2 id="addresses" class="text-sm font-semibold text-highlighted">
+        {{ t('pages.site.overview.addresses') }}
+      </h2>
+      <SiteAddresses :site="site" />
+    </section>
+    <section class="grid gap-2" aria-labelledby="processes">
+      <h2 id="processes" class="text-sm font-semibold text-highlighted">
+        {{ t('pages.site.overview.processes') }}
+      </h2>
+      <UTable :data="site.processes" :columns="columns" :empty="t('pages.site.overview.notRunning')" class="rounded-md border border-default" />
+    </section>
+  </div>
+</template>

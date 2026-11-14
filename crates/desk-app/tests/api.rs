@@ -12,7 +12,18 @@ fn writes_the_windows_bindings() {
         )
         .expect("the bindings could not be written");
     let written = std::fs::read_to_string(path).unwrap();
-    for name in ["startup", "live", "startDaemon", "up", "down", "restart", "openSite"] {
+    for name in [
+        "startup",
+        "live",
+        "startDaemon",
+        "up",
+        "down",
+        "restart",
+        "openSite",
+        "logs",
+        "followLog",
+        "stopLog",
+    ] {
         assert!(
             written.contains(&format!("\t{name}: (")),
             "{name} is missing from the bindings"

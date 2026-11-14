@@ -9,6 +9,7 @@ mod devbridge;
 pub mod events;
 pub mod link;
 pub mod live;
+pub mod logs;
 pub mod startup;
 
 use std::path::PathBuf;
@@ -59,6 +60,8 @@ pub fn run() {
             let link = Link::new(home, program.clone(), events.clone());
             let desk = Arc::new(Desk {
                 link: link.clone(),
+                events: events.clone(),
+                follows: logs::Follows::default(),
                 program,
             });
             app.manage(desk.clone());

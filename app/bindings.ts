@@ -19,6 +19,11 @@ export const commands = {
 	restart: (site: string) => __TAURI_INVOKE<null>("restart", { site }),
 	/**  Opens a site's frontend, or its admin, in the developer's browser: only a site's own addresses. */
 	openSite: (site: string, admin: boolean) => __TAURI_INVOKE<null>("open_site", { site, admin }),
+	/**  The logs a site has so far (api, admin, site, setup, tests). */
+	logs: (site: string) => __TAURI_INVOKE<string[]>("logs", { site }),
+	/**  Follows a site's log: its last lines, then each new one, as the news `log` under `follow` (the window's id). */
+	followLog: (site: string, process: string, follow: string) => __TAURI_INVOKE<null>("follow_log", { site, process, follow }),
+	stopLog: (follow: string) => __TAURI_INVOKE<null>("stop_log", { follow }),
 };
 
 /* Types */

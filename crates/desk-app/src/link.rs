@@ -102,6 +102,21 @@ impl Link {
             .map_err(|error| error.to_string())
     }
 
+    /// A stream of the control API's (`GET path`, server-sent events), each event's JSON as it comes.
+    pub async fn stream(&self, path: &str) -> Result<tokio::sync::mpsc::Receiver<serde_json::Value>, String> {
+        let info = lock(&self.info)
+            .clone()
+            .ok_or_else(|| "The daemon is not running.".to_string())?;
+        let auth = format!("Bearer {}", info.token);
+        http::events(info.port, path, &[("authorization", &auth)])
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn home(&self) -> &Home {
+        &self.home
+    }
+
     /// Runs for as long as the app does: finds or starts the daemon, then follows it.
     pub async fn follow(self: Arc<Link>) {
         let _ = self.start_daemon().await;

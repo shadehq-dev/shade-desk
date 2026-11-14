@@ -1,15 +1,25 @@
 import type { Live, Site } from '~/bindings'
+import type { News } from '~/utils/bridge'
 
 /*
  * The daemon, its sites and the actions waiting for a yes, as Rust last heard them (crates/desk-app/src/live.rs): read
- * once at start, then replaced whole by each `live` event. And what is missing on this machine, checked once.
+ * once at start, then replaced whole by each `live` event. And what is missing on this machine, checked once. The
+ * other news goes to whoever asked for it (`onNews`).
  */
 const live = shallowRef<Live>({ daemon: { state: 'connecting' }, sites: [], confirmations: [] })
 const problems = ref<string[]>([])
+const listeners = new Set<(news: News) => void>()
+
+/** Every piece of news from Rust while the caller's scope lives. */
+export function onNews(handler: (news: News) => void): void {
+  listeners.add(handler)
+  onScopeDispose(() => listeners.delete(handler))
+}
 
 export async function startLive(): Promise<void> {
   await listen((news) => {
     if (news.type === 'live') live.value = news.live
+    for (const listener of listeners) listener(news)
   })
   live.value = await desk.live()
   void desk.startup().then((startup) => { problems.value = startup.problems }, (error: unknown) => { problems.value = [failure(error)] })
