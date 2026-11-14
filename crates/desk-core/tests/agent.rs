@@ -85,8 +85,14 @@ fn the_developers_own_servers_and_instructions_stay() {
     let dir = TempDir::new();
     let site = site(dir.path(), true);
     write_file(&site.folder, ".mcp.json", r#"{"mcpServers":{"other":{"command":"x"}}}"#);
-    write_file(&site.folder, "CLAUDE.md", "# Rules\n");
+    write_file(&site.folder, "CLAUDE.local.md", "# Rules\n");
+    // The tracked instructions are never touched.
+    write_file(&site.folder, "CLAUDE.md", "# Tracked\n");
     write(&site, Path::new("shade-desk")).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(site.folder.join("CLAUDE.md")).unwrap(),
+        "# Tracked\n"
+    );
     let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(mcp_json(&site)).unwrap()).unwrap();
     assert_eq!(json["mcpServers"]["other"]["command"], "x");
     assert!(json["mcpServers"]["shade-desk"].is_object());
@@ -107,4 +113,77 @@ fn an_mcp_json_that_is_not_json_is_left_alone() {
     write_file(&site.folder, ".mcp.json", "{ broken");
     assert!(write(&site, Path::new("shade-desk")).is_err());
     assert_eq!(std::fs::read_to_string(mcp_json(&site)).unwrap(), "{ broken");
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+#[test]
+fn git_never_sees_desks_files_in_a_checkout_or_its_worktrees() {
+    if std::process::Command::new("git").arg("--version").output().is_err() {
+        eprintln!("skipped: needs git");
+        return;
+    }
+    let dir = TempDir::new();
+    let site = site(dir.path(), true);
+    git(&site.folder, &["init", "-q"]);
+    write(&site, Path::new("shade-desk")).unwrap();
+    // Written twice, listed once.
+    write(&site, Path::new("shade-desk")).unwrap();
+    let exclude = std::fs::read_to_string(site.folder.join(".git/info/exclude")).unwrap();
+    assert_eq!(exclude.matches("/CLAUDE.local.md").count(), 1, "{exclude}");
+    let untracked = git(&site.folder, &["status", "--porcelain", "--untracked-files=all"]);
+    assert!(
+        !untracked.contains(".mcp.json") && !untracked.contains("CLAUDE.local.md"),
+        "{untracked}"
+    );
+
+    // A worktree's .git is a file; git reads the repository's common exclude.
+    git(
+        &site.folder,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.org",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ],
+    );
+    let worktree = dir.path().join("wt");
+    git(
+        &site.folder,
+        &["worktree", "add", "-q", "--detach", worktree.to_str().unwrap()],
+    );
+    assert_eq!(
+        desk_core::agent::exclude_file(&worktree)
+            .unwrap()
+            .map(|file| file.canonicalize().unwrap()),
+        Some(site.folder.join(".git/info/exclude").canonicalize().unwrap())
+    );
+    write_file(&worktree, ".mcp.json", "{}");
+    write_file(&worktree, "CLAUDE.local.md", "");
+    let untracked = git(&worktree, &["status", "--porcelain", "--untracked-files=all"]);
+    assert!(untracked.is_empty(), "{untracked}");
+
+    // No checkout: nothing to exclude, and the files are still written.
+    let other = TempDir::new();
+    let plain = self::site(other.path(), false);
+    assert_eq!(desk_core::agent::exclude_file(&plain.folder).unwrap(), None);
+    write(&plain, Path::new("shade-desk")).unwrap();
+    assert!(mcp_json(&plain).is_file());
 }

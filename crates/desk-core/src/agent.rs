@@ -1,6 +1,8 @@
 //! What Desk writes into a site's folder for an agent (plans/d2-plan-2026-11-14.md, section 8): `.mcp.json`, with a
 //! server `shade-desk` that runs Desk's MCP server for the site, and a section in the site's agent instructions between
-//! two markers. Desk only ever changes its own server and its own section; the rest of both files stays as it is.
+//! two markers. Desk only ever changes its own server and its own section; the rest of both files stays as it is. The
+//! section goes into `CLAUDE.local.md`, not the `CLAUDE.md` the workspace and SHADE track, and both files are listed in
+//! the site's `.git/info/exclude`, so git never sees them (Dimitri's choice, 14 November 2026).
 
 use crate::error::Context;
 use crate::registry::Site;
@@ -8,8 +10,12 @@ use crate::site::{admin_url, frontend_url};
 use crate::{Error, Result};
 use std::path::{Path, PathBuf};
 
-/// The file of agent instructions Desk's section goes into.
-pub const INSTRUCTIONS: &str = "CLAUDE.md";
+/// The file of agent instructions Desk's section goes into: Claude Code reads it beside `CLAUDE.md`, and it is the
+/// developer's own, untracked.
+pub const INSTRUCTIONS: &str = "CLAUDE.local.md";
+/// What Desk adds to the site's `.git/info/exclude`: its two files, at the site's root.
+const EXCLUDED: [&str; 2] = ["/.mcp.json", "/CLAUDE.local.md"];
+const EXCLUDE_NOTE: &str = "# Shade Desk writes these for an agent";
 /// The server's name in `.mcp.json`.
 pub const SERVER: &str = "shade-desk";
 pub const SECTION_START: &str = "<!-- shade-desk: begin -->";
@@ -123,9 +129,64 @@ fn mcp_with_server(old: Option<&str>, site: &Site, exe: &Path) -> Result<String>
     Ok(format!("{}\n", serde_json::to_string_pretty(&json)?))
 }
 
+/// The `info/exclude` file git reads for the checkout at `folder`: in its `.git` folder, or for a worktree (whose `.git`
+/// is a file naming its own git folder) in the repository's common one. None when the folder is no checkout.
+pub fn exclude_file(folder: &Path) -> Result<Option<PathBuf>> {
+    let dot_git = folder.join(".git");
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else if dot_git.is_file() {
+        let text = std::fs::read_to_string(&dot_git)?;
+        let Some(dir) = text.trim().strip_prefix("gitdir:") else {
+            return Ok(None);
+        };
+        folder.join(dir.trim())
+    } else {
+        return Ok(None);
+    };
+    let common = match std::fs::read_to_string(git_dir.join("commondir")) {
+        Ok(relative) => git_dir.join(relative.trim()),
+        Err(_) => git_dir,
+    };
+    Ok(Some(common.join("info").join("exclude")))
+}
+
+/// Lists Desk's two files in the checkout's `info/exclude` when they are not there yet. They stay on `remove`: other
+/// worktrees of the same repository share the file, and the lines are harmless.
+fn exclude(folder: &Path) -> Result<()> {
+    let Some(file) = exclude_file(folder)? else {
+        return Ok(());
+    };
+    let old = read(&file)?.unwrap_or_default();
+    let missing: Vec<&str> = EXCLUDED
+        .into_iter()
+        .filter(|pattern| !old.lines().any(|line| line.trim() == *pattern))
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let mut text = old.trim_end().to_string();
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    if !old.contains(EXCLUDE_NOTE) {
+        text.push_str(EXCLUDE_NOTE);
+        text.push('\n');
+    }
+    for pattern in missing {
+        text.push_str(pattern);
+        text.push('\n');
+    }
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&file, text).context(format!("writing {}", file.display()))
+}
+
 /// Writes (or brings up to date) the site's `.mcp.json` and Desk's section of its agent instructions; `exe` is the
 /// `shade-desk` program the agent's client starts.
 pub fn write(site: &Site, exe: &Path) -> Result<()> {
+    exclude(&site.folder)?;
     let path = mcp_json(site);
     let old = read(&path)?;
     write_if_changed(&path, old.as_deref(), &mcp_with_server(old.as_deref(), site, exe)?)?;

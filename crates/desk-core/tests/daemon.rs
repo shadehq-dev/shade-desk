@@ -28,7 +28,7 @@ async fn sites_are_added_kept_and_removed() {
     assert_eq!(status[0].frontend_url, None);
     // The site's folder gets Desk's MCP server and section.
     assert!(dir.path().join("blog/.mcp.json").is_file());
-    assert!(dir.path().join("blog/CLAUDE.md").is_file());
+    assert!(dir.path().join("blog/CLAUDE.local.md").is_file());
 
     // A new daemon reads the registry back.
     let again = Daemon::new(Home::at(dir.path().join("home"))).unwrap();
@@ -36,7 +36,7 @@ async fn sites_are_added_kept_and_removed() {
     again.remove("blog", false).await.unwrap();
     assert!(again.status().is_empty());
     assert!(!dir.path().join("blog/.mcp.json").exists());
-    assert!(!dir.path().join("blog/CLAUDE.md").exists());
+    assert!(!dir.path().join("blog/CLAUDE.local.md").exists());
     assert!(again.remove("blog", false).await.is_err());
 }
 

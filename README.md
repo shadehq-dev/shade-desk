@@ -48,8 +48,9 @@ Desk's data (registry, Postgres, logs) is in `%LOCALAPPDATA%\shade-desk`, or `SH
 
 `shade-desk mcp [--site <site>]` is Desk's MCP server, on stdin and stdout. When a site is added and each time it
 starts, Desk writes the site's `.mcp.json` (a server `shade-desk` that runs `shade-desk mcp --site <site>`) and a
-section in its `CLAUDE.md` between `<!-- shade-desk: begin -->` and `<!-- shade-desk: end -->`. Desk only changes its own
-server and section, and `shade-desk remove` takes both out again.
+section in its `CLAUDE.local.md` between `<!-- shade-desk: begin -->` and `<!-- shade-desk: end -->`, and lists both
+files in the checkout's `.git/info/exclude`, so git never sees them. The tracked `CLAUDE.md` is never touched. Desk only
+changes its own server and section, and `shade-desk remove` takes both out again.
 
 | Tools | |
 | --- | --- |
