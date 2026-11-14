@@ -8,9 +8,9 @@ use desk_core::daemon::{Daemon, State};
 use desk_core::home::Home;
 use desk_core::postgres::{Postgres, bin_dir};
 use desk_core::proxy::Route;
-use desk_core::registry::{Registry, Site};
+use desk_core::registry::{Registry, Service, Site};
 use desk_core::valkey::Valkey;
-use desk_core::{http, ports, site};
+use desk_core::{http, ports, services, site};
 use fixtures::{TempDir, write};
 use hyper::StatusCode;
 use std::path::Path;
@@ -45,6 +45,12 @@ fn fake_workspace(folder: &Path) {
         folder,
         "shade/apps/api/src/console/create-token.ts",
         "const a = process.argv.join(' ')\nif (!process.env.DATABASE_URL || !a.includes('--email admin@example.org --kind build') || !a.includes('--stdout')) process.exit(1)\nconsole.log('shd_test')\n",
+    );
+    // SHADE's settings: what it was asked, kept beside the workspace.
+    write(
+        folder,
+        "shade/apps/api/src/console/settings.ts",
+        "import { writeFileSync } from 'node:fs'\nwriteFileSync('../../../mail-settings.txt', process.argv.slice(2).join(' '))\n",
     );
     write(
         folder,
@@ -104,6 +110,37 @@ fn installed() -> bool {
         && runs("docker".as_ref(), "info")
 }
 
+/// Sends one message over SMTP, as SHADE would.
+fn send_mail(port: u16) {
+    use std::io::{BufRead, BufReader, Write};
+    let stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut writer = stream;
+    let mut answer = |expect: &str| {
+        // Multi-line answers end with the line whose code is followed by a space.
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert!(line.starts_with(expect), "{line}");
+            if line.as_bytes().get(3) == Some(&b' ') {
+                break;
+            }
+        }
+    };
+    answer("220");
+    for (line, expect) in [
+        ("EHLO desk", "250"),
+        ("MAIL FROM:<noreply@fake.localhost>", "250"),
+        ("RCPT TO:<admin@example.org>", "250"),
+        ("DATA", "354"),
+        ("Subject: Hello from Desk\r\n\r\nCaught.\r\n.", "250"),
+        ("QUIT", "221"),
+    ] {
+        write!(writer, "{line}\r\n").unwrap();
+        answer(expect);
+    }
+}
+
 async fn until(what: &str, check: impl Fn() -> bool) {
     let started = Instant::now();
     while !check() {
@@ -130,6 +167,7 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
         ..added
     };
     registry.save(&home.sites_file()).unwrap();
+    let registry_site = registry.sites[0].clone();
 
     let postgres = Postgres::with(bin_dir(), home.postgres_dir(), fixtures::free_port());
     let valkey = Valkey::with(
@@ -193,6 +231,43 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
         assert_eq!(daemon.query("fake", "SELECT 1 AS one").await.unwrap(), "one\n1");
         assert!(daemon.query("fake", "CREATE TABLE x (y int)").await.is_err());
 
+        // Mail on: the site starts again with its Mailpit, and its email points there.
+        let state = daemon.switch_service("fake", Service::Mail, true).await.unwrap();
+        assert_eq!(state.state, State::Running, "{:?}", state.message);
+        let settings = std::fs::read_to_string(folder.join("mail-settings.txt")).unwrap();
+        assert!(
+            settings.starts_with("email smtp --host 127.0.0.1 --port 5653"),
+            "{settings}"
+        );
+        assert!(
+            settings.ends_with("--from-address noreply@fake.localhost"),
+            "{settings}"
+        );
+        send_mail(5653);
+        let inbox = String::from_utf8(
+            std::process::Command::new("curl")
+                .args(["-s", "http://127.0.0.1:5654/api/v1/messages"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        assert!(inbox.contains("Hello from Desk"), "{inbox}");
+        // Only once per database: another start does not set it again.
+        std::fs::remove_file(folder.join("mail-settings.txt")).unwrap();
+        daemon.down("fake").await.unwrap();
+        assert!(
+            ports::is_free(5653) && ports::is_free(5654),
+            "Mailpit stops with the site"
+        );
+        daemon.up("fake").await.unwrap();
+        assert!(!folder.join("mail-settings.txt").exists());
+        // Files and services are not run yet: refused, nothing changed.
+        assert!(daemon.switch_service("fake", Service::Files, true).await.is_err());
+        let state = daemon.switch_service("fake", Service::Mail, false).await.unwrap();
+        assert_eq!(state.state, State::Running, "{:?}", state.message);
+        assert!(ports::is_free(5653), "Mailpit stops when switched off");
+
         daemon.down("fake").await.unwrap();
         for port in 5650..5653 {
             until("the ports to be free", || ports::is_free(port)).await;
@@ -200,6 +275,7 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
     };
     let result = tokio::spawn(outcome).await;
     daemon.stop_everything().await;
+    let _ = services::remove(&home, &registry_site);
     let _ = valkey.remove();
     if let Err(error) = result {
         std::panic::resume_unwind(error.into_panic());

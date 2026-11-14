@@ -3,6 +3,7 @@
 
 pub mod agent;
 pub mod command;
+pub mod container;
 pub mod daemon;
 pub mod doctor;
 pub mod e2e_lock;
@@ -18,6 +19,7 @@ pub mod process;
 pub mod proxy;
 pub mod registry;
 pub mod secrets;
+pub mod services;
 pub mod site;
 pub mod snapshot;
 pub mod sse;

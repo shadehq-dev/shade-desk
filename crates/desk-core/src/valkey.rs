@@ -13,14 +13,9 @@ pub const IMAGE: &str = "valkey/valkey:9.1-alpine";
 pub const CONTAINER: &str = "shade-desk-valkey";
 
 /// The container of the data folder whose Valkey files are in `dir`: `shade-desk-valkey-` and a hash of the folder's
-/// path (FNV-1a, which stays the same across Rust versions), so two data folders never share one.
+/// path, so two data folders never share one.
 pub fn container_name(dir: &std::path::Path) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in dir.to_string_lossy().to_lowercase().bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("{CONTAINER}-{:08x}", hash as u32)
+    format!("{CONTAINER}-{}", crate::container::folder_hash(dir))
 }
 
 #[derive(Clone)]

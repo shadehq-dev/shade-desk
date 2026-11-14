@@ -65,6 +65,9 @@ shade-desk list
   A workspace also gets the sample site Voorbeeld (`scripts/screenshots/sample.mjs`: the website and analytics plugins
   switched on, pages in Dutch and English), so its frontend has something to show.
 - `shade-desk logs <site> [api|admin|site|setup|tests] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
+- `shade-desk service <site> mail on|off` gives the site a Mailpit that catches everything it sends (SMTP on the
+  site's port block + 3, the inbox on + 4); its email settings are pointed there once, with SHADE's `settings` console
+  command. Switching it off leaves the settings, so SHADE then fails to send.
 - `shade-desk doctor` checks the tools, Desk's parts and every running site; `--dev-check <site>` also runs SHADE's
   `pnpm dev:check` there.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.
