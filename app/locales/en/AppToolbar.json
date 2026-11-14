@@ -1,0 +1,7 @@
+{
+  "running": "Daemon running",
+  "connecting": "Looking for the daemon",
+  "stopped": "Daemon stopped",
+  "start": "Start the daemon",
+  "startFailed": "The daemon did not start"
+}

@@ -22,6 +22,22 @@ cargo build --release
 
 The binary is `target/release/shade-desk`.
 
+## The app
+
+Shade Desk's window (`crates/desk-app`, Tauri with a Nuxt front in `app/`) shows the same daemon as the command line:
+the sites with their state and addresses, to start and stop. It starts the daemon itself (`shade-desk`, beside the
+app) when none answers; closing it leaves the daemon and the sites running. Planned in `plans/d3-plan-2026-11-14.md`.
+
+```bash
+pnpm install
+cargo build -p shade-desk   # the daemon the app starts, beside it in target/debug
+pnpm app                    # the front's dev server on 127.0.0.1:4778 and the app
+```
+
+While it runs from `pnpm app`, the same window also works in a browser at `http://127.0.0.1:4778`, through the app's
+development bridge on 127.0.0.1:4781 (debug builds only), for the browser's dev tools. Checks: `pnpm typecheck` beside
+cargo's.
+
 ## Use
 
 ```bash

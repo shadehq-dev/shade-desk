@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Shade Desk's window (its own built pages, or the dev server's while the app is worked on): the calls to Rust and the window's place and size.",
+  "windows": ["main"],
+  "permissions": ["core:default", "window-state:default"]
+}

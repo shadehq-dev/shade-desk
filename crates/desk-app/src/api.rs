@@ -1,0 +1,129 @@
+//! What the window can ask: one list of commands, each written once, as in Haunt. The `commands!` list below makes
+//! every entry a Tauri command (typed for the window by specta, which writes `app/bindings.ts`) and, while the app is
+//! worked on, an entry of the development bridge's `dispatch`, so the two cannot differ. A command about a site names
+//! it, and a site the daemon does not know is refused before anything is asked of the daemon.
+
+use crate::link::Link;
+use crate::live::{Live, Site};
+use hyper::Method;
+use serde::Serialize;
+use serde_json::Value;
+use specta::Type;
+use std::sync::Arc;
+
+pub struct Desk {
+    pub link: Arc<Link>,
+    /// The `shade-desk` program beside the app, or why it is missing.
+    pub program: Result<std::path::PathBuf, String>,
+}
+
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Startup {
+    /// What is missing on this machine, one sentence each.
+    pub problems: Vec<String>,
+}
+
+/// The site called `name`, as last seen; refused when the daemon does not know it.
+fn site(desk: &Desk, name: &str) -> Result<Site, String> {
+    desk.link
+        .live()
+        .site(name)
+        .cloned()
+        .ok_or_else(|| format!("No site is called \"{name}\"."))
+}
+
+/// An argument from the development bridge's JSON, by its name as the window sends it (camelCase, as Tauri expects).
+fn argument<T: serde::de::DeserializeOwned>(args: &Value, name: &str) -> Result<T, String> {
+    let mut camel = String::new();
+    let mut upper = false;
+    for c in name.chars() {
+        if c == '_' {
+            upper = true;
+        } else if upper {
+            camel.extend(c.to_uppercase());
+            upper = false;
+        } else {
+            camel.push(c);
+        }
+    }
+    serde_json::from_value(args.get(&camel).cloned().unwrap_or(Value::Null))
+        .map_err(|error| format!("\"{camel}\": {error}"))
+}
+
+/// Each entry becomes a Tauri command and a `dispatch` case.
+macro_rules! commands {
+    ($( $(#[doc = $doc:literal])* fn $name:ident($desk:ident $(, $arg:ident: $ty:ty)*) -> $ret:ty $body:block )*) => {
+        $(
+            $(#[doc = $doc])*
+            #[tauri::command]
+            #[specta::specta]
+            #[allow(unused_braces)]
+            pub async fn $name(desk: tauri::State<'_, Arc<Desk>> $(, $arg: $ty)*) -> Result<$ret, String> {
+                let $desk: Arc<Desk> = desk.inner().clone();
+                $body
+            }
+        )*
+
+        /// The development bridge's way in: a command by name, its arguments as JSON, its answer as JSON text.
+        #[allow(unused_braces)]
+        pub async fn dispatch(outer: &Arc<Desk>, name: &str, args: &Value) -> Result<String, String> {
+            match name {
+                $(
+                    stringify!($name) => {
+                        $(let $arg: $ty = argument(args, stringify!($arg))?;)*
+                        let $desk: Arc<Desk> = outer.clone();
+                        let answer: Result<$ret, String> = async move { $body }.await;
+                        serde_json::to_string(&answer?).map_err(|error| error.to_string())
+                    }
+                )*
+                _ => Err(format!("Shade Desk has no command \"{name}\".")),
+            }
+        }
+
+        /// Every command, for the Tauri builder and the generated bindings.
+        pub fn collect() -> tauri_specta::Commands<tauri::Wry> {
+            tauri_specta::collect_commands![$($name),*]
+        }
+    };
+}
+
+commands! {
+    /// What is missing on this machine, checked when asked (`doctor`'s tool checks take a moment).
+    fn startup(desk) -> Startup {
+        let program = desk.program.clone();
+        tokio::task::spawn_blocking(move || Startup {
+            problems: crate::startup::problems(&program, desk_core::doctor::tools()),
+        })
+        .await
+        .map_err(|error| error.to_string())
+    }
+    /// The daemon, its sites and the actions waiting for a yes, as they are now; the event `live` says each change.
+    fn live(desk) -> Live { Ok(desk.link.live()) }
+    /// Starts the daemon when it is not running.
+    fn start_daemon(desk) -> () { desk.link.start_daemon().await }
+    /// Starts a site; answers once it runs, or with why it failed.
+    fn up(desk, site: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk.link.call(Method::POST, &format!("/sites/{}/up", site.name), None).await.map(|_| ())
+    }
+    fn down(desk, site: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk.link.call(Method::POST, &format!("/sites/{}/down", site.name), None).await.map(|_| ())
+    }
+    /// Stops a site and starts it again, as `shade-desk restart`.
+    fn restart(desk, site: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk.link.call(Method::POST, &format!("/sites/{}/down", site.name), None).await?;
+        desk.link.call(Method::POST, &format!("/sites/{}/up", site.name), None).await.map(|_| ())
+    }
+    /// Opens a site's frontend, or its admin, in the developer's browser: only a site's own addresses.
+    fn open_site(desk, site: String, admin: bool) -> () {
+        let site = self::site(&desk, &site)?;
+        let url = match (admin, &site.frontend_url) {
+            (false, Some(frontend)) => frontend.clone(),
+            _ => site.admin_url.clone(),
+        };
+        shade_desk::browser::open(&url).map_err(|error| error.to_string())
+    }
+}

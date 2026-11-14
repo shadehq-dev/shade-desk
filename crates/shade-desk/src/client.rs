@@ -31,6 +31,11 @@ pub async fn running(home: &Home) -> Option<DaemonInfo> {
 /// Starts the daemon in the background (`shade-desk daemon run`), its own output in `daemon.log`, and waits until it
 /// answers.
 pub async fn start(home: &Home) -> Result<DaemonInfo> {
+    start_program(home, &std::env::current_exe()?).await
+}
+
+/// `start` with `exe` as the `shade-desk` program: the app is another program, and starts the one beside it.
+pub async fn start_program(home: &Home, exe: &std::path::Path) -> Result<DaemonInfo> {
     if let Some(info) = running(home).await {
         return Ok(info);
     }
@@ -39,9 +44,8 @@ pub async fn start(home: &Home) -> Result<DaemonInfo> {
         .create(true)
         .append(true)
         .open(home.root().join("daemon.log"))?;
-    let exe = std::env::current_exe()?;
     let spawn = |breakaway: bool| -> std::io::Result<std::process::Child> {
-        let mut command = std::process::Command::new(&exe);
+        let mut command = std::process::Command::new(exe);
         command
             .args(["daemon", "run"])
             .stdin(std::process::Stdio::null())
