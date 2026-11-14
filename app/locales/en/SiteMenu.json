@@ -1,0 +1,8 @@
+{
+  "openIn": "Open in {editor}",
+  "more": "More for {site}",
+  "reveal": "Show in the file manager",
+  "remove": "Remove the site…",
+  "editorFailed": "The editor did not open",
+  "revealFailed": "The folder did not open"
+}

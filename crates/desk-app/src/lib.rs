@@ -6,10 +6,12 @@
 pub mod api;
 #[cfg(debug_assertions)]
 mod devbridge;
+pub mod editor;
 pub mod events;
 pub mod link;
 pub mod live;
 pub mod logs;
+pub mod plugins;
 pub mod startup;
 pub mod table;
 
@@ -43,6 +45,7 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
+        .plugin(tauri_plugin_dialog::init())
         // Where the window was and how big.
         .plugin(
             tauri_plugin_window_state::Builder::default()

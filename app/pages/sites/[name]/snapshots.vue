@@ -66,8 +66,8 @@ async function remove(snapshot: Snapshot): Promise<void> {
 </script>
 
 <template>
-  <div class="grid gap-4 p-4">
-    <form class="grid gap-2" @submit.prevent="take">
+  <div class="grid grid-cols-1 gap-4 p-4">
+    <form class="grid grid-cols-1 gap-2" @submit.prevent="take">
       <UFormField :label="t('pages.site.snapshots.label')" :help="t('pages.site.snapshots.takeHint')">
         <div class="flex flex-wrap gap-2">
           <UInput v-model="label" :placeholder="t('pages.site.snapshots.labelPlaceholder')" maxlength="80" class="min-w-0 flex-1" />
@@ -75,7 +75,7 @@ async function remove(snapshot: Snapshot): Promise<void> {
         </div>
       </UFormField>
     </form>
-    <section class="grid gap-2" aria-labelledby="snapshots">
+    <section class="grid grid-cols-1 gap-2" aria-labelledby="snapshots">
       <h2 id="snapshots" class="text-sm font-semibold text-highlighted">
         {{ t('pages.site.snapshots.list') }}
       </h2>

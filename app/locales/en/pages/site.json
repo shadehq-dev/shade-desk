@@ -4,6 +4,7 @@
   "logsTab": "Logs",
   "databaseTab": "Database",
   "snapshotsTab": "Snapshots",
+  "pluginsTab": "Plugins",
   "missing": "No site is called {name}",
   "missingHint": "It may have been removed.",
   "back": "All sites"

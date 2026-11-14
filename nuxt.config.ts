@@ -28,8 +28,8 @@ export default defineNuxtConfig({
   // While the app is worked on in a browser, its calls go to the app's development bridge (crates/desk-app/src/devbridge.rs).
   nitro: { devProxy: { '/__desk': { target: 'http://127.0.0.1:4781/__desk' } } },
 
-  // The generated bindings (app/bindings.ts) import Tauri's invoke; bundled up front, so the dev server does not reload for it.
-  vite: { optimizeDeps: { include: ['@tauri-apps/api/core'] } },
+  // The generated bindings (app/bindings.ts) import Tauri's invoke, and the folder picker its dialog; bundled up front, so the dev server does not reload for it.
+  vite: { optimizeDeps: { include: ['@tauri-apps/api/core', '@tauri-apps/plugin-dialog'] } },
 
   compatibilityDate: '2026-06-30',
 

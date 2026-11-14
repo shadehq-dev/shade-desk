@@ -1,0 +1,14 @@
+{
+  "linkedTitle": "Linked plugins",
+  "linkedHint": "Plugin folders of yours (each with a plugin.ts), loaded into this site beside its own. A running site starts again to load a change.",
+  "link": "Link a plugin folder",
+  "pick": "Choose a plugin's folder",
+  "unlink": "Unlink",
+  "unlinkPlugin": "Unlink {plugin}",
+  "noneLinked": "None linked.",
+  "ownTitle": "The site's own plugins",
+  "noneOwn": "None: a SHADE checkout loads no plugins of its own.",
+  "linked": "Plugin linked",
+  "unlinked": "Plugin unlinked",
+  "failed": "It did not work"
+}

@@ -35,6 +35,23 @@ export const commands = {
 	 *  the window asks for it.
 	 */
 	restoreSnapshot: (site: string, id: string, typed: string) => __TAURI_INVOKE<null>("restore_snapshot", { site, id, typed }),
+	/**  Adds a folder as a site: SHADE's workspace or a SHADE checkout; the name is the folder's when none is given. */
+	addSite: (folder: string, name: string | null) => __TAURI_INVOKE<null>("add_site", { folder, name }),
+	/**
+	 *  Forgets a stopped site; with `data`, also its database, Valkey number, uploads, logs and snapshots, only with
+	 *  the site's name typed.
+	 */
+	removeSite: (site: string, data: boolean, typed: string) => __TAURI_INVOKE<null>("remove_site", { site, data, typed }),
+	/**  A site's own plugins and the folders linked to it. */
+	plugins: (site: string) => __TAURI_INVOKE<Plugins>("plugins", { site }),
+	/**  Links a plugin folder of the developer's to a site, or unlinks it; a running site starts again to load it. */
+	linkPlugin: (site: string, folder: string, linked: boolean) => __TAURI_INVOKE<null>("link_plugin", { site, folder, linked }),
+	/**  The editors found on this machine (Visual Studio Code, Cursor, Zed…), by name. */
+	editors: () => __TAURI_INVOKE<string[]>("editors"),
+	/**  Opens a site's folder in an editor of `editors`. */
+	openInEditor: (site: string, editor: string) => __TAURI_INVOKE<null>("open_in_editor", { site, editor }),
+	/**  Opens a site's folder in the file manager. */
+	revealSite: (site: string) => __TAURI_INVOKE<null>("reveal_site", { site }),
 	deleteSnapshot: (site: string, id: string) => __TAURI_INVOKE<null>("delete_snapshot", { site, id }),
 };
 
@@ -59,6 +76,18 @@ export type Live = {
 	/**  By name. */
 	sites: Site[],
 	confirmations: Confirmation[],
+};
+
+export type Plugin = {
+	name: string,
+	folder: string,
+};
+
+export type Plugins = {
+	/**  The site's own, always loaded. */
+	own: Plugin[],
+	/**  Folders of the developer's, linked to the site. */
+	linked: Plugin[],
 };
 
 export type Process = {

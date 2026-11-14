@@ -30,8 +30,8 @@ const rows = computed(() => (answer.value?.rows ?? []).map(row => Object.fromEnt
 </script>
 
 <template>
-  <div class="grid gap-3 p-4">
-    <form class="grid gap-2" @submit.prevent="run">
+  <div class="grid grid-cols-1 gap-3 p-4">
+    <form class="grid grid-cols-1 gap-2" @submit.prevent="run">
       <UFormField :label="t('pages.site.database.query')" :help="t('pages.site.database.runHint')">
         <UTextarea
           v-model="sql"
@@ -56,7 +56,7 @@ const rows = computed(() => (answer.value?.rows ?? []).map(row => Object.fromEnt
         </p>
       </template>
     </UAlert>
-    <section v-if="answer" class="grid gap-2" :aria-label="t('pages.site.database.result')">
+    <section v-if="answer" class="grid grid-cols-1 gap-2" :aria-label="t('pages.site.database.result')">
       <p class="text-label text-muted" aria-live="polite">
         {{ t('pages.site.database.rows', { count: answer.rows.length }) }}
         <span v-if="answer.note"> · {{ answer.note }}</span>
