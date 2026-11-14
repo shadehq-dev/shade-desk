@@ -4,7 +4,7 @@
 //! it, and a site the daemon does not know is refused before anything is asked of the daemon.
 
 use crate::link::Link;
-use crate::live::{Live, Site, Snapshot};
+use crate::live::{Live, ShareInfo, Site, Snapshot};
 use crate::plugins::Plugins;
 use crate::table::Table;
 use hyper::Method;
@@ -244,6 +244,30 @@ commands! {
             other => return Err(format!("{other} has no page to open.")),
         };
         shade_desk::browser::open(&url).map_err(|error| error.to_string())
+    }
+    /// A new site: SHADE cloned into Desk's checkouts with its packages, then added. Minutes.
+    fn new_site(desk, name: String) -> () {
+        let name = name.trim().to_string();
+        desk_core::registry::check_name(&name).map_err(|error| error.to_string())?;
+        desk.link.call(Method::POST, "/sites/new", Some(&serde_json::json!({ "name": name }))).await.map(|_| ())
+    }
+    /// Switches a running site's share link on or off; on, with its password to pass on.
+    fn share(desk, site: String, on: bool) -> Option<ShareInfo> {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/share", site.name), Some(&serde_json::json!({ "on": on }))).await?;
+        serde_json::from_value::<Option<desk_core::daemon::ShareInfo>>(answer).map(|info| info.map(ShareInfo::from)).map_err(|error| error.to_string())
+    }
+    /// A site's share link with its password, while it is on.
+    fn share_info(desk, site: String) -> Option<ShareInfo> {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::GET, &format!("/sites/{}/share", site.name), None).await?;
+        serde_json::from_value::<Option<desk_core::daemon::ShareInfo>>(answer).map(|info| info.map(ShareInfo::from)).map_err(|error| error.to_string())
+    }
+    /// Opens a site's share link in the developer's browser: only the link Desk made.
+    fn open_share(desk, site: String) -> () {
+        let site = self::site(&desk, &site)?;
+        let link = site.share.ok_or_else(|| format!("{} is not shared.", site.name))?;
+        shade_desk::browser::open(&link.url).map_err(|error| error.to_string())
     }
     /// The editors found on this machine (Visual Studio Code, Cursor, Zed…), by name.
     fn editors(_desk) -> Vec<String> {

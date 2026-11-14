@@ -1,5 +1,5 @@
 /*
- * Adding a site (a folder chosen, a name given or the folder's) and removing one (its data kept, or removed too once
+ * Adding a site (a folder chosen, a name given or the folder's), making a new one (SHADE cloned) and removing one (its data kept, or removed too once
  * the site's name is typed). Failures are said in a toast; the sites themselves change through the daemon's events.
  */
 export function useSites() {
@@ -22,6 +22,24 @@ export function useSites() {
       toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('useSites.added') })
     } catch (error) {
       failed(t('useSites.addFailed'), error)
+    }
+  }
+
+  /** A new site: SHADE cloned into Desk's checkouts with its packages (minutes), under a name given here. */
+  async function create(): Promise<void> {
+    const named = await dialog.prompt({
+      title: t('useSites.newTitle'),
+      description: t('useSites.newDescription'),
+      input: { label: t('useSites.name'), value: '', check: name => desk.checkSiteName(name) },
+      confirm: t('useSites.create')
+    })
+    if (!named?.text) return
+    toast.add({ color: 'info', icon: 'i-lucide-git-branch', title: t('useSites.cloning', { site: named.text }) })
+    try {
+      await desk.newSite(named.text)
+      toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('useSites.created', { site: named.text }) })
+    } catch (error) {
+      failed(t('useSites.newFailed'), error)
     }
   }
 
@@ -57,5 +75,5 @@ export function useSites() {
     }
   }
 
-  return { add, remove }
+  return { add, create, remove }
 }

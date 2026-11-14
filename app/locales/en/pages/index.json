@@ -5,5 +5,6 @@
   "stoppedHint": "Start it from the bar above, or with any shade-desk command. Stopping it stopped every site.",
   "empty": "No sites yet",
   "emptyHint": "Add SHADE's workspace, or any SHADE checkout: choose its folder, or from a terminal:",
-  "add": "Add a site"
+  "add": "Add a site",
+  "new": "New site"
 }

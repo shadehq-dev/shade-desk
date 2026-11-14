@@ -10,7 +10,7 @@ const router = useRouter()
 const { live } = useLive()
 const { run: act, open: openSite } = useSiteActions()
 const { editor, name: editorName } = useEditor()
-const { add } = useSites()
+const { add, create } = useSites()
 const { link } = useSiteTabs()
 
 defineShortcuts({ meta_k: () => { open.value = !open.value } })
@@ -28,7 +28,8 @@ const groups = computed(() => [
     items: [
       { label: t('AppPalette.sites'), icon: 'i-lucide-server', onSelect: () => run(() => router.push('/')) },
       { label: t('AppPalette.settings'), icon: 'i-lucide-settings', onSelect: () => run(() => router.push('/settings')) },
-      { label: t('AppPalette.add'), icon: 'i-lucide-folder-plus', onSelect: () => run(add) }
+      { label: t('AppPalette.add'), icon: 'i-lucide-folder-plus', onSelect: () => run(add) },
+      { label: t('AppPalette.new'), icon: 'i-lucide-git-branch-plus', onSelect: () => run(create) }
     ]
   },
   {
