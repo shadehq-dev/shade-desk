@@ -21,7 +21,15 @@ export async function startLive(): Promise<void> {
     if (news.type === 'live') live.value = news.live
     for (const listener of listeners) listener(news)
   })
-  live.value = await desk.live()
+  // Asked again until the app answers: in a browser the development bridge may still be starting.
+  for (;;) {
+    try {
+      live.value = await desk.live()
+      break
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+  }
   void desk.startup().then((startup) => { problems.value = startup.problems }, (error: unknown) => { problems.value = [failure(error)] })
 }
 

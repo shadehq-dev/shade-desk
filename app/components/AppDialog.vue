@@ -20,7 +20,12 @@ watch(asking, (now) => {
 })
 
 const open = computed({ get: () => !!asking.value, set: (value) => { if (!value) asking.value?.done(null) } })
-const blocked = computed(() => !!asking.value?.input && asking.value.input.required !== false && !input.value.trim())
+const blocked = computed(() => {
+  const asked = asking.value?.input
+  if (!asked) return false
+  if (asked.match !== undefined) return input.value.trim() !== asked.match
+  return asked.required !== false && !input.value.trim()
+})
 function answer(choice: string): void {
   if (choice === 'ok' && blocked.value) return
   asking.value?.done({ choice, input: input.value, note: note.value, checked: checked.value })

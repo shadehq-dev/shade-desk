@@ -11,6 +11,7 @@ pub mod link;
 pub mod live;
 pub mod logs;
 pub mod startup;
+pub mod table;
 
 use std::path::PathBuf;
 use std::sync::Arc;

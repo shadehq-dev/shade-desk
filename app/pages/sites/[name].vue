@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 
-// A site's own screen: its state and buttons above its screens (overview, logs), or that no site has that name.
+// A site's own screen: its state and buttons above its screens (overview, logs, database, snapshots), or that no
+// site has that name.
 const route = useRoute()
 const name = computed(() => String(route.params.name))
-const { site } = useLive()
+const { live, site } = useLive()
 const current = computed(() => site(name.value))
 const tabs = computed<NavigationMenuItem[]>(() => [
   { label: t('pages.site.overviewTab'), icon: 'i-lucide-gauge', to: `/sites/${name.value}`, exact: true },
-  { label: t('pages.site.logsTab'), icon: 'i-lucide-scroll-text', to: `/sites/${name.value}/logs` }
+  { label: t('pages.site.logsTab'), icon: 'i-lucide-scroll-text', to: `/sites/${name.value}/logs` },
+  { label: t('pages.site.databaseTab'), icon: 'i-lucide-database', to: `/sites/${name.value}/database` },
+  { label: t('pages.site.snapshotsTab'), icon: 'i-lucide-history', to: `/sites/${name.value}/snapshots` }
 ])
 </script>
 
@@ -23,6 +26,12 @@ const tabs = computed<NavigationMenuItem[]>(() => [
       <NuxtPage :site="current" />
     </div>
   </div>
+  <UEmpty
+    v-else-if="live.daemon.state !== 'running'"
+    class="m-4"
+    icon="i-lucide-power-off"
+    :title="live.daemon.state === 'connecting' ? t('pages.index.connecting') : t('pages.index.stopped')"
+  />
   <UEmpty
     v-else
     class="m-4"

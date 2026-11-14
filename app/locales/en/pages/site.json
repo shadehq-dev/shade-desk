@@ -2,6 +2,8 @@
   "tabs": "Site screens",
   "overviewTab": "Overview",
   "logsTab": "Logs",
+  "databaseTab": "Database",
+  "snapshotsTab": "Snapshots",
   "missing": "No site is called {name}",
   "missingHint": "It may have been removed.",
   "back": "All sites"

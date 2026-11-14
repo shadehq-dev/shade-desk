@@ -24,6 +24,18 @@ export const commands = {
 	/**  Follows a site's log: its last lines, then each new one, as the news `log` under `follow` (the window's id). */
 	followLog: (site: string, process: string, follow: string) => __TAURI_INVOKE<null>("follow_log", { site, process, follow }),
 	stopLog: (follow: string) => __TAURI_INVOKE<null>("stop_log", { follow }),
+	/**  One read-only query in a site's database, as its read role (`query_db`): at most 200 lines, as a table. */
+	query: (site: string, sql: string) => __TAURI_INVOKE<Table>("query", { site, sql }),
+	/**  A site's snapshots, the newest first. */
+	snapshots: (site: string) => __TAURI_INVOKE<Snapshot[]>("snapshots", { site }),
+	/**  Takes a snapshot of a site's database and uploads, under a label (one line, may be empty). */
+	takeSnapshot: (site: string, label: string) => __TAURI_INVOKE<Snapshot>("take_snapshot", { site, label }),
+	/**
+	 *  Puts a site back as a snapshot has it (a snapshot of what is there first); only with the site's name typed, as
+	 *  the window asks for it.
+	 */
+	restoreSnapshot: (site: string, id: string, typed: string) => __TAURI_INVOKE<null>("restore_snapshot", { site, id, typed }),
+	deleteSnapshot: (site: string, id: string) => __TAURI_INVOKE<null>("delete_snapshot", { site, id }),
 };
 
 /* Types */
@@ -68,10 +80,25 @@ export type Site = {
 	processes: Process[],
 };
 
+/**  A site's snapshot (the daemon's `Snapshot`): its id is the time it was taken. */
+export type Snapshot = {
+	id: string,
+	label: string,
+	/**  `2026-11-14T15:30:12Z`. */
+	takenAt: string,
+};
+
 export type Startup = {
 	/**  What is missing on this machine, one sentence each. */
 	problems: string[],
 };
 
 export type State = "stopped" | "starting" | "running" | "failed";
+
+export type Table = {
+	columns: string[],
+	rows: string[][],
+	/**  The daemon's note when it cut the answer short. */
+	note: string | null,
+};
 

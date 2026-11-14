@@ -9,9 +9,13 @@ import type { Live } from '~/bindings'
  * stays in Rust either way.
  */
 
-/** What Rust says by itself, as the event `desk`: the live state, and the lines of a followed log (useLog). */
+/**
+ * What Rust says by itself, as the event `desk`: the live state, the lines of a followed log (useLog), and a site whose
+ * snapshots changed.
+ */
 export type News =
   | { type: 'live', live: Live }
+  | { type: 'snapshots', site: string }
   | { type: 'log', follow: string, lines: string[] }
   | { type: 'logEnd', follow: string }
 
