@@ -59,7 +59,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `query_db` | one query, read-only (role `deskread_<site>`, a read-only transaction, 10 seconds), CSV; columns named like secrets are not readable |
 | `snapshot`, `restore` | the database (`pg_dump`) and uploads, in `sites/<site>/snapshots/` |
 | `migrate`, `reset` | core's migrations, then the plugins' as the site starts again; a site set up again from empty |
-| `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), under SHADE's browser-test lock |
+| `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), under SHADE's test lock, never beside another session's checks or browser tests |
 | `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_PLUGINS`) |
 
 `restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP
