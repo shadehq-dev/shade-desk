@@ -1,5 +1,5 @@
 //! SHADE's tests in a site's SHADE folder, for the `run_tests` tool (plans/d2-plan-2026-11-14.md, section 7). Unit
-//! tests (`vitest run`) run under SHADE's browser-test lock, held by Desk; browser tests run through SHADE's own runner
+//! tests (`vitest run`) run under SHADE's test lock, held by Desk; browser tests run through SHADE's own runner
 //! (`e2e/run.ts`), which takes that lock itself, so Desk does not hold it then. Desk calls `node` with the tools' entry
 //! points, never `pnpm`, which may install inside `shade/`. The output goes to the site's `tests.log`.
 
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// How long a run waits for another's browser tests at most, before it says who holds the lock.
+/// How long a run waits for another session's checks or browser tests at most, before it says who holds the lock.
 const LOCK_WAIT: Duration = Duration::from_secs(30 * 60);
 /// How many lines of the log the answer ends with.
 const TAIL: usize = 60;
@@ -103,7 +103,10 @@ pub async fn run(home: &Home, site: &Site, suite: Suite, filters: &[String], loc
             let (lock, waiting_log) = (lock.to_path_buf(), log.clone());
             let held = tokio::task::spawn_blocking(move || {
                 e2e_lock::acquire(&lock, &owner, LOCK_WAIT, Duration::from_secs(2), |holder| {
-                    append(&waiting_log, &format!("waiting for SHADE's browser tests of {holder}"))
+                    append(
+                        &waiting_log,
+                        &format!("waiting for the SHADE checks or browser tests of {holder}"),
+                    )
                 })
             })
             .await

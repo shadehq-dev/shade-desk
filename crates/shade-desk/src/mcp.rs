@@ -446,7 +446,7 @@ impl Desk {
     }
 
     #[tool(
-        description = "Runs SHADE's tests in the site's SHADE folder: unit (vitest) or browser (Playwright), all or only the files given. Waits while another run's browser tests hold SHADE's lock. Answers how it ended and the log's last lines; tail_logs with process tests reads more."
+        description = "Runs SHADE's tests in the site's SHADE folder: unit (vitest) or browser (Playwright), all or only the files given. Waits while another session's checks or browser tests hold SHADE's lock. Answers how it ended and the log's last lines; tail_logs with process tests reads more."
     )]
     async fn run_tests(&self, Parameters(args): Parameters<TestArgs>) -> ToolResult {
         let result = async {

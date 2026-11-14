@@ -1,7 +1,7 @@
-//! SHADE's browser-test lock (`shade/scripts/e2e-lock.mjs`), taken the same way so Desk's test runs never overlap
-//! another session's browser tests: `shade-e2e.lock` in the temporary folder Node uses, made whole with a hard link
-//! from a draft, its owner's pid inside; a lock whose process has ended is removed; released only while it is still
-//! this owner's.
+//! SHADE's test lock (`shade/scripts/e2e-lock.mjs`, which its checks and browser tests take), taken the same way so
+//! Desk's test runs never overlap another session's: `shade-e2e.lock` in the temporary folder Node uses, made whole
+//! with a hard link from a draft, its owner's pid inside; a lock whose process has ended is removed; released only
+//! while it is still this owner's.
 
 use crate::{Error, Result};
 use serde::Serialize;
@@ -151,7 +151,7 @@ pub fn acquire(
         }
         if started.elapsed() >= max_wait {
             break Err(Error::new(format!(
-                "SHADE's browser-test lock ({}) is still held: {heard}",
+                "SHADE's test lock ({}) is still held: {heard}",
                 file.display()
             )));
         }
