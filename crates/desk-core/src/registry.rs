@@ -14,6 +14,9 @@ pub struct Site {
     pub kind: Kind,
     /// 0 to `ports::MAX_SITES - 1`: the site's block of ports (`ports::block`) and its Valkey database number.
     pub slot: u16,
+    /// Plugin folders of the developer's own, loaded besides the site's (`link_plugin`), as absolute paths.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<PathBuf>,
 }
 
 impl Site {
@@ -119,8 +122,43 @@ impl Registry {
             folder,
             kind,
             slot,
+            plugins: Vec::new(),
         });
         Ok(self.sites.last().expect("just pushed"))
+    }
+
+    /// Adds a plugin folder of the developer's to a site's (`linked`), or takes it out. The folder must hold a
+    /// `plugin.ts`, and may have no comma: `SHADE_DEV_PLUGINS` is a list with commas.
+    pub fn link(&mut self, name: &str, folder: &Path, linked: bool) -> Result<&Site> {
+        let folder = std::path::absolute(folder)?;
+        let index = self
+            .sites
+            .iter()
+            .position(|site| site.name == name)
+            .ok_or_else(|| Error::new(format!("No site is called \"{name}\"")))?;
+        let plugins = &mut self.sites[index].plugins;
+        if linked {
+            if !folder.join("plugin.ts").is_file() {
+                return Err(Error::new(format!(
+                    "{} is not a plugin's folder (it has no plugin.ts)",
+                    folder.display()
+                )));
+            }
+            if folder.to_string_lossy().contains(',') {
+                return Err(Error::new(format!(
+                    "{} has a comma in its path, which SHADE_DEV_PLUGINS cannot take",
+                    folder.display()
+                )));
+            }
+            if !plugins.contains(&folder) {
+                plugins.push(folder);
+            }
+        } else if let Some(at) = plugins.iter().position(|plugin| *plugin == folder) {
+            plugins.remove(at);
+        } else {
+            return Err(Error::new(format!("{} is not linked to {name}", folder.display())));
+        }
+        Ok(&self.sites[index])
     }
 
     /// Forgets a site; its folder, database and logs stay.

@@ -5,9 +5,12 @@
 use crate::confirm::{self, Answer};
 use crate::{browser, client, logs};
 use desk_core::daemon::{SiteState, log_tail};
+use desk_core::e2e_lock;
 use desk_core::home::Home;
+use desk_core::registry::Registry;
 use desk_core::registry::check_name;
 use desk_core::snapshot::check_id;
+use desk_core::test_run::{self, Suite};
 use desk_core::{Error, doctor};
 use hyper::Method;
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -91,6 +94,37 @@ pub struct RestoreArgs {
     pub id: String,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct QueryArgs {
+    /// The site's name; left out, the site this server was started for.
+    pub site: Option<String>,
+    /// One SQL query (SELECT, WITH, EXPLAIN …).
+    pub sql: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct TestArgs {
+    /// The site's name; left out, the site this server was started for.
+    pub site: Option<String>,
+    /// unit (vitest, the default) or browser (Playwright).
+    pub suite: Option<String>,
+    /// Test files or names to run only, relative to SHADE's folder; all of them when left out.
+    pub files: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct LinkArgs {
+    /// The site's name; left out, the site this server was started for.
+    pub site: Option<String>,
+    /// The plugin's folder, absolute (it holds plugin.ts).
+    pub folder: String,
+    /// false takes the folder out again.
+    pub linked: Option<bool>,
+}
+
 #[derive(Clone)]
 pub struct Desk {
     home: Home,
@@ -120,7 +154,7 @@ impl Desk {
         Ok(Desk {
             home,
             site,
-            tool_router: Desk::tool_router() + Desk::data_router(),
+            tool_router: Desk::tool_router() + Desk::data_router() + Desk::development_router(),
         })
     }
 
@@ -394,6 +428,52 @@ impl Desk {
             |_| "reset".into(),
         )
         .await
+    }
+}
+
+#[tool_router(router = development_router)]
+impl Desk {
+    #[tool(
+        description = "Runs one SQL query in a site's database, read-only (a role that may only read, inside a read-only transaction, stopped after 10 seconds); answers CSV with a header, at most 200 lines."
+    )]
+    async fn query_db(&self, Parameters(args): Parameters<QueryArgs>) -> ToolResult {
+        let result = async {
+            let name = self.site_name(args.site)?;
+            let body = serde_json::json!({ "sql": args.sql });
+            client::call(&self.home, Method::POST, &format!("/sites/{name}/query"), Some(&body)).await
+        };
+        answer(result.await)
+    }
+
+    #[tool(
+        description = "Runs SHADE's tests in the site's SHADE folder: unit (vitest) or browser (Playwright), all or only the files given. Waits while another run's browser tests hold SHADE's lock. Answers how it ended and the log's last lines; tail_logs with process tests reads more."
+    )]
+    async fn run_tests(&self, Parameters(args): Parameters<TestArgs>) -> ToolResult {
+        let result = async {
+            let name = self.site_name(args.site)?;
+            let suite = match args.suite.as_deref().unwrap_or("unit") {
+                "unit" => Suite::Unit,
+                "browser" => Suite::Browser,
+                other => return Err(Error::new(format!("\"{other}\" is no suite: unit or browser"))),
+            };
+            let site = Registry::load(&self.home.sites_file())?.get(&name)?.clone();
+            let files = args.files.unwrap_or_default();
+            let outcome = test_run::run(&self.home, &site, suite, &files, &e2e_lock::lock_file()).await?;
+            Ok(serde_json::to_value(outcome)?)
+        };
+        answer(result.await)
+    }
+
+    #[tool(
+        description = "Loads a plugin folder of the developer's (one with a plugin.ts) into a site besides its own plugins, or takes it out again with linked false; a running site starts again to load it."
+    )]
+    async fn link_plugin(&self, Parameters(args): Parameters<LinkArgs>) -> ToolResult {
+        let result = async {
+            let name = self.site_name(args.site)?;
+            let body = serde_json::json!({ "folder": args.folder, "linked": args.linked.unwrap_or(true) });
+            client::call(&self.home, Method::POST, &format!("/sites/{name}/plugins"), Some(&body)).await
+        };
+        answer(result.await)
     }
 }
 

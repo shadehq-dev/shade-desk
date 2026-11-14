@@ -159,12 +159,15 @@ async fn it_lists_its_tools() {
         names,
         [
             "doctor",
+            "link_plugin",
             "list_sites",
             "migrate",
             "open_url",
+            "query_db",
             "reset",
             "restart",
             "restore",
+            "run_tests",
             "site_status",
             "snapshot",
             "start",
@@ -301,4 +304,46 @@ async fn a_site_that_is_not_set_up_has_no_snapshots_yet() {
     let status: serde_json::Value =
         serde_json::from_str(&text(&call(&setup, "site_status", serde_json::json!({})).await)).unwrap();
     assert_eq!(status["snapshots"], serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn a_database_is_read_only_once_the_site_is_set_up() {
+    let setup = setup().await;
+    let result = call(&setup, "query_db", serde_json::json!({ "sql": "SELECT 1" })).await;
+    assert!(failed(&result));
+    assert!(text(&result).contains("blog is not set up yet"), "{}", text(&result));
+}
+
+#[tokio::test]
+async fn a_plugin_folder_is_linked_to_the_site() {
+    let setup = setup().await;
+    let plugin = setup.home.root().join("my-plugin");
+    write(&plugin, "plugin.ts", "");
+    let folder = plugin.display().to_string();
+    let result = call(&setup, "link_plugin", serde_json::json!({ "folder": folder })).await;
+    assert!(!failed(&result), "{}", text(&result));
+    let registry = desk_core::registry::Registry::load(&setup.home.sites_file()).unwrap();
+    assert_eq!(registry.get("blog").unwrap().plugins, std::slice::from_ref(&plugin));
+
+    let result = call(
+        &setup,
+        "link_plugin",
+        serde_json::json!({ "folder": folder, "linked": false }),
+    )
+    .await;
+    assert!(!failed(&result), "{}", text(&result));
+    let registry = desk_core::registry::Registry::load(&setup.home.sites_file()).unwrap();
+    assert!(registry.get("blog").unwrap().plugins.is_empty());
+}
+
+#[tokio::test]
+async fn tests_run_by_suite() {
+    let setup = setup().await;
+    let result = call(&setup, "run_tests", serde_json::json!({ "suite": "everything" })).await;
+    assert!(failed(&result));
+    assert!(
+        text(&result).contains("\"everything\" is no suite"),
+        "{}",
+        text(&result)
+    );
 }

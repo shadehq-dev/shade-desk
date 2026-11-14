@@ -4,6 +4,7 @@
 pub mod command;
 pub mod daemon;
 pub mod doctor;
+pub mod e2e_lock;
 pub mod env_file;
 pub mod error;
 pub mod home;
@@ -17,6 +18,7 @@ pub mod registry;
 pub mod secrets;
 pub mod site;
 pub mod snapshot;
+pub mod test_run;
 pub mod valkey;
 
 pub use error::{Error, Result};

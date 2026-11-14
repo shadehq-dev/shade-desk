@@ -194,3 +194,14 @@ fn a_workspace_gets_the_sample_site_once() {
             .contains("sample site")
     );
 }
+
+#[test]
+fn linked_plugins_join_the_sites_own() {
+    let dir = TempDir::new();
+    let (_, mut site) = workspace_site(dir.path());
+    let own = desk_core::site::dev_plugins(&site).unwrap();
+    let plugin = dir.path().join("my-plugin");
+    site.plugins.push(plugin.clone());
+    let all = desk_core::site::dev_plugins(&site).unwrap();
+    assert_eq!(all, format!("{own},{}", plugin.display()));
+}
