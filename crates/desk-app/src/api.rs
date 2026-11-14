@@ -220,6 +220,13 @@ commands! {
         let site = self::site(&desk, &site)?;
         crate::editor::reveal(std::path::Path::new(&site.folder))
     }
+    /// The developer's answer to an agent's held action: the site's name typed to confirm it, or null to refuse it.
+    fn answer_confirmation(desk, id: String, typed: Option<String>) -> () {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(format!("\"{id}\" is not a confirmation's id."));
+        }
+        desk.link.call(Method::POST, &format!("/confirmations/{id}"), Some(&serde_json::json!({ "site": typed }))).await.map(|_| ())
+    }
     fn delete_snapshot(desk, site: String, id: String) -> () {
         let site = self::site(&desk, &site)?;
         desk_core::snapshot::check_id(&id).map_err(|error| error.to_string())?;

@@ -179,6 +179,23 @@ impl Live {
         };
     }
 
+    /// The sites that failed since `before`.
+    pub fn newly_failed<'a>(&'a self, before: &Live) -> Vec<&'a Site> {
+        self.sites
+            .iter()
+            .filter(|site| site.state == State::Failed)
+            .filter(|site| before.site(&site.name).is_none_or(|was| was.state != State::Failed))
+            .collect()
+    }
+
+    /// The confirmations asked for since `before`.
+    pub fn new_confirmations<'a>(&'a self, before: &Live) -> Vec<&'a Confirmation> {
+        self.confirmations
+            .iter()
+            .filter(|confirmation| !before.confirmations.iter().any(|was| was.id == confirmation.id))
+            .collect()
+    }
+
     pub fn site(&self, name: &str) -> Option<&Site> {
         self.sites.iter().find(|site| site.name == name)
     }

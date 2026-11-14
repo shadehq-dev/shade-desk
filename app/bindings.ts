@@ -52,6 +52,8 @@ export const commands = {
 	openInEditor: (site: string, editor: string) => __TAURI_INVOKE<null>("open_in_editor", { site, editor }),
 	/**  Opens a site's folder in the file manager. */
 	revealSite: (site: string) => __TAURI_INVOKE<null>("reveal_site", { site }),
+	/**  The developer's answer to an agent's held action: the site's name typed to confirm it, or null to refuse it. */
+	answerConfirmation: (id: string, typed: string | null) => __TAURI_INVOKE<null>("answer_confirmation", { id, typed }),
 	deleteSnapshot: (site: string, id: string) => __TAURI_INVOKE<null>("delete_snapshot", { site, id }),
 };
 

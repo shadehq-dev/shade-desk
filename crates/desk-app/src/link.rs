@@ -28,7 +28,11 @@ pub struct Link {
     events: Arc<Events>,
     /// Wakes the loop at once when the daemon was just started.
     wake: Notify,
+    /// Told of each change, with what was before: the tray, the notifications (lib.rs).
+    observer: Mutex<Option<Observer>>,
 }
+
+type Observer = Box<dyn Fn(&Live, &Live) + Send + Sync>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -43,6 +47,7 @@ impl Link {
             info: Mutex::new(None),
             events,
             wake: Notify::new(),
+            observer: Mutex::new(None),
         })
     }
 
@@ -50,23 +55,37 @@ impl Link {
         lock(&self.live).clone()
     }
 
-    fn publish(&self) {
-        let live = self.live();
-        self.events.send(&serde_json::json!({ "type": "live", "live": live }));
+    pub fn observe(&self, observer: Observer) {
+        *lock(&self.observer) = Some(observer);
+    }
+
+    /// Changes `Live` with `change`; when it changed, the window and the observer are told.
+    fn update(&self, change: impl FnOnce(&mut Live) -> bool) {
+        let (before, after) = {
+            let mut live = lock(&self.live);
+            let before = live.clone();
+            if !change(&mut live) {
+                return;
+            }
+            (before, live.clone())
+        };
+        self.events.send(&serde_json::json!({ "type": "live", "live": after }));
+        if let Some(observer) = lock(&self.observer).as_ref() {
+            observer(&before, &after);
+        }
     }
 
     fn set_daemon(&self, daemon: Daemon) {
-        {
-            let mut live = lock(&self.live);
+        self.update(|live| {
             if live.daemon == daemon {
-                return;
+                return false;
             }
             match daemon {
                 Daemon::Stopped { problem } => live.lost(problem),
                 other => live.daemon = other,
             }
-        }
-        self.publish();
+            true
+        });
     }
 
     /// Starts the daemon when none answers, and waits until it does.
@@ -152,10 +171,7 @@ impl Link {
                 self.events
                     .send(&serde_json::json!({ "type": "snapshots", "site": site }));
             }
-            let changed = lock(&self.live).apply(event);
-            if changed {
-                self.publish();
-            }
+            self.update(|live| live.apply(event));
         }
     }
 }

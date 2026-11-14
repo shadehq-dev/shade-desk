@@ -1,0 +1,8 @@
+{
+  "title": "An agent asks to {action} {site}",
+  "hint": "Shade Desk takes a snapshot first. The agent waits for your answer for two minutes at most.",
+  "type": "Type {site} to confirm",
+  "refuse": "Refuse",
+  "confirm": "Yes, {action}",
+  "failed": "The answer did not reach the daemon"
+}
