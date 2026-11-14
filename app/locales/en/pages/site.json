@@ -1,0 +1,8 @@
+{
+  "tabs": "Site screens",
+  "overviewTab": "Overview",
+  "logsTab": "Logs",
+  "missing": "No site is called {name}",
+  "missingHint": "It may have been removed.",
+  "back": "All sites"
+}

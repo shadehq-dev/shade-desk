@@ -1,0 +1,8 @@
+{
+  "start": "Start",
+  "stop": "Stop",
+  "restart": "Restart",
+  "startSite": "Start {site}",
+  "stopSite": "Stop {site}",
+  "restartSite": "Restart {site}"
+}

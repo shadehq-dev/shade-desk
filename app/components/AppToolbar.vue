@@ -1,11 +1,12 @@
 <script setup lang="ts">
-// The bar above every screen: the screen's title (its page's `title` meta, a text key) and whether the daemon runs,
+// The bar above every screen: the screen's title (its page's `title` meta, a text key, or the site's name on a
+// site's screens) and whether the daemon runs,
 // with a button to start it when it does not.
 const route = useRoute()
 const { live } = useLive()
 const starting = ref(false)
 const toast = useToast()
-const title = computed(() => typeof route.meta.title === 'string' ? t(route.meta.title) : '')
+const title = computed(() => typeof route.meta.title === 'string' ? t(route.meta.title) : String(route.params.name ?? ''))
 
 async function startDaemon(): Promise<void> {
   starting.value = true

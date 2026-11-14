@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 
-// The sidebar: Desk's name, and its screens.
-const items = computed<NavigationMenuItem[]>(() => [
-  { label: t('AppSidebar.sites'), icon: 'i-lucide-server', to: '/' }
+// The sidebar: Desk's name, and its screens: the Sites screen, then each site's own, with its state when it is not
+// stopped.
+const { live } = useLive()
+const colors = { running: 'success', starting: 'warning', failed: 'error', stopped: 'neutral' } as const
+const items = computed<NavigationMenuItem[][]>(() => [
+  [{ label: t('AppSidebar.sites'), icon: 'i-lucide-server', to: '/', exact: true }],
+  live.value.sites.map(site => ({
+    label: site.name,
+    icon: 'i-lucide-globe',
+    to: `/sites/${site.name}`,
+    badge: site.state === 'stopped' ? undefined : { label: t(`SiteStateBadge.${site.state}`), color: colors[site.state], variant: 'subtle' as const }
+  }))
 ])
 </script>
 

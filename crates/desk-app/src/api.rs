@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 pub struct Desk {
     pub link: Arc<Link>,
+    pub events: Arc<crate::events::Events>,
+    pub follows: crate::logs::Follows,
     /// The `shade-desk` program beside the app, or why it is missing.
     pub program: Result<std::path::PathBuf, String>,
 }
@@ -125,5 +127,19 @@ commands! {
             _ => site.admin_url.clone(),
         };
         shade_desk::browser::open(&url).map_err(|error| error.to_string())
+    }
+    /// The logs a site has so far (api, admin, site, setup, tests).
+    fn logs(desk, site: String) -> Vec<String> {
+        let site = self::site(&desk, &site)?;
+        Ok(crate::logs::names(&desk.link, &site.name))
+    }
+    /// Follows a site's log: its last lines, then each new one, as the news `log` under `follow` (the window's id).
+    fn follow_log(desk, site: String, process: String, follow: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk.follows.start(&desk.link, desk.events.clone(), &site.name, &process, follow).await
+    }
+    fn stop_log(desk, follow: String) -> () {
+        desk.follows.stop(&follow);
+        Ok(())
     }
 }

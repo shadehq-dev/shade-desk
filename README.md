@@ -25,7 +25,8 @@ The binary is `target/release/shade-desk`.
 ## The app
 
 Shade Desk's window (`crates/desk-app`, Tauri with a Nuxt front in `app/`) shows the same daemon as the command line:
-the sites with their state and addresses, to start and stop. It starts the daemon itself (`shade-desk`, beside the
+the sites with their state and addresses, to start and stop, and each site's overview (why it failed, its processes
+and ports) and logs (followed live, searchable). It starts the daemon itself (`shade-desk`, beside the
 app) when none answers; closing it leaves the daemon and the sites running. Planned in `plans/d3-plan-2026-11-14.md`.
 
 ```bash

@@ -1,0 +1,34 @@
+<script setup lang="ts">
+import type { NavigationMenuItem } from '@nuxt/ui'
+
+// A site's own screen: its state and buttons above its screens (overview, logs), or that no site has that name.
+const route = useRoute()
+const name = computed(() => String(route.params.name))
+const { site } = useLive()
+const current = computed(() => site(name.value))
+const tabs = computed<NavigationMenuItem[]>(() => [
+  { label: t('pages.site.overviewTab'), icon: 'i-lucide-gauge', to: `/sites/${name.value}`, exact: true },
+  { label: t('pages.site.logsTab'), icon: 'i-lucide-scroll-text', to: `/sites/${name.value}/logs` }
+])
+</script>
+
+<template>
+  <div v-if="current" class="flex h-full flex-col">
+    <div class="flex flex-wrap items-center gap-3 border-b border-default px-4 py-2">
+      <SiteStateBadge :state="current.state" />
+      <SiteButtons :site="current" class="ms-auto" />
+    </div>
+    <UNavigationMenu :items="tabs" :aria-label="t('pages.site.tabs')" class="border-b border-default px-2" />
+    <div class="min-h-0 flex-1 overflow-auto">
+      <NuxtPage :site="current" />
+    </div>
+  </div>
+  <UEmpty
+    v-else
+    class="m-4"
+    icon="i-lucide-search-x"
+    :title="t('pages.site.missing', { name })"
+    :description="t('pages.site.missingHint')"
+    :actions="[{ label: t('pages.site.back'), icon: 'i-lucide-arrow-left', to: '/', color: 'neutral', variant: 'outline' }]"
+  />
+</template>

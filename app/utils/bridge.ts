@@ -9,8 +9,11 @@ import type { Live } from '~/bindings'
  * stays in Rust either way.
  */
 
-/** What Rust says by itself, as the event `desk`. */
-export type News = { type: 'live', live: Live }
+/** What Rust says by itself, as the event `desk`: the live state, and the lines of a followed log (useLog). */
+export type News =
+  | { type: 'live', live: Live }
+  | { type: 'log', follow: string, lines: string[] }
+  | { type: 'logEnd', follow: string }
 
 interface Tauri {
   event: { listen: <T>(name: string, handler: (event: { payload: T }) => void) => Promise<() => void> }
