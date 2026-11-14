@@ -32,6 +32,7 @@ pub fn container(home: &Home, site: &Site) -> Container {
         options,
         image: IMAGE.to_string(),
         args: Vec::new(),
+        secrets: Vec::new(),
         published: vec![ports.mail_smtp, ports.mail_inbox],
     }
 }

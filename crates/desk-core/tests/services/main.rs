@@ -3,4 +3,5 @@
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
 
+mod files;
 mod mail;
