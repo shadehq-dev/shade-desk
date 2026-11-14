@@ -13,7 +13,7 @@ const failed = computed(() => props.site.state === 'failed')
 </script>
 
 <template>
-  <div class="grid gap-4 p-4">
+  <div class="grid grid-cols-1 gap-4 p-4">
     <UAlert
       v-if="site.message"
       :color="failed ? 'error' : 'info'"
@@ -22,13 +22,13 @@ const failed = computed(() => props.site.state === 'failed')
       :title="failed ? t('pages.site.overview.failed') : t('pages.site.overview.starting')"
       :description="site.message"
     />
-    <section class="grid gap-2" aria-labelledby="addresses">
+    <section class="grid grid-cols-1 gap-2" aria-labelledby="addresses">
       <h2 id="addresses" class="text-sm font-semibold text-highlighted">
         {{ t('pages.site.overview.addresses') }}
       </h2>
       <SiteAddresses :site="site" />
     </section>
-    <section class="grid gap-2" aria-labelledby="processes">
+    <section class="grid grid-cols-1 gap-2" aria-labelledby="processes">
       <h2 id="processes" class="text-sm font-semibold text-highlighted">
         {{ t('pages.site.overview.processes') }}
       </h2>

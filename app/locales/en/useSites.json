@@ -1,0 +1,18 @@
+{
+  "pickFolder": "Choose the site's folder",
+  "addTitle": "Add a site",
+  "addDescription": "{folder} becomes a site: SHADE's workspace (shade/ and site/) or a SHADE checkout (apps/api and apps/admin).",
+  "name": "Name (lowercase letters, digits and -; the folder's when left empty)",
+  "add": "Add",
+  "added": "Site added",
+  "addFailed": "The site was not added",
+  "removeTitle": "Remove {site}?",
+  "removeDescription": "Desk forgets {site}; its folder stays as it is. Keep its database, uploads, logs and snapshots in Desk's data folder, or remove them too. Stop it first if it runs.",
+  "keepData": "Remove, keep its data",
+  "removeData": "Remove with its data",
+  "removeDataTitle": "Remove {site} and its data?",
+  "removeDataDescription": "{site}'s database, Valkey number, uploads, logs and snapshots are deleted. This cannot be undone. Its folder stays.",
+  "typeName": "Type {site} to confirm",
+  "removed": "{site} removed",
+  "removeFailed": "{site} was not removed"
+}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 
-// A site's own screen: its state and buttons above its screens (overview, logs, database, snapshots), or that no
+// A site's own screen: its state and buttons above its screens (overview, logs, database, snapshots, plugins), or that no
 // site has that name.
 const route = useRoute()
 const name = computed(() => String(route.params.name))
@@ -11,7 +11,8 @@ const tabs = computed<NavigationMenuItem[]>(() => [
   { label: t('pages.site.overviewTab'), icon: 'i-lucide-gauge', to: `/sites/${name.value}`, exact: true },
   { label: t('pages.site.logsTab'), icon: 'i-lucide-scroll-text', to: `/sites/${name.value}/logs` },
   { label: t('pages.site.databaseTab'), icon: 'i-lucide-database', to: `/sites/${name.value}/database` },
-  { label: t('pages.site.snapshotsTab'), icon: 'i-lucide-history', to: `/sites/${name.value}/snapshots` }
+  { label: t('pages.site.snapshotsTab'), icon: 'i-lucide-history', to: `/sites/${name.value}/snapshots` },
+  { label: t('pages.site.pluginsTab'), icon: 'i-lucide-puzzle', to: `/sites/${name.value}/plugins` }
 ])
 </script>
 
@@ -19,7 +20,10 @@ const tabs = computed<NavigationMenuItem[]>(() => [
   <div v-if="current" class="flex h-full flex-col">
     <div class="flex flex-wrap items-center gap-3 border-b border-default px-4 py-2">
       <SiteStateBadge :state="current.state" />
-      <SiteButtons :site="current" class="ms-auto" />
+      <div class="ms-auto flex flex-wrap gap-2">
+        <SiteMenu :site="current" />
+        <SiteButtons :site="current" />
+      </div>
     </div>
     <UNavigationMenu :items="tabs" :aria-label="t('pages.site.tabs')" class="border-b border-default px-2" />
     <div class="min-h-0 flex-1 overflow-auto">

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // The Sites screen: every site the daemon knows, each with its state, addresses and folder, to start and stop. While
-// the daemon is not running there is nothing to show but that; with no sites, how to add one.
+// the daemon is not running there is nothing to show but that; with no sites, how to add one. A site is added from a
+// folder.
 definePageMeta({ title: 'pages.index.title' })
 const { live } = useLive()
+const { add } = useSites()
 </script>
 
 <template>
-  <div class="grid gap-3 p-4">
+  <div class="grid grid-cols-1 gap-3 p-4">
     <UEmpty
       v-if="live.daemon.state === 'connecting'"
       icon="i-lucide-loader-circle"
@@ -23,13 +25,17 @@ const { live } = useLive()
       v-else-if="!live.sites.length"
       icon="i-lucide-server"
       :title="t('pages.index.empty')"
+      :actions="[{ label: t('pages.index.add'), icon: 'i-lucide-folder-plus', onClick: add }]"
     >
       <template #description>
         {{ t('pages.index.emptyHint') }}
         <code class="mt-2 block font-mono text-highlighted">shade-desk add ../shade-workspace --name workspace</code>
       </template>
     </UEmpty>
-    <ul v-else class="grid gap-3" :aria-label="t('pages.index.title')">
+    <div v-if="live.daemon.state === 'running' && live.sites.length" class="flex justify-end">
+      <UButton icon="i-lucide-folder-plus" :label="t('pages.index.add')" color="neutral" variant="outline" @click="add" />
+    </div>
+    <ul v-if="live.daemon.state === 'running' && live.sites.length" class="grid grid-cols-1 gap-3" :aria-label="t('pages.index.title')">
       <li v-for="site in live.sites" :key="site.name">
         <SiteCard :site="site" />
       </li>

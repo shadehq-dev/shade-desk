@@ -5,6 +5,7 @@
 
 use crate::link::Link;
 use crate::live::{Live, Site, Snapshot};
+use crate::plugins::Plugins;
 use crate::table::Table;
 use hyper::Method;
 use serde::Serialize;
@@ -177,6 +178,47 @@ commands! {
         }
         desk_core::snapshot::check_id(&id).map_err(|error| error.to_string())?;
         desk.link.call(Method::POST, &format!("/sites/{}/snapshots/{id}/restore", site.name), None).await.map(|_| ())
+    }
+    /// Adds a folder as a site: SHADE's workspace or a SHADE checkout; the name is the folder's when none is given.
+    fn add_site(desk, folder: String, name: Option<String>) -> () {
+        let name = name.map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
+        if let Some(name) = &name {
+            desk_core::registry::check_name(name).map_err(|error| error.to_string())?;
+        }
+        desk.link.call(Method::POST, "/sites", Some(&serde_json::json!({ "folder": folder, "name": name }))).await.map(|_| ())
+    }
+    /// Forgets a stopped site; with `data`, also its database, Valkey number, uploads, logs and snapshots, only with
+    /// the site's name typed.
+    fn remove_site(desk, site: String, data: bool, typed: String) -> () {
+        let site = self::site(&desk, &site)?;
+        if data && typed.trim() != site.name {
+            return Err("The name typed is not the site's.".into());
+        }
+        desk.link.call(Method::DELETE, &format!("/sites/{}?data={data}", site.name), None).await.map(|_| ())
+    }
+    /// A site's own plugins and the folders linked to it.
+    fn plugins(desk, site: String) -> Plugins {
+        let site = self::site(&desk, &site)?;
+        crate::plugins::of(desk.link.home(), &site.name)
+    }
+    /// Links a plugin folder of the developer's to a site, or unlinks it; a running site starts again to load it.
+    fn link_plugin(desk, site: String, folder: String, linked: bool) -> () {
+        let site = self::site(&desk, &site)?;
+        desk.link.call(Method::POST, &format!("/sites/{}/plugins", site.name), Some(&serde_json::json!({ "folder": folder, "linked": linked }))).await.map(|_| ())
+    }
+    /// The editors found on this machine (Visual Studio Code, Cursor, Zed…), by name.
+    fn editors(_desk) -> Vec<String> {
+        tokio::task::spawn_blocking(crate::editor::installed).await.map_err(|error| error.to_string())
+    }
+    /// Opens a site's folder in an editor of `editors`.
+    fn open_in_editor(desk, site: String, editor: String) -> () {
+        let site = self::site(&desk, &site)?;
+        crate::editor::open_folder(&editor, std::path::Path::new(&site.folder))
+    }
+    /// Opens a site's folder in the file manager.
+    fn reveal_site(desk, site: String) -> () {
+        let site = self::site(&desk, &site)?;
+        crate::editor::reveal(std::path::Path::new(&site.folder))
     }
     fn delete_snapshot(desk, site: String, id: String) -> () {
         let site = self::site(&desk, &site)?;
