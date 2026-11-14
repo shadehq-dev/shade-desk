@@ -440,6 +440,59 @@ impl Values {
         stored.set(MAIL_SET, &address)
     }
 
+    /// Loads a content export with SHADE's `import --content` (plans/d5-plan-2026-11-14.md, section 6) into the site,
+    /// which must be empty; returns what it said. Blocking.
+    pub fn import(&self, file: &Path) -> Result<String> {
+        let what = "the pulled content (import --content)";
+        let api = self.shade_dir.join("apps/api");
+        if !api.join("src/console/import.ts").is_file() {
+            return Err(Error::new(format!(
+                "{} has no import console command: update its SHADE checkout",
+                self.shade_dir.display()
+            )));
+        }
+        let mut command = quiet("node");
+        command
+            .arg("src/console/import.ts")
+            .arg("--content")
+            .arg(file)
+            .current_dir(api)
+            .envs(self.shade_env());
+        let result = output(&mut command, what);
+        let said = match &result {
+            Ok(said) => said.clone(),
+            Err(error) => error.0.clone(),
+        };
+        self.log_step(what, &said)?;
+        result
+    }
+
+    /// A one-day automation token of the site's admin that may only switch plugins and change the site's settings, for
+    /// what a pull does after the import. Never logged or kept. Blocking.
+    pub fn pull_token(&self, expires: &str) -> Result<String> {
+        let what = "a one-day token to finish the pull (create-token)";
+        let mut command = quiet("node");
+        command
+            .args([
+                "src/console/create-token.ts",
+                "--email",
+                ADMIN_EMAIL,
+                "--kind",
+                "automation",
+            ])
+            .args(["--name", "Shade Desk pull", "--stdout", "--expires", expires])
+            .args(["--action", "plugins.manage", "--action", "settings.update"])
+            .current_dir(self.shade_dir.join("apps/api"))
+            .envs(self.shade_env());
+        let result = output(&mut command, what);
+        self.log_step(what, if result.is_ok() { "made" } else { "failed" })?;
+        let token = result?;
+        if !token.starts_with("shd_") || token.contains(char::is_whitespace) {
+            return Err(Error::new("create-token printed something other than a token"));
+        }
+        Ok(token)
+    }
+
     /// Core's migrations (`drizzle-kit migrate` in SHADE's `shade/`); plugins' run when the API starts. Blocking.
     pub fn migrate(&self) -> Result<()> {
         let core = self.shade_dir.join("shade");
@@ -545,6 +598,16 @@ pub fn services_token(stored: &mut Stored) -> Result<String> {
 /// Where a site's uploaded files are (`STORAGE_LOCAL_ROOT`).
 pub fn uploads_dir(home: &Home, site: &str) -> PathBuf {
     home.site_dir(site).join("uploads")
+}
+
+/// A site set up again for a pull: without the sample content, since SHADE's import wants an empty instance.
+pub fn skip_sample(stored: &mut Stored) -> Result<()> {
+    stored.set(SEEDED, "done")
+}
+
+/// Points the email at Mailpit again the next time (`Values::point_mail`): a pull brought the client's settings.
+pub fn forget_mail(stored: &mut Stored) -> Result<()> {
+    stored.unset(MAIL_SET)
 }
 
 /// What `site.env` says of a site's setup, which belongs with its database: whether it is set up and seeded, and the

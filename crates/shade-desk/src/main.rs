@@ -4,7 +4,7 @@
 use clap::{Parser, Subcommand};
 use desk_core::clients::Client;
 use desk_core::coolify::App;
-use desk_core::daemon::{AddRequest, Daemon, Pushed, RemoteInfo, SiteState};
+use desk_core::daemon::{AddRequest, Daemon, Pulled, Pushed, RemoteInfo, SiteState};
 use desk_core::home::Home;
 use desk_core::{Error, Result, doctor};
 use hyper::Method;
@@ -114,6 +114,17 @@ enum Command {
         app: Option<String>,
         #[arg(long, conflicts_with_all = ["client", "app"])]
         none: bool,
+    },
+    /// Replaces a site's content and settings with the client's (never its people or secrets): SHADE's content export,
+    /// written in the linked application's container over SSH with your own key, then loaded here after a snapshot.
+    Pull {
+        site: String,
+        /// Load an export already on this machine instead (one kept in Desk's pulls/ folder, or one the client sent).
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Do not ask (needed without a terminal).
+        #[arg(long)]
+        yes: bool,
     },
     /// Asks the client's Coolify to deploy the site's linked application from the branch it builds: code, never
     /// content.
@@ -415,6 +426,55 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 }
                 _ => return Err(Error::new("Name the client and its application's id, or --none")),
             }
+        }
+        Command::Pull { site, file, yes } => {
+            let body = match file {
+                Some(file) => {
+                    let file = std::path::absolute(file)?;
+                    confirm(
+                        &site,
+                        &format!(
+                            "replaces the content and settings with {}'s (a snapshot is taken first)",
+                            file.display()
+                        ),
+                        yes,
+                    )?;
+                    println!("Loading it into {site} (minutes)…");
+                    serde_json::json!({ "file": file })
+                }
+                None => {
+                    let path = format!("/sites/{site}/remote");
+                    let info: RemoteInfo =
+                        serde_json::from_value(client::call(&home, Method::GET, &path, None).await?)?;
+                    print_remote(&site, &info);
+                    confirm_typed(
+                        &info.client.name,
+                        "client's",
+                        &format!(
+                            "replaces {site}'s content and settings with {}'s (a snapshot is taken first)",
+                            info.client.name
+                        ),
+                        yes,
+                    )?;
+                    println!(
+                        "Exporting over SSH ({}), then loading it into {site} (minutes)…",
+                        info.client.ssh
+                    );
+                    serde_json::json!({})
+                }
+            };
+            let value = client::call(&home, Method::POST, &format!("/sites/{site}/pull"), Some(&body)).await?;
+            let pulled: Pulled = serde_json::from_value(value)?;
+            println!("Pulled into {site}; the export is kept at {}", pulled.file.display());
+            if !pulled.switched_on.is_empty() {
+                println!("Switched on, as in the export: {}", pulled.switched_on.join(", "));
+            }
+            for note in &pulled.notes {
+                println!("  {note}");
+            }
+            println!(
+                "Secrets never come over: set the SMTP password, payment keys and plugins' secret settings again."
+            );
         }
         Command::Push { site, yes } => {
             let path = format!("/sites/{site}/remote");

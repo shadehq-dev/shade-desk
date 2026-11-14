@@ -20,6 +20,7 @@ pub mod ports;
 pub mod postgres;
 pub mod process;
 pub mod proxy;
+pub mod pull;
 pub mod registry;
 pub mod secrets;
 pub mod services;

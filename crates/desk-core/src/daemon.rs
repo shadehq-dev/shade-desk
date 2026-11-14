@@ -12,7 +12,7 @@ use crate::registry::{Registry, Remote, Service, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
-use crate::{Error, Result, agent, http, logs, new_site, ports, secrets, services, share, sse};
+use crate::{Error, Result, agent, http, logs, new_site, ports, pull, secrets, services, share, sse};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -84,6 +84,17 @@ pub struct SiteState {
 pub struct RemoteInfo {
     pub client: Client,
     pub app: App,
+}
+
+/// What a pull brought.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Pulled {
+    /// The export, kept in Desk's data folder.
+    pub file: PathBuf,
+    /// The plugins switched on, as they were at the client's.
+    pub switched_on: Vec<String>,
+    /// What SHADE's import left as it was, and plugins that would not switch on, with why.
+    pub notes: Vec<String>,
 }
 
 /// What a push asked of Coolify.
@@ -484,6 +495,177 @@ impl Daemon {
         };
         self.remote_log(name, &said)?;
         result
+    }
+
+    /// Pull: the client's content and settings, without people or secrets, into the site (plans/d5-plan-2026-11-14.md,
+    /// section 6). The export is written over SSH first; then a snapshot, the site set up again from empty without the
+    /// sample content, SHADE's import, and the site made local again. A refused import puts the snapshot back.
+    pub async fn pull(self: &Arc<Daemon>, name: &str, from: Option<PathBuf>) -> Result<Pulled> {
+        let site = self.site(name)?;
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        let (_, tomorrow) = snapshot::id_and_time(seconds + 86_400);
+        let (file, exported) = match from {
+            // An export already here: one kept from an earlier pull, or one the client sent.
+            Some(file) => {
+                self.remote_log(name, &format!("pull: loading {}", file.display()))?;
+                let checked = file.clone();
+                (file, blocking(move || pull::manifest(&checked)).await)
+            }
+            None => {
+                let (remote, client, _) = self.remote_of(name)?;
+                let (stamp, _) = snapshot::id_and_time(seconds);
+                let file = pull::file(&self.home, name, &stamp);
+                self.remote_log(
+                    name,
+                    &format!("pull: exporting {}'s application {} over SSH", client.name, remote.app),
+                )?;
+                let target = file.clone();
+                let exported = blocking(move || {
+                    let container = pull::container(&client, &remote.app)?;
+                    pull::export(&client, &container, &target)?;
+                    pull::manifest(&target)
+                })
+                .await;
+                (file, exported)
+            }
+        };
+        let manifest = match exported {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                self.remote_log(name, &format!("pull failed: {error}"))?;
+                return Err(error);
+            }
+        };
+        let snapshot = self.snapshot_first(&site, "before pull").await?;
+        self.down(name).await?;
+        {
+            let mut stored = Stored::load(&self.home, name)?;
+            site::forget_setup(&self.home, name, &mut stored)?;
+            site::skip_sample(&mut stored)?;
+        }
+        let loaded = match self.up(name).await {
+            Ok(state) if state.state == State::Running => {
+                self.load_pull(&site, &file, &manifest.enabled(), &tomorrow).await
+            }
+            Ok(state) => Err(Error::new(
+                state.message.unwrap_or_else(|| format!("{name} did not start")),
+            )),
+            Err(error) => Err(error),
+        };
+        match loaded {
+            Ok((switched_on, notes)) => {
+                self.remote_log(
+                    name,
+                    &format!(
+                        "pull: loaded {}; plugins switched on: {}",
+                        file.display(),
+                        switched_on.join(", ")
+                    ),
+                )?;
+                // The frontend reads which plugins have site parts when it starts.
+                self.down(name).await?;
+                self.up(name).await?;
+                Ok(Pulled {
+                    file,
+                    switched_on,
+                    notes,
+                })
+            }
+            Err(error) => {
+                let mut said = format!("pull failed: {error}");
+                if let Some(snapshot) = &snapshot {
+                    self.restore(name, &snapshot.id).await?;
+                    said.push_str(&format!("\n{name} is back as it was (snapshot {})", snapshot.id));
+                }
+                self.remote_log(name, &said)?;
+                Err(Error::new(said))
+            }
+        }
+    }
+
+    /// Loads a pulled export into the running, empty site, then makes it local again: its address, its email (when
+    /// Mailpit is on) and the plugins that were on. Returns those plugins and what the developer should read.
+    async fn load_pull(
+        &self,
+        site: &Site,
+        file: &Path,
+        enabled: &[String],
+        expires: &str,
+    ) -> Result<(Vec<String>, Vec<String>)> {
+        let (home, site_owned, postgres, valkey) = (
+            self.home.clone(),
+            site.clone(),
+            self.postgres.clone(),
+            self.valkey.clone(),
+        );
+        let (file, expires) = (file.to_path_buf(), expires.to_string());
+        let (said, token, api) = blocking(move || {
+            let mut stored = Stored::load(&home, &site_owned.name)?;
+            let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
+            let said = values.import(&file)?;
+            let token = values.pull_token(&expires)?;
+            // The client's email settings came with it: Mailpit's are set again.
+            site::forget_mail(&mut stored)?;
+            values.point_mail(&mut stored)?;
+            Ok((said, token, values.ports.api))
+        })
+        .await?;
+        let mut notes = pull::import_notes(&said);
+        let bearer = format!("Bearer {token}");
+        let headers = [("authorization", bearer.as_str())];
+        let address = serde_json::json!({ "siteUrl": site::frontend_url(&site.name) });
+        let answer = http::request(
+            Method::PATCH,
+            api,
+            "/api/settings",
+            &headers,
+            Some(&address),
+            Duration::from_secs(30),
+        )
+        .await?;
+        if !answer.status.is_success() {
+            notes.push(format!(
+                "The site's address was left as the client's: SHADE answered {}",
+                answer.status
+            ));
+        }
+        // In passes: a plugin that needs another is switched on after it; a pass that switched none on is the last.
+        let (mut left, mut switched_on) = (enabled.to_vec(), Vec::new());
+        let mut refused: Vec<(String, String)> = Vec::new();
+        while !left.is_empty() {
+            refused.clear();
+            let before = left.len();
+            for plugin in std::mem::take(&mut left) {
+                let path = format!("/api/plugins/catalog/{}/enabled", pull::plugin_path(&plugin)?);
+                let answer = http::request(
+                    Method::PUT,
+                    api,
+                    &path,
+                    &headers,
+                    Some(&serde_json::json!({ "enabled": true })),
+                    Duration::from_secs(120),
+                )
+                .await?;
+                if answer.status.is_success() {
+                    switched_on.push(plugin);
+                } else {
+                    let why: String = String::from_utf8_lossy(&answer.body).chars().take(200).collect();
+                    refused.push((plugin.clone(), why));
+                    left.push(plugin);
+                }
+            }
+            if left.len() == before {
+                break;
+            }
+        }
+        notes.extend(
+            refused
+                .into_iter()
+                .map(|(plugin, why)| format!("{plugin} stayed off: {why}")),
+        );
+        Ok((switched_on, notes))
     }
 
     /// Adds a line to the site's `remote` log.
@@ -1556,6 +1738,13 @@ impl Daemon {
                     .and_then(|state| Ok(serde_json::to_value(state)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::POST, ["sites", name, "pull"]) => match serde_json::from_slice::<PullRequest>(&body) {
+                Ok(request) => self
+                    .pull(name, request.file)
+                    .await
+                    .and_then(|pulled| Ok(serde_json::to_value(pulled)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
             (&Method::POST, ["sites", name, "push"]) => self
                 .push(name)
                 .await
@@ -1646,6 +1835,13 @@ pub struct AnswerRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct QueryRequest {
     pub sql: String,
+}
+
+/// A pull: from the linked application, or from an export already on this machine.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct PullRequest {
+    #[serde(default)]
+    pub file: Option<PathBuf>,
 }
 
 /// A client to add, with its Coolify API token (kept, never answered back).
