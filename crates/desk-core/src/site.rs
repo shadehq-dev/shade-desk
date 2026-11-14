@@ -111,6 +111,10 @@ impl Stored {
         self.get(SETUP) == Some("done")
     }
 
+    pub fn database_password(&self) -> Option<&str> {
+        self.get(DATABASE_PASSWORD)
+    }
+
     pub fn build_token(&self) -> Option<&str> {
         self.get(BUILD_TOKEN)
     }

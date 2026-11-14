@@ -88,6 +88,15 @@ enum Command {
         #[arg(long, value_name = "SITE")]
         dev_check: Option<String>,
     },
+    /// Opens psql on a site's database, as the site's own role; arguments after -- go to psql.
+    Psql {
+        site: String,
+        /// Print the connection string for another database client instead (it holds the database's password).
+        #[arg(long)]
+        url: bool,
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
     /// The daemon itself.
     Daemon {
         #[command(subcommand)]
@@ -266,6 +275,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             println!("{url}");
         }
         Command::Doctor { dev_check } => return doctor_command(&home, dev_check).await,
+        Command::Psql { site, url, args } => return psql(&home, &site, url, &args),
         Command::Daemon { action } => match action {
             DaemonAction::Start => {
                 let info = client::start(&home).await?;
@@ -396,4 +406,44 @@ fn confirm(site: &str, what: &str, yes: bool) -> Result<()> {
     } else {
         Err(Error::new("Not confirmed; nothing changed"))
     }
+}
+
+/// `shade-desk psql`: Desk's Postgres started when it is not running, then psql in this terminal with the site's role
+/// and its password in the environment (never on the command line or the screen).
+fn psql(home: &Home, name: &str, url: bool, args: &[String]) -> Result<ExitCode> {
+    use desk_core::postgres::{Postgres, bin_dir, database_name};
+    let registry = desk_core::registry::Registry::load(&home.sites_file())?;
+    registry.get(name)?;
+    let stored = desk_core::site::Stored::load(home, name)?;
+    let password = stored
+        .database_password()
+        .filter(|_| stored.is_set_up())
+        .ok_or_else(|| Error::new(format!("{name} has no database yet: shade-desk up {name}")))?;
+    let postgres = Postgres::new(home.postgres_dir());
+    let database = database_name(name);
+    if url {
+        println!("{}", postgres.url(&database, password));
+        return Ok(ExitCode::SUCCESS);
+    }
+    postgres.start()?;
+    let status = std::process::Command::new(bin_dir().join("psql"))
+        .args([
+            "-h",
+            "127.0.0.1",
+            "-p",
+            &postgres.port.to_string(),
+            "-U",
+            &database,
+            "-d",
+            &database,
+        ])
+        .args(args)
+        .env("PGPASSWORD", password)
+        .status()
+        .map_err(|error| Error::new(format!("starting psql: {error}")))?;
+    Ok(if status.success() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
