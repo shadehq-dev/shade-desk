@@ -20,6 +20,18 @@ pub struct Site {
     /// The services switched on for the site (plans/d4-plan-2026-11-14.md), in `Service::ALL`'s order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<Service>,
+    /// The client's Coolify application the site pulls from and pushes to (plans/d5-plan-2026-11-14.md, section 6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<Remote>,
+}
+
+/// One of a client's Coolify applications: SHADE's API.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Remote {
+    /// The client's name (`clients.json`).
+    pub client: String,
+    /// The application's Coolify id (`uuid`).
+    pub app: String,
 }
 
 /// A service a site can have beside its own processes, each a container of the site's.
@@ -72,6 +84,11 @@ pub struct Registry {
 /// Names become host names (`<name>.localhost`, `admin.<name>.localhost`) and database names (`desk_<name>`): lowercase
 /// letters, digits and inner hyphens, at most 30 characters; `admin` would clash with the admin's own address.
 pub fn check_name(name: &str) -> Result<()> {
+    check_slug(name, "a site's name")
+}
+
+/// `check_name`'s rule for any name Desk keeps (`what`: "a site's name").
+pub fn check_slug(name: &str, what: &str) -> Result<()> {
     let valid = !name.is_empty()
         && name.len() <= 30
         && name
@@ -84,7 +101,7 @@ pub fn check_name(name: &str) -> Result<()> {
         Ok(())
     } else {
         Err(Error::new(format!(
-            "\"{name}\" cannot be a site's name: lowercase letters, digits and inner hyphens, at most 30, and not \"admin\""
+            "\"{name}\" cannot be {what}: lowercase letters, digits and inner hyphens, at most 30, and not \"admin\""
         )))
     }
 }
@@ -162,6 +179,7 @@ impl Registry {
             slot,
             plugins: Vec::new(),
             services: Vec::new(),
+            remote: None,
         });
         Ok(self.sites.last().expect("just pushed"))
     }
@@ -213,6 +231,17 @@ impl Registry {
             services.push(service);
             services.sort();
         }
+        Ok(&self.sites[index])
+    }
+
+    /// Links a site to a client's application, or unlinks it (`None`).
+    pub fn set_remote(&mut self, name: &str, remote: Option<Remote>) -> Result<&Site> {
+        let index = self
+            .sites
+            .iter()
+            .position(|site| site.name == name)
+            .ok_or_else(|| Error::new(format!("No site is called \"{name}\"")))?;
+        self.sites[index].remote = remote;
         Ok(&self.sites[index])
     }
 

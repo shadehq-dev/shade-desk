@@ -2,7 +2,9 @@
 //! `doctor` goes through the daemon, starting it when it is not running.
 
 use clap::{Parser, Subcommand};
-use desk_core::daemon::{AddRequest, Daemon, SiteState};
+use desk_core::clients::Client;
+use desk_core::coolify::App;
+use desk_core::daemon::{AddRequest, Daemon, Pushed, RemoteInfo, SiteState};
 use desk_core::home::Home;
 use desk_core::{Error, Result, doctor};
 use hyper::Method;
@@ -98,6 +100,29 @@ enum Command {
         #[arg(value_parser = ["on", "off"])]
         state: Option<String>,
     },
+    /// The clients Desk pulls from and pushes to: each a Coolify address, its API token and the SSH host of its server.
+    Client {
+        #[command(subcommand)]
+        action: ClientAction,
+    },
+    /// Links a site to one of a client's Coolify applications (SHADE's API), or unlinks it with --none; without them,
+    /// shows the link.
+    Remote {
+        site: String,
+        client: Option<String>,
+        /// The application's Coolify id (shade-desk client apps <client> lists them).
+        app: Option<String>,
+        #[arg(long, conflicts_with_all = ["client", "app"])]
+        none: bool,
+    },
+    /// Asks the client's Coolify to deploy the site's linked application from the branch it builds: code, never
+    /// content.
+    Push {
+        site: String,
+        /// Do not ask (needed without a terminal).
+        #[arg(long)]
+        yes: bool,
+    },
     /// Opens a site's frontend, or its admin, in the browser.
     Open {
         site: String,
@@ -130,6 +155,30 @@ enum Command {
     Daemon {
         #[command(subcommand)]
         action: DaemonAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum ClientAction {
+    /// Adds a client, or replaces one of that name. Its Coolify API token (scoped to the client, deploy level) is read
+    /// from stdin, never from the command line: `Get-Content token.txt | shade-desk client add ...`.
+    Add {
+        name: String,
+        /// Its Coolify address: https://coolify.example.org
+        #[arg(long)]
+        coolify: String,
+        /// Its server's SSH host, as ssh knows it: an alias from your SSH config, or user@host.
+        #[arg(long)]
+        ssh: String,
+    },
+    List,
+    /// Forgets a client and its token.
+    Remove {
+        name: String,
+    },
+    /// The client's Coolify applications.
+    Apps {
+        name: String,
     },
 }
 
@@ -341,6 +390,49 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             print_site(&serde_json::from_value(value)?);
             println!("Start it with: shade-desk up {name}");
         }
+        Command::Client { action } => client_command(&home, action).await?,
+        Command::Remote {
+            site,
+            client,
+            app,
+            none,
+        } => {
+            let path = format!("/sites/{site}/remote");
+            match (client, app) {
+                (Some(client), Some(app)) => {
+                    let body = serde_json::json!({ "client": client, "app": app });
+                    client::call(&home, Method::POST, &path, Some(&body)).await?;
+                    println!("{site} pulls from and pushes to {client}'s application {app}");
+                }
+                (None, None) if none => {
+                    client::call(&home, Method::POST, &path, Some(&serde_json::Value::Null)).await?;
+                    println!("{site} is linked to no client's application");
+                }
+                (None, None) => {
+                    let info: RemoteInfo =
+                        serde_json::from_value(client::call(&home, Method::GET, &path, None).await?)?;
+                    print_remote(&site, &info);
+                }
+                _ => return Err(Error::new("Name the client and its application's id, or --none")),
+            }
+        }
+        Command::Push { site, yes } => {
+            let path = format!("/sites/{site}/remote");
+            let info: RemoteInfo = serde_json::from_value(client::call(&home, Method::GET, &path, None).await?)?;
+            print_remote(&site, &info);
+            confirm_typed(
+                &info.client.name,
+                "client's",
+                &format!("deploys {} on {}'s Coolify", info.app.name, info.client.name),
+                yes,
+            )?;
+            let value = client::call(&home, Method::POST, &format!("/sites/{site}/push"), None).await?;
+            let pushed: Pushed = serde_json::from_value(value)?;
+            println!(
+                "Coolify queued deploy {} of {}. Follow it in Coolify.",
+                pushed.deploy.deployment_uuid, pushed.app.name
+            );
+        }
         Command::Share { site, state } => {
             let value = match state.as_deref() {
                 Some(state) => {
@@ -473,6 +565,11 @@ fn dev_check_command(home: &Home, daemon_running: bool, sites: &[SiteState], nam
 /// Asks for `site`'s name to be typed back before something that loses data; `yes` skips the question. Without a
 /// terminal there is no one to ask, so `--yes` is required.
 fn confirm(site: &str, what: &str, yes: bool) -> Result<()> {
+    confirm_typed(site, "site's", &format!("{what} for {site}"), yes)
+}
+
+/// `confirm` for any name: `kind` says whose ("client's").
+fn confirm_typed(name: &str, kind: &str, what: &str, yes: bool) -> Result<()> {
     use std::io::{BufRead, IsTerminal, Write};
     if yes {
         return Ok(());
@@ -482,15 +579,77 @@ fn confirm(site: &str, what: &str, yes: bool) -> Result<()> {
             "This {what}; add --yes to do it without a terminal"
         )));
     }
-    print!("This {what} for {site}. Type the site's name to go on: ");
+    print!("This {what}. Type the {kind} name to go on: ");
     std::io::stdout().flush()?;
     let mut answer = String::new();
     std::io::stdin().lock().read_line(&mut answer)?;
-    if answer.trim() == site {
+    if answer.trim() == name {
         Ok(())
     } else {
         Err(Error::new("Not confirmed; nothing changed"))
     }
+}
+
+fn print_remote(site: &str, info: &RemoteInfo) {
+    println!(
+        "{site} is linked to {}'s application {} ({}), branch {}, at {}",
+        info.client.name,
+        info.app.name,
+        info.app.uuid,
+        info.app.git_branch.as_deref().unwrap_or("?"),
+        info.app.fqdn.as_deref().unwrap_or("no address")
+    );
+}
+
+/// `shade-desk client ...`.
+async fn client_command(home: &Home, action: ClientAction) -> Result<()> {
+    match action {
+        ClientAction::Add { name, coolify, ssh } => {
+            use std::io::{IsTerminal, Read};
+            // A token typed into a terminal would stay on the screen.
+            if std::io::stdin().is_terminal() {
+                return Err(Error::new(
+                    "Pipe the Coolify token in, never type it: Get-Content token.txt | shade-desk client add ...",
+                ));
+            }
+            let mut token = String::new();
+            std::io::stdin().read_to_string(&mut token)?;
+            let body = serde_json::json!({ "name": name, "coolify": coolify, "ssh": ssh, "token": token.trim() });
+            client::call(home, Method::POST, "/clients", Some(&body)).await?;
+            println!("Added {name}: its Coolify took the token");
+        }
+        ClientAction::List => {
+            let clients: Vec<Client> =
+                serde_json::from_value(client::call(home, Method::GET, "/clients", None).await?)?;
+            if clients.is_empty() {
+                println!("No clients yet: shade-desk client add <name> --coolify <address> --ssh <host>");
+            }
+            for known in clients {
+                println!("{:<20} {:<40} ssh {}", known.name, known.coolify, known.ssh);
+            }
+        }
+        ClientAction::Remove { name } => {
+            client::call(home, Method::DELETE, &format!("/clients/{name}"), None).await?;
+            println!("Forgot {name} and its token");
+        }
+        ClientAction::Apps { name } => {
+            let apps: Vec<App> =
+                serde_json::from_value(client::call(home, Method::GET, &format!("/clients/{name}/apps"), None).await?)?;
+            if apps.is_empty() {
+                println!("{name}'s token sees no applications");
+            }
+            for app in apps {
+                println!(
+                    "{:<26} {:<24} {:<14} {}",
+                    app.uuid,
+                    app.name,
+                    app.git_branch.as_deref().unwrap_or("-"),
+                    app.fqdn.as_deref().unwrap_or("-")
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `shade-desk psql`: Desk's Postgres started when it is not running, then psql in this terminal with the site's role
