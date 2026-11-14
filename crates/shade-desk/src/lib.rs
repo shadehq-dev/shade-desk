@@ -2,5 +2,6 @@
 
 pub mod browser;
 pub mod client;
+pub mod confirm;
 pub mod logs;
 pub mod mcp;

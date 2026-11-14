@@ -8,6 +8,7 @@ use crate::process::{self, Running, Spec};
 use crate::proxy::{self, Body, Route, Router, Target};
 use crate::registry::{Registry, Site};
 use crate::site::{self, Ports, Stored, Values};
+use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
 use crate::{Error, Result, http, ports, secrets};
 use http_body_util::{BodyExt, Full};
@@ -101,6 +102,13 @@ pub fn log_tail(path: &Path, count: usize) -> String {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(count)..].join("\n")
+}
+
+/// Runs blocking work (a command, a file copy) off the async threads.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| Error::new(error.to_string()))?
 }
 
 fn escape(text: &str) -> String {
@@ -222,12 +230,113 @@ impl Daemon {
         Ok(())
     }
 
-    /// Stops a site, forgets its setup and starts it again: a new, empty database with a new admin.
+    /// Makes Desk's Postgres and Valkey when there are none and starts them, once at a time.
+    async fn services_up(&self) -> Result<()> {
+        let _services = self.services.lock().await;
+        let (postgres, valkey) = (self.postgres.clone(), self.valkey.clone());
+        blocking(move || {
+            postgres.init()?;
+            postgres.start()?;
+            valkey.start()
+        })
+        .await
+    }
+
+    /// A snapshot labelled `label` of a site that is set up, before something changes its database.
+    async fn snapshot_first(&self, site: &Site, label: &str) -> Result<Option<Snapshot>> {
+        self.services_up().await?;
+        let (home, site, postgres, label) = (
+            self.home.clone(),
+            site.clone(),
+            self.postgres.clone(),
+            label.to_string(),
+        );
+        blocking(move || snapshot::take_if_set_up(&home, &site, &postgres, &label)).await
+    }
+
+    fn is_running(&self, name: &str) -> bool {
+        matches!(self.state_of(name).state, State::Running | State::Starting)
+    }
+
+    /// Stops a site, forgets its setup and starts it again: a new, empty database with a new admin. A snapshot of
+    /// what was there is taken first.
     pub async fn reset(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
+        let site = self.site(name)?;
+        self.snapshot_first(&site, "before reset").await?;
         self.down(name).await?;
         let mut stored = Stored::load(&self.home, name)?;
         site::forget_setup(&self.home, name, &mut stored)?;
         self.up(name).await
+    }
+
+    pub fn snapshots(&self, name: &str) -> Result<Vec<Snapshot>> {
+        self.site(name)?;
+        snapshot::list(&self.home, name)
+    }
+
+    /// Takes a snapshot of a site, running or not.
+    pub async fn snapshot(&self, name: &str, label: &str) -> Result<Snapshot> {
+        let site = self.site(name)?;
+        snapshot::check_label(label)?;
+        self.services_up().await?;
+        let (home, postgres, label) = (self.home.clone(), self.postgres.clone(), label.to_string());
+        blocking(move || snapshot::take(&home, &site, &postgres, &label)).await
+    }
+
+    /// Puts a site back as snapshot `id` has it: a snapshot of what is there first, the site stopped meanwhile and
+    /// started again when it ran.
+    pub async fn restore(self: &Arc<Daemon>, name: &str, id: &str) -> Result<SiteState> {
+        let site = self.site(name)?;
+        snapshot::find(&self.home, name, id)?;
+        let was_running = self.is_running(name);
+        self.snapshot_first(&site, "before restore").await?;
+        {
+            // Held while the database is replaced, so the site is not started meanwhile.
+            let lock = self.run_lock(name);
+            let mut run = lock.lock().await;
+            stop_all(&mut run).await;
+            self.set_state(name, |state| {
+                state.state = State::Stopped;
+                state.message = None;
+                state.processes.clear();
+            });
+            let (home, postgres, valkey, id) = (
+                self.home.clone(),
+                self.postgres.clone(),
+                self.valkey.clone(),
+                id.to_string(),
+            );
+            blocking(move || snapshot::restore(&home, &site, &postgres, &valkey, &id)).await?;
+        }
+        if was_running {
+            self.up(name).await
+        } else {
+            Ok(self.state_of(name))
+        }
+    }
+
+    /// A snapshot, then core's migrations; a running site is started again, so its plugins' migrations run too (they
+    /// run when the API starts).
+    pub async fn migrate(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
+        let site = self.site(name)?;
+        if !Stored::load(&self.home, name)?.is_set_up() {
+            return Err(Error::new(format!(
+                "{name} is not set up yet: start it, and its setup runs the migrations"
+            )));
+        }
+        self.snapshot_first(&site, "before migrate").await?;
+        let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+        blocking(move || {
+            let mut stored = Stored::load(&home, &site.name)?;
+            Values::new(&home, &site, &postgres, &valkey, &mut stored)?.migrate()
+        })
+        .await?;
+        if self.is_running(name) {
+            self.down(name).await?;
+            self.up(name).await
+        } else {
+            Ok(self.state_of(name))
+        }
     }
 
     /// Where the proxy sends a host name.
@@ -349,20 +458,10 @@ impl Daemon {
 
     /// Starts a site's processes; returns what went wrong without stopping it (the sample site not added).
     async fn start_processes(&self, site: &Site, run: &mut Run) -> Result<Option<String>> {
+        self.services_up().await?;
         let (home, site_owned) = (self.home.clone(), site.clone());
         let postgres = self.postgres.clone();
         let valkey = self.valkey.clone();
-        {
-            let _services = self.services.lock().await;
-            let (postgres, valkey) = (postgres.clone(), valkey.clone());
-            tokio::task::spawn_blocking(move || -> Result<()> {
-                postgres.init()?;
-                postgres.start()?;
-                valkey.start()
-            })
-            .await
-            .map_err(|error| Error::new(error.to_string()))??;
-        }
         let (values, mut stored) = tokio::task::spawn_blocking(move || -> Result<(Values, Stored)> {
             let mut stored = Stored::load(&home, &site_owned.name)?;
             let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
@@ -616,6 +715,26 @@ impl Daemon {
                 .reset(name)
                 .await
                 .and_then(|state| Ok(serde_json::to_value(state)?)),
+            (&Method::GET, ["sites", name, "snapshots"]) => self
+                .snapshots(name)
+                .and_then(|snapshots| Ok(serde_json::to_value(snapshots)?)),
+            (&Method::POST, ["sites", name, "snapshots"]) => {
+                let label = serde_json::from_slice::<SnapshotRequest>(&body)
+                    .ok()
+                    .and_then(|request| request.label)
+                    .unwrap_or_default();
+                self.snapshot(name, &label)
+                    .await
+                    .and_then(|snapshot| Ok(serde_json::to_value(snapshot)?))
+            }
+            (&Method::POST, ["sites", name, "snapshots", id, "restore"]) => self
+                .restore(name, id)
+                .await
+                .and_then(|state| Ok(serde_json::to_value(state)?)),
+            (&Method::POST, ["sites", name, "migrate"]) => self
+                .migrate(name)
+                .await
+                .and_then(|state| Ok(serde_json::to_value(state)?)),
             (&Method::POST, ["sites", name, "up"]) => {
                 self.up(name).await.and_then(|state| Ok(serde_json::to_value(state)?))
             }
@@ -647,6 +766,11 @@ impl Daemon {
 pub struct AddRequest {
     pub folder: PathBuf,
     pub name: Option<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct SnapshotRequest {
+    pub label: Option<String>,
 }
 
 fn json(status: StatusCode, value: &serde_json::Value) -> Response<Body> {

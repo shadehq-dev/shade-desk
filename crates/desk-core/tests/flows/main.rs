@@ -168,6 +168,28 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
         // Up again: no second setup, everything answers; down frees every port.
         let state = daemon.up("fake").await.unwrap();
         assert_eq!(state.state, State::Running, "{:?}", state.message);
+
+        // Snapshots: one by hand, one by itself before a migration, restore and reset; the site runs after each.
+        let taken = daemon.snapshot("fake", "by hand").await.unwrap();
+        let state = daemon.migrate("fake").await.unwrap();
+        assert_eq!(state.state, State::Running, "{:?}", state.message);
+        let state = daemon.restore("fake", &taken.id).await.unwrap();
+        assert_eq!(state.state, State::Running, "{:?}", state.message);
+        assert_eq!(
+            site::Stored::load(&home, "fake").unwrap().build_token(),
+            Some("shd_test")
+        );
+        assert_eq!(http::status(5652, "/").await, Some(StatusCode::OK));
+        let state = daemon.reset("fake").await.unwrap();
+        assert_eq!(state.state, State::Running, "{:?}", state.message);
+        let labels: Vec<String> = daemon
+            .snapshots("fake")
+            .unwrap()
+            .into_iter()
+            .map(|snapshot| snapshot.label)
+            .collect();
+        assert_eq!(labels, ["by hand", "before migrate", "before restore", "before reset"]);
+
         daemon.down("fake").await.unwrap();
         for port in 5650..5653 {
             until("the ports to be free", || ports::is_free(port)).await;

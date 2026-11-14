@@ -42,7 +42,7 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Starts a site again from an empty database with a new admin (its content and uploads are lost).
+    /// Starts a site again from an empty database with a new admin, after a snapshot of what was there.
     Reset {
         site: String,
         /// Do not ask (needed without a terminal).
@@ -195,7 +195,11 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         Command::Reset { site, yes } => {
-            confirm(&site, "empties its database and uploads and makes a new admin", yes)?;
+            confirm(
+                &site,
+                "empties its database and uploads and makes a new admin (a snapshot is taken first)",
+                yes,
+            )?;
             println!("Resetting {site}…");
             let value = client::call(&home, Method::POST, &format!("/sites/{site}/reset"), None).await?;
             print_site(&serde_json::from_value(value)?);

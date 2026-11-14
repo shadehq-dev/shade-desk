@@ -16,6 +16,7 @@ pub mod proxy;
 pub mod registry;
 pub mod secrets;
 pub mod site;
+pub mod snapshot;
 pub mod valkey;
 
 pub use error::{Error, Result};
