@@ -8,13 +8,15 @@ use crate::postgres::{Postgres, database_name};
 use crate::registry::Site;
 use crate::site::{self, Stored};
 use crate::valkey::Valkey;
-use crate::{Error, Result, secrets};
+use crate::{Error, Result, secrets, services};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DUMP: &str = "database.dump";
 const UPLOADS: &str = "uploads";
+/// The site's RustFS data, when it has one (`services::files`).
+const FILES: &str = "files";
 const INFO: &str = "snapshot.json";
 /// A label is short text: shown in lists, never a path.
 const MAX_LABEL: usize = 80;
@@ -157,6 +159,10 @@ pub fn take(home: &Home, site: &Site, postgres: &Postgres, label: &str) -> Resul
         if uploads.is_dir() {
             copy_dir(&uploads, &dir.join(UPLOADS))?;
         }
+        let files = services::files::data_dir(home, &site.name);
+        if files.is_dir() {
+            services::with_files_stopped(home, site, || copy_dir(&files, &dir.join(FILES)))?;
+        }
         let kept = Kept {
             snapshot: snapshot.clone(),
             setup: site::setup_state(&stored),
@@ -214,6 +220,16 @@ pub fn restore(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valkey, i
     if dir.join(UPLOADS).is_dir() {
         copy_dir(&dir.join(UPLOADS), &uploads)?;
     }
+    let files = services::files::data_dir(home, &site.name);
+    services::with_files_stopped(home, site, || {
+        if files.is_dir() {
+            std::fs::remove_dir_all(&files).context(format!("removing {}", files.display()))?;
+        }
+        if dir.join(FILES).is_dir() {
+            copy_dir(&dir.join(FILES), &files)?;
+        }
+        Ok(())
+    })?;
     valkey.flush(site.slot)?;
     site::put_setup_state(&mut stored, &kept.setup)?;
     if let Some(admin_password) = &kept.admin_password {

@@ -644,9 +644,11 @@ pub fn forget_setup(home: &Home, site: &str, stored: &mut Stored) -> Result<()> 
     for key in SETUP_KEYS {
         stored.unset(key)?;
     }
-    let uploads = uploads_dir(home, site);
-    if uploads.is_dir() {
-        std::fs::remove_dir_all(uploads)?;
+    // The site's RustFS data too (it is stopped: the site is down); its bucket is made again as it starts.
+    for dir in [uploads_dir(home, site), crate::services::files::data_dir(home, site)] {
+        if dir.is_dir() {
+            std::fs::remove_dir_all(dir)?;
+        }
     }
     Ok(())
 }

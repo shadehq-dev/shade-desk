@@ -81,6 +81,9 @@ enum Command {
         service: String,
         #[arg(value_parser = ["on", "off"])]
         state: String,
+        /// Do not ask (needed without a terminal): switching files sets a set-up site up again from empty.
+        #[arg(long)]
+        yes: bool,
     },
     /// Opens a site's frontend, or its admin, in the browser.
     Open {
@@ -289,7 +292,19 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 logs::print_tails(&files, lines);
             }
         }
-        Command::Service { site, service, state } => {
+        Command::Service {
+            site,
+            service,
+            state,
+            yes,
+        } => {
+            if service == "files" {
+                confirm(
+                    &site,
+                    "sets it up again from an empty database and uploads, if it is set up, since no files move between the folder and the bucket (a snapshot is taken first)",
+                    yes,
+                )?;
+            }
             let body = serde_json::json!({ "on": state == "on" });
             let value = client::call(
                 &home,

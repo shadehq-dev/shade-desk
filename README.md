@@ -66,8 +66,12 @@ shade-desk list
   switched on, pages in Dutch and English), so its frontend has something to show.
 - `shade-desk logs <site> [api|admin|site|setup|tests] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
 - `shade-desk service <site> mail on|off` gives the site a Mailpit that catches everything it sends (SMTP on the
-  site's port block + 3, the inbox on + 4); its email settings are pointed there once, with SHADE's `settings` console
+  site's port block + 3, the inbox at `http://mail.<site>.localhost:4780`); its email settings are pointed there once, with SHADE's `settings` console
   command. Switching it off leaves the settings, so SHADE then fails to send.
+- `shade-desk service <site> files on|off` keeps the site's uploads in a RustFS of its own over S3 (port block + 5,
+  `http://files.<site>.localhost:4780/uploads` for visitors, its console on + 6) instead of a folder. No files move
+  between the two, so switching a set-up site takes a snapshot and sets it up again from empty, as `reset` does.
+  Snapshots take the bucket's data with the database.
 - `shade-desk doctor` checks the tools, Desk's parts and every running site; `--dev-check <site>` also runs SHADE's
   `pnpm dev:check` there.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.

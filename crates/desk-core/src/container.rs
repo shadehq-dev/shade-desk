@@ -27,6 +27,9 @@ pub struct Container {
     pub image: String,
     /// What follows the image: the program's own arguments.
     pub args: Vec<String>,
+    /// Secret variables: the container gets `-e NAME` and the value comes from the `docker` command's own
+    /// environment, so it is never on a command line.
+    pub secrets: Vec<(String, String)>,
     /// The ports published on 127.0.0.1, checked free before the container is made.
     pub published: Vec<u16>,
 }
@@ -77,6 +80,8 @@ impl Container {
                     quiet("docker")
                         .args(["run", "-d", "--name", &self.name])
                         .args(&self.options)
+                        .args(self.secrets.iter().flat_map(|(name, _)| ["-e", name.as_str()]))
+                        .envs(self.secrets.iter().map(|(name, value)| (name, value)))
                         .arg(&self.image)
                         .args(&self.args),
                     &format!("making {}", self.what),

@@ -141,6 +141,47 @@ fn send_mail(port: u16) {
     }
 }
 
+/// Puts an object in the site's bucket, signed with its keys, from inside its RustFS (as Desk sets the policy).
+fn put_object(rustfs: &desk_core::container::Container, key: &str, body: &str) {
+    use std::io::Write;
+    let user = format!("user = \"{}:{}\"\n", rustfs.secrets[0].1, rustfs.secrets[1].1);
+    let mut child = std::process::Command::new("docker")
+        .args([
+            "exec",
+            "-i",
+            &rustfs.name,
+            "curl",
+            "-sf",
+            "-K",
+            "-",
+            "--aws-sigv4",
+            "aws:amz:us-east-1:s3",
+        ])
+        .args([
+            "-X",
+            "PUT",
+            "--data",
+            body,
+            &format!("http://127.0.0.1:9000/uploads/{key}"),
+        ])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(user.as_bytes()).unwrap();
+    assert!(child.wait().unwrap().success(), "putting {key}");
+}
+
+/// `<status> <body>` of a GET without signing, as a visitor's browser asks.
+fn get(port: u16, path: &str) -> String {
+    let out = std::process::Command::new("curl")
+        .args(["-s", "-w", " %{http_code}", &format!("http://127.0.0.1:{port}{path}")])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let (body, status) = text.rsplit_once(' ').unwrap();
+    format!("{status} {body}")
+}
+
 async fn until(what: &str, check: impl Fn() -> bool) {
     let started = Instant::now();
     while !check() {
@@ -168,6 +209,10 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
     };
     registry.save(&home.sites_file()).unwrap();
     let registry_site = registry.sites[0].clone();
+    let files_site = Site {
+        services: vec![Service::Files],
+        ..registry_site.clone()
+    };
 
     let postgres = Postgres::with(bin_dir(), home.postgres_dir(), fixtures::free_port());
     let valkey = Valkey::with(
@@ -262,11 +307,42 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
         );
         daemon.up("fake").await.unwrap();
         assert!(!folder.join("mail-settings.txt").exists());
-        // Files and services are not run yet: refused, nothing changed.
-        assert!(daemon.switch_service("fake", Service::Files, true).await.is_err());
+        // Services are not run yet: refused, nothing changed.
+        assert!(daemon.switch_service("fake", Service::Services, true).await.is_err());
         let state = daemon.switch_service("fake", Service::Mail, false).await.unwrap();
         assert_eq!(state.state, State::Running, "{:?}", state.message);
         assert!(ports::is_free(5653), "Mailpit stops when switched off");
+
+        // Files on: a snapshot first, then the site is set up again with its RustFS, whose bucket visitors read.
+        let state = daemon.switch_service("fake", Service::Files, true).await.unwrap();
+        assert_eq!(state.state, State::Running, "{:?}", state.message);
+        let labels: Vec<String> = daemon
+            .snapshots("fake")
+            .unwrap()
+            .into_iter()
+            .map(|snapshot| snapshot.label)
+            .collect();
+        assert_eq!(labels.last().map(String::as_str), Some("before files on"));
+        let rustfs = services::container(&home, &files_site, Service::Files).unwrap();
+        put_object(&rustfs, "media/a.txt", "first");
+        assert_eq!(get(5655, "/uploads/media/a.txt"), "200 first");
+        assert!(get(5655, "/uploads/").starts_with("403"), "the bucket is not listed");
+        assert_eq!(daemon.route("files.fake.localhost"), Route::Port(5655));
+        assert!(matches!(
+            daemon.route("mail.fake.localhost"),
+            Route::Page(StatusCode::NOT_FOUND, _)
+        ));
+
+        // A snapshot takes the bucket; a restore puts it back as it was.
+        let taken = daemon.snapshot("fake", "with files").await.unwrap();
+        put_object(&rustfs, "media/a.txt", "second");
+        let state = daemon.restore("fake", &taken.id).await.unwrap();
+        assert_eq!(state.state, State::Running, "{:?}", state.message);
+        assert_eq!(get(5655, "/uploads/media/a.txt"), "200 first");
+
+        let state = daemon.switch_service("fake", Service::Files, false).await.unwrap();
+        assert_eq!(state.state, State::Running, "{:?}", state.message);
+        assert!(ports::is_free(5655), "RustFS stops when switched off");
 
         daemon.down("fake").await.unwrap();
         for port in 5650..5653 {

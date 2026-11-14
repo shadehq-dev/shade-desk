@@ -680,6 +680,8 @@ impl Daemon {
             Target::Index => return Route::Page(StatusCode::OK, self.index_page(&states)),
             Target::Admin(name) => (name, true),
             Target::Frontend(name) => (name, false),
+            Target::Mail(name) => return self.service_route(&states, name, Service::Mail),
+            Target::Files(name) => return self.service_route(&states, name, Service::Files),
             Target::Unknown => {
                 return Route::Page(
                     StatusCode::NOT_FOUND,
@@ -728,6 +730,37 @@ impl Daemon {
                 ),
             ),
         }
+    }
+
+    /// Where `mail.` and `files.` of a site lead: its container's port while the site runs with that service on.
+    fn service_route(&self, states: &HashMap<String, SiteState>, name: &str, service: Service) -> Route {
+        let site = self.registry.lock().expect("registry").get(name).ok().cloned();
+        let Some(site) = site.filter(|site| site.services.contains(&service)) else {
+            return Route::Page(
+                StatusCode::NOT_FOUND,
+                format!(
+                    "<!doctype html><title>No {0}</title><p>{1} has no {0} service: <code>shade-desk service {1} {0} on</code></p>",
+                    service.name(),
+                    escape(name)
+                ),
+            );
+        };
+        if states.get(name).is_none_or(|state| state.state != State::Running) {
+            return Route::Page(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!(
+                    "<!doctype html><title>{0} is not running</title><p>{0}'s {1} runs while the site does: <code>shade-desk up {0}</code></p>",
+                    escape(name),
+                    service.name()
+                ),
+            );
+        }
+        let ports = Ports::of(&site);
+        Route::Port(if service == Service::Mail {
+            ports.mail_inbox
+        } else {
+            ports.files
+        })
     }
 
     fn index_page(&self, states: &HashMap<String, SiteState>) -> String {
@@ -856,11 +889,21 @@ impl Daemon {
     }
 
     /// Switches one of a site's services on or off (plans/d4-plan-2026-11-14.md); a running site starts again with it.
+    /// Files moves no files between the uploads folder and the bucket, so a set-up site is set up again from empty,
+    /// after a snapshot, as a reset does.
     pub async fn switch_service(self: &Arc<Daemon>, name: &str, service: Service, on: bool) -> Result<SiteState> {
         let site = self.site(name)?;
+        if site.services.contains(&service) == on {
+            return Ok(self.state_of(name));
+        }
         if on {
             // Refused before anything changes when Desk cannot run it.
             services::container(&self.home, &site, service)?;
+        }
+        let set_up_again = service == Service::Files && Stored::load(&self.home, name)?.is_set_up();
+        if set_up_again {
+            let label = if on { "before files on" } else { "before files off" };
+            self.snapshot_first(&site, label).await?;
         }
         let running = self.is_running(name);
         if running {
@@ -870,6 +913,9 @@ impl Daemon {
             let mut registry = self.registry.lock().expect("registry");
             registry.switch(name, service, on)?;
             registry.save(&self.home.sites_file())?;
+        }
+        if set_up_again {
+            site::forget_setup(&self.home, name, &mut Stored::load(&self.home, name)?)?;
         }
         let state = if running {
             self.up(name).await?

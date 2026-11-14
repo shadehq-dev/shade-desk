@@ -50,6 +50,10 @@ pub enum Target<'a> {
     Index,
     Admin(&'a str),
     Frontend(&'a str),
+    /// `mail.<site>.localhost`: the site's Mailpit inbox.
+    Mail(&'a str),
+    /// `files.<site>.localhost`: the site's RustFS, where visitors read its uploads.
+    Files(&'a str),
     Unknown,
 }
 
@@ -60,11 +64,13 @@ pub fn target(host: &str) -> Target<'_> {
     let Some(sub) = host.strip_suffix(".localhost") else {
         return Target::Unknown;
     };
-    match sub.strip_prefix("admin.") {
-        Some(site) if !site.contains('.') => Target::Admin(site),
+    match sub.split_once('.') {
+        None => Target::Frontend(sub),
+        Some((_, site)) if site.contains('.') => Target::Unknown,
+        Some(("admin", site)) => Target::Admin(site),
+        Some(("mail", site)) => Target::Mail(site),
+        Some(("files", site)) => Target::Files(site),
         Some(_) => Target::Unknown,
-        None if !sub.contains('.') => Target::Frontend(sub),
-        None => Target::Unknown,
     }
 }
 
