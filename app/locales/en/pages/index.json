@@ -1,0 +1,8 @@
+{
+  "title": "Sites",
+  "connecting": "Looking for the daemon…",
+  "stopped": "The daemon is not running",
+  "stoppedHint": "Start it from the bar above, or with any shade-desk command. Stopping it stopped every site.",
+  "empty": "No sites yet",
+  "emptyHint": "Add SHADE's workspace, or any SHADE checkout, from a terminal:"
+}

@@ -1,0 +1,13 @@
+{
+  "start": "Start",
+  "stop": "Stop",
+  "restart": "Restart",
+  "startSite": "Start {site}",
+  "stopSite": "Stop {site}",
+  "restartSite": "Restart {site}",
+  "frontend": "Frontend",
+  "admin": "Admin",
+  "folder": "Folder",
+  "openFrontend": "Open {site}'s frontend in the browser",
+  "openAdmin": "Open {site}'s admin in the browser"
+}

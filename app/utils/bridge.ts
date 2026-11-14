@@ -1,0 +1,73 @@
+import { commands } from '~/bindings'
+import type { Live } from '~/bindings'
+
+/*
+ * The window's calls to the app's Rust side (as in Haunt): the commands of app/bindings.ts, written from
+ * crates/desk-app/src/api.rs, so their names, arguments and answers are typed from the Rust. A failed call throws
+ * Rust's message (a sentence). In the app they go through Tauri's `invoke`; while the app is worked on in a browser,
+ * through the development bridge the dev server forwards to (crates/desk-app/src/devbridge.rs). The daemon's token
+ * stays in Rust either way.
+ */
+
+/** What Rust says by itself, as the event `desk`. */
+export type News = { type: 'live', live: Live }
+
+interface Tauri {
+  event: { listen: <T>(name: string, handler: (event: { payload: T }) => void) => Promise<() => void> }
+}
+
+function tauri(): Tauri | null {
+  return import.meta.client && '__TAURI__' in window ? (window as unknown as { __TAURI__: Tauri }).__TAURI__ : null
+}
+
+// In a browser there is no Tauri: the bindings' `invoke` posts to the development bridge instead.
+if (import.meta.client && !tauri()) {
+  (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__ = {
+    async invoke(command: string, args: object = {}) {
+      const answer = await fetch(`/__desk/call/${command}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-desk': '1' }, body: JSON.stringify(args) })
+      const body = await answer.json().catch(() => null) as unknown
+      if (!answer.ok) throw (body as { message?: string } | null)?.message ?? t('common.noAnswer', { status: answer.status })
+      return body
+    }
+  }
+}
+
+/** Every piece of news from Rust; returns a function that stops listening. */
+export async function listen(handler: (news: News) => void): Promise<() => void> {
+  const app = tauri()
+  if (app) return app.event.listen<News>('desk', event => handler(event.payload))
+  // The development bridge's server-sent events, read with fetch (an EventSource cannot send the x-desk header).
+  const stop = new AbortController()
+  void (async () => {
+    while (!stop.signal.aborted) {
+      try {
+        const answer = await fetch('/__desk/events', { headers: { 'x-desk': '1' }, signal: stop.signal })
+        if (!answer.body) throw new Error('no stream')
+        const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader()
+        let buffer = ''
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          buffer += value
+          let end: number
+          while ((end = buffer.indexOf('\n\n')) >= 0) {
+            const block = buffer.slice(0, end)
+            buffer = buffer.slice(end + 2)
+            const data = block.split('\n').filter(line => line.startsWith('data: ')).map(line => line.slice(6)).join('\n')
+            if (data) handler(JSON.parse(data) as News)
+          }
+        }
+      } catch { /* the app is starting or restarting: try again */ }
+      if (!stop.signal.aborted) await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+  })()
+  return () => stop.abort()
+}
+
+/** The commands, as the window calls them. */
+export const desk = commands
+
+/** A failed call's message: Rust's sentence, or what the browser said. */
+export function failure(error: unknown): string {
+  return typeof error === 'string' ? error : error instanceof Error ? error.message : String(error)
+}

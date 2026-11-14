@@ -1,0 +1,165 @@
+//! What the window shows live: whether the daemon answers, its sites and the actions waiting for the developer's yes.
+//! Kept here from the daemon's `/events` (`Live::apply`), and sent whole to the window after each change: a few sites
+//! are a small message, and the window then never has to put events together itself.
+
+use desk_core::daemon::{self, Event};
+use serde::Serialize;
+use specta::Type;
+
+/// The daemon, as the app last found it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum Daemon {
+    /// The app is looking for it, or starting it.
+    Connecting,
+    Running,
+    /// Not running; `problem` says why when starting it failed.
+    Stopped {
+        problem: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum State {
+    Stopped,
+    Starting,
+    Running,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Process {
+    pub name: String,
+    pub pid: u32,
+    pub port: u16,
+    pub log: String,
+}
+
+/// A site as the window shows it (the daemon's `SiteState`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Site {
+    pub name: String,
+    pub folder: String,
+    pub state: State,
+    /// Why it failed, or what it is doing while it starts.
+    pub message: Option<String>,
+    pub admin_url: String,
+    pub frontend_url: Option<String>,
+    pub processes: Vec<Process>,
+}
+
+/// An agent's action held until the developer confirms it (the daemon's `Confirmation`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Confirmation {
+    pub id: String,
+    pub site: String,
+    pub action: String,
+    pub what: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Live {
+    pub daemon: Daemon,
+    /// By name.
+    pub sites: Vec<Site>,
+    pub confirmations: Vec<Confirmation>,
+}
+
+impl Default for Live {
+    fn default() -> Live {
+        Live {
+            daemon: Daemon::Connecting,
+            sites: Vec::new(),
+            confirmations: Vec::new(),
+        }
+    }
+}
+
+impl From<daemon::SiteState> for Site {
+    fn from(site: daemon::SiteState) -> Site {
+        Site {
+            name: site.name,
+            folder: site.folder.to_string_lossy().into_owned(),
+            state: match site.state {
+                daemon::State::Stopped => State::Stopped,
+                daemon::State::Starting => State::Starting,
+                daemon::State::Running => State::Running,
+                daemon::State::Failed => State::Failed,
+            },
+            message: site.message,
+            admin_url: site.admin_url,
+            frontend_url: site.frontend_url,
+            processes: site
+                .processes
+                .into_iter()
+                .map(|process| Process {
+                    name: process.name,
+                    pid: process.pid,
+                    port: process.port,
+                    log: process.log.to_string_lossy().into_owned(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<daemon::Confirmation> for Confirmation {
+    fn from(confirmation: daemon::Confirmation) -> Confirmation {
+        Confirmation {
+            id: confirmation.id,
+            site: confirmation.site,
+            action: confirmation.action,
+            what: confirmation.what,
+        }
+    }
+}
+
+impl Live {
+    /// Takes in one of the daemon's events; false when it changes nothing shown here (a snapshot's).
+    pub fn apply(&mut self, event: Event) -> bool {
+        match event {
+            Event::Sites { sites, confirmations } => {
+                self.daemon = Daemon::Running;
+                self.sites = sites.into_iter().map(Site::from).collect();
+                self.sites.sort_by(|a, b| a.name.cmp(&b.name));
+                self.confirmations = confirmations.into_iter().map(Confirmation::from).collect();
+            }
+            Event::Site { site } => {
+                let site = Site::from(site);
+                match self.sites.binary_search_by(|known| known.name.cmp(&site.name)) {
+                    Ok(at) => self.sites[at] = site,
+                    Err(at) => self.sites.insert(at, site),
+                }
+            }
+            Event::Removed { name } => {
+                self.sites.retain(|site| site.name != name);
+                self.confirmations.retain(|confirmation| confirmation.site != name);
+            }
+            Event::Confirm { confirmation } => {
+                let confirmation = Confirmation::from(confirmation);
+                self.confirmations.retain(|known| known.id != confirmation.id);
+                self.confirmations.push(confirmation);
+            }
+            Event::Answered { id, .. } => self.confirmations.retain(|confirmation| confirmation.id != id),
+            Event::Snapshot { .. } | Event::SnapshotDeleted { .. } => return false,
+        }
+        true
+    }
+
+    /// The daemon stopped answering: nothing it said holds any more.
+    pub fn lost(&mut self, problem: Option<String>) {
+        *self = Live {
+            daemon: Daemon::Stopped { problem },
+            ..Live::default()
+        };
+    }
+
+    pub fn site(&self, name: &str) -> Option<&Site> {
+        self.sites.iter().find(|site| site.name == name)
+    }
+}

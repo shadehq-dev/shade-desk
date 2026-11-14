@@ -1,0 +1,8 @@
+{
+  "failed": {
+    "up": "{site} did not start",
+    "down": "{site} did not stop",
+    "restart": "{site} did not restart",
+    "open": "{site}'s address did not open"
+  }
+}

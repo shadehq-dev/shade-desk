@@ -1,0 +1,24 @@
+# The app's front is one package; this file only holds pnpm's settings.
+
+# As in SHADE: a version is installed only once it has been published for a week (minutes).
+minimumReleaseAge: 10080
+
+# As in SHADE's own overrides (shade/pnpm-workspace.yaml), for the parts of Nuxt and Nuxt UI the app shares with it.
+overrides:
+  # node-forge comes with Nuxt's dev server (nitropack > listhen); 1.4.3 has the fixes for GHSA-jc66-7q78-782g,
+  # GHSA-8hrf-8g6f-7xwp, GHSA-hqq3-7jhf-c5jx, GHSA-5x38-2vff-x55p and the four advisories against 1.4.2.
+  node-forge@<1.4.3: 1.4.3
+  # @nuxt/ui brings @nuxt/content as an optional dependency; the app uses none of it, and it brings zod 3.25.76 with
+  # GHSA-mrhx-c7xc-m3w5. Left out of the install.
+  '@nuxt/ui>@nuxt/content': '-'
+  # rolldown's WebAssembly build, for machines without a native one.
+  '@rolldown/binding-wasm32-wasi': '-'
+  # glob comes with Nuxt's build (nitropack > @vercel/nft and archiver); 14.0.2 has the fix for GHSA-3g3m-2fjr-6pw4.
+  glob@>=9.0.0 <14.0.2: 14.0.3
+
+# Which dependencies may run their install scripts (pnpm 12 stops on any it is not told about).
+allowBuilds:
+  esbuild: true
+  '@parcel/watcher': true
+  '@tailwindcss/oxide': true
+  vue-demi: true

@@ -1,0 +1,28 @@
+[package]
+name = "desk-app"
+description = "Shade Desk's app: a window on the daemon."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "shade-desk-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+desk-core = { path = "../desk-core" }
+hyper.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shade-desk = { path = "../shade-desk" }
+specta.workspace = true
+specta-typescript.workspace = true
+tauri.workspace = true
+tauri-plugin-single-instance.workspace = true
+tauri-plugin-window-state.workspace = true
+tauri-specta.workspace = true
+tokio.workspace = true

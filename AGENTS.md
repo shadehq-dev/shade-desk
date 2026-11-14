@@ -12,6 +12,11 @@ Every change in this repo follows the engineering principles in `engineering-pri
   (`src/ports.rs` is tested by `tests/ports.rs`); helpers only tests use go in `tests/fixtures/`. Tests of a whole
   flow (the daemon running a fake site) go in `tests/flows/`, declared in the crate's `Cargo.toml`.
 - Desk never touches SHADE's development or test resources: not ports 4310 to 4343 nor the same 100 to 900 higher
-  (SHADE's test slots), not 3000, 4000, 4321, 5431 to 5433, 6379 or 6380, not the databases `shade`, `shade_test_*`, `*_e2e` or `*_site`. Its own are listed in the D1 plan.
+  (SHADE's test slots), not 3000, 4000, 4321, 5431 to 5433, 6379 or 6380, not the databases `shade`, `shade_test_*`, `*_e2e` or `*_site`. Its own are listed in the D1 plan, with the app's 4778 (its front's dev server) and 4781 (its development bridge).
 - A generated password is written to the site's `.env` only, never printed.
-- CI is off: run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` locally before a PR.
+- CI is off: run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `pnpm typecheck`
+  locally before a PR. The app's window is checked in a browser through its development bridge (`pnpm app`, then
+  `http://127.0.0.1:4778`): light and dark, the keyboard only, the smallest window.
+- The app (`crates/desk-app`, `app/`) is D3's (`plans/d3-plan-2026-11-14.md`). npm packages are exact in `package.json`
+  and installed only once a week old (`pnpm-workspace.yaml`); ask before adding one, as for a crate. Its texts are in
+  `app/locales/en/`, never written in the components.
