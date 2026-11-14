@@ -13,6 +13,7 @@ fn site(name: &str, state: daemon::State) -> SiteState {
         processes: Vec::new(),
         services: Vec::new(),
         share: None,
+        remote: None,
     }
 }
 

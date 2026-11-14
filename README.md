@@ -88,6 +88,13 @@ shade-desk list
   switched off, when the site stops, or after eight hours. `cloudflared` (2026.10.7) is downloaded into Desk's data
   folder the first time and checked against the release's SHA-256. Pages that load media from the site's admin or
   `files.` address show them only on this machine.
+- `shade-desk client add <name> --coolify https://coolify.example.org --ssh <host>` adds a client: its Coolify address,
+  its server's SSH host (an alias from your SSH config, or `user@host`) and its Coolify API token, piped in on stdin
+  (`Get-Content token.txt | shade-desk client add ...`) and kept in Desk's data folder, never shown again. Give it a
+  token scoped to that client at deploy level. `client list`, `client apps <name>` and `client remove <name>`.
+- `shade-desk remote <site> <client> <app>` links a site to the client's SHADE API application (its Coolify id, from
+  `client apps`); `--none` unlinks it. `shade-desk push <site>` asks Coolify to deploy that application from the branch
+  it builds, after you type the client's name. It deploys code; content is never pushed from your machine.
 - `shade-desk doctor` checks the tools, Desk's parts and every running site; `--dev-check <site>` also runs SHADE's
   `pnpm dev:check` there.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.

@@ -1,12 +1,14 @@
 //! The daemon (plans/d1-plan-2026-11-14.md, section 6): one per user, holding the sites' processes, the proxy and a
 //! control API on 127.0.0.1 that the command line (and later the MCP server and the app) call with a bearer token.
 
+use crate::clients::{self, Client, Clients};
+use crate::coolify::{self, App, Deploy};
 use crate::error::Context;
 use crate::home::Home;
 use crate::postgres::Postgres;
 use crate::process::{self, Running, Spec};
 use crate::proxy::{self, Body, Route, Router, Target};
-use crate::registry::{Registry, Service, Site};
+use crate::registry::{Registry, Remote, Service, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
@@ -72,6 +74,23 @@ pub struct SiteState {
     /// Its share link while it is on: where, and until when; never its password.
     #[serde(default)]
     pub share: Option<ShareLink>,
+    /// The client's application it pulls from and pushes to (plans/d5-plan-2026-11-14.md, section 6).
+    #[serde(default)]
+    pub remote: Option<Remote>,
+}
+
+/// A site's linked application, as Coolify describes it now.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteInfo {
+    pub client: Client,
+    pub app: App,
+}
+
+/// What a push asked of Coolify.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Pushed {
+    pub app: App,
+    pub deploy: Deploy,
 }
 
 /// A site's share link as everyone may see it (plans/d5-plan-2026-11-14.md, section 3).
@@ -265,6 +284,7 @@ impl Daemon {
             processes: Vec::new(),
             services: site.services.clone(),
             share: None,
+            remote: site.remote.clone(),
         }
     }
 
@@ -354,6 +374,129 @@ impl Daemon {
         let target = folder.clone();
         blocking(move || new_site::clone(&target)).await?;
         self.add(&folder, Some(name))
+    }
+
+    /// The clients, without their tokens.
+    pub fn clients(&self) -> Result<Vec<Client>> {
+        Ok(Clients::load(&self.home)?.clients)
+    }
+
+    /// Adds a client, or replaces one of that name, once its Coolify takes the token.
+    pub async fn add_client(&self, request: ClientRequest) -> Result<Client> {
+        clients::check_name(&request.name)?;
+        let client = Client {
+            name: request.name,
+            coolify: clients::check_coolify(&request.coolify)?,
+            ssh: clients::check_ssh(&request.ssh)?,
+        };
+        let token = clients::check_token(&request.token)?;
+        let (checked, key) = (client.clone(), token.clone());
+        blocking(move || coolify::version(&checked, &key)).await?;
+        Clients::load(&self.home)?.put(&self.home, client.clone(), &token)?;
+        Ok(client)
+    }
+
+    /// Forgets a client and its token, refused while a site is linked to it.
+    pub fn remove_client(&self, name: &str) -> Result<()> {
+        let linked = self
+            .registry
+            .lock()
+            .expect("registry")
+            .sites
+            .iter()
+            .find(|site| site.remote.as_ref().is_some_and(|remote| remote.client == name))
+            .map(|site| site.name.clone());
+        if let Some(site) = linked {
+            return Err(Error::new(format!(
+                "{site} is linked to {name}: unlink it first (shade-desk remote {site} --none)"
+            )));
+        }
+        Clients::load(&self.home)?.remove(&self.home, name)
+    }
+
+    /// A client with its stored token.
+    fn client(&self, name: &str) -> Result<(Client, String)> {
+        let client = Clients::load(&self.home)?.get(name)?.clone();
+        let token = clients::token(&self.home, name)?;
+        Ok((client, token))
+    }
+
+    /// The applications a client's token may see.
+    pub async fn client_apps(&self, name: &str) -> Result<Vec<App>> {
+        let (client, token) = self.client(name)?;
+        blocking(move || coolify::apps(&client, &token)).await
+    }
+
+    /// Links a site to a client's application (checked on Coolify), or unlinks it.
+    pub async fn link_remote(&self, name: &str, remote: Option<Remote>) -> Result<SiteState> {
+        self.site(name)?;
+        if let Some(remote) = &remote {
+            let (client, token) = self.client(&remote.client)?;
+            let app = remote.app.clone();
+            blocking(move || coolify::app(&client, &token, &app)).await?;
+        }
+        {
+            let mut registry = self.registry.lock().expect("registry");
+            registry.set_remote(name, remote.clone())?;
+            registry.save(&self.home.sites_file())?;
+        }
+        self.set_state(name, |state| state.remote = remote);
+        Ok(self.state_of(name))
+    }
+
+    /// A site's link, its client and the client's token.
+    fn remote_of(&self, name: &str) -> Result<(Remote, Client, String)> {
+        let remote = self.site(name)?.remote.ok_or_else(|| {
+            Error::new(format!(
+                "{name} is linked to no client's application (shade-desk remote {name} <client> <app>)"
+            ))
+        })?;
+        let (client, token) = self.client(&remote.client)?;
+        Ok((remote, client, token))
+    }
+
+    /// A site's linked application as Coolify describes it now: its name and the branch it builds.
+    pub async fn remote(&self, name: &str) -> Result<RemoteInfo> {
+        let (remote, client, token) = self.remote_of(name)?;
+        let checked = client.clone();
+        let app = blocking(move || coolify::app(&checked, &token, &remote.app)).await?;
+        Ok(RemoteInfo { client, app })
+    }
+
+    /// Push: asks the client's Coolify to deploy the linked application from the branch it builds. Code only, never
+    /// content. Written to the site's `remote` log.
+    pub async fn push(&self, name: &str) -> Result<Pushed> {
+        let (remote, client, token) = self.remote_of(name)?;
+        let what = format!("push: {}'s application {}", client.name, remote.app);
+        let result = blocking(move || {
+            let app = coolify::app(&client, &token, &remote.app)?;
+            let deploy = coolify::deploy(&client, &token, &remote.app)?;
+            Ok(Pushed { app, deploy })
+        })
+        .await;
+        let said = match &result {
+            Ok(pushed) => format!(
+                "{what}: deploy {} of branch {} queued",
+                pushed.deploy.deployment_uuid,
+                pushed.app.git_branch.as_deref().unwrap_or("?")
+            ),
+            Err(error) => format!("{what} failed: {error}"),
+        };
+        self.remote_log(name, &said)?;
+        result
+    }
+
+    /// Adds a line to the site's `remote` log.
+    fn remote_log(&self, name: &str, line: &str) -> Result<()> {
+        use std::io::Write;
+        let dir = self.home.logs_dir(name);
+        std::fs::create_dir_all(&dir)?;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("remote.log"))?;
+        writeln!(file, "[shade-desk] {line}")?;
+        Ok(())
     }
 
     /// Forgets a stopped site; with `data`, also everything Desk keeps of it (`site::remove_data`).
@@ -1390,6 +1533,33 @@ impl Daemon {
                     .and_then(|info| Ok(serde_json::to_value(info)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::GET, ["clients"]) => self.clients().and_then(|clients| Ok(serde_json::to_value(clients)?)),
+            (&Method::POST, ["clients"]) => match serde_json::from_slice::<ClientRequest>(&body) {
+                Ok(request) => self
+                    .add_client(request)
+                    .await
+                    .and_then(|client| Ok(serde_json::to_value(client)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::DELETE, ["clients", name]) => self.remove_client(name).map(|()| serde_json::json!({})),
+            (&Method::GET, ["clients", name, "apps"]) => self
+                .client_apps(name)
+                .await
+                .and_then(|apps| Ok(serde_json::to_value(apps)?)),
+            (&Method::GET, ["sites", name, "remote"]) => {
+                self.remote(name).await.and_then(|info| Ok(serde_json::to_value(info)?))
+            }
+            (&Method::POST, ["sites", name, "remote"]) => match serde_json::from_slice::<Option<Remote>>(&body) {
+                Ok(remote) => self
+                    .link_remote(name, remote)
+                    .await
+                    .and_then(|state| Ok(serde_json::to_value(state)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::POST, ["sites", name, "push"]) => self
+                .push(name)
+                .await
+                .and_then(|pushed| Ok(serde_json::to_value(pushed)?)),
             (&Method::POST, ["sites", "new"]) => match serde_json::from_slice::<NewRequest>(&body) {
                 Ok(request) => self
                     .new_site(&request.name)
@@ -1476,6 +1646,15 @@ pub struct AnswerRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct QueryRequest {
     pub sql: String,
+}
+
+/// A client to add, with its Coolify API token (kept, never answered back).
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ClientRequest {
+    pub name: String,
+    pub coolify: String,
+    pub ssh: String,
+    pub token: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

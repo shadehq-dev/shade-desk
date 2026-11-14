@@ -7,7 +7,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// The logs a site can have: its processes', its setup's and its test runs'. Only these names reach a path.
-pub const NAMES: [&str; 6] = ["api", "admin", "site", "setup", "tests", "share"];
+pub const NAMES: [&str; 7] = ["api", "admin", "site", "setup", "tests", "share", "remote"];
 
 pub fn check_name(process: &str) -> Result<()> {
     NAMES
