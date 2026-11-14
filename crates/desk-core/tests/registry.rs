@@ -1,7 +1,7 @@
 mod fixtures;
 
 use desk_core::layout::Kind;
-use desk_core::registry::{Registry, check_name, name_from_folder};
+use desk_core::registry::{Registry, Service, check_name, name_from_folder};
 use fixtures::TempDir;
 use std::path::Path;
 
@@ -126,4 +126,37 @@ fn plugin_folders_are_linked_and_taken_out_again() {
     // A site without linked plugins is saved as before them.
     registry.save(&file).unwrap();
     assert!(!std::fs::read_to_string(&file).unwrap().contains("plugins"));
+}
+
+#[test]
+fn services_are_switched_on_and_off_and_saved_in_order() {
+    let dir = TempDir::new();
+    fixtures::shade_checkout(&dir.path().join("blog"));
+    let mut registry = Registry::default();
+    registry.add(&dir.path().join("blog"), None).unwrap();
+    assert_eq!(Service::parse("files").unwrap(), Service::Files);
+    assert!(Service::parse("minio").is_err());
+
+    registry.switch("blog", Service::Services, true).unwrap();
+    registry.switch("blog", Service::Mail, true).unwrap();
+    // Twice is once, and the order is always the same.
+    let site = registry.switch("blog", Service::Mail, true).unwrap();
+    assert_eq!(site.services, [Service::Mail, Service::Services]);
+    assert!(registry.switch("shop", Service::Mail, true).is_err());
+
+    let file = dir.path().join("sites.json");
+    registry.save(&file).unwrap();
+    assert!(std::fs::read_to_string(&file).unwrap().contains(r#""mail""#));
+    assert_eq!(
+        Registry::load(&file).unwrap().get("blog").unwrap().services,
+        [Service::Mail, Service::Services]
+    );
+
+    registry.switch("blog", Service::Mail, false).unwrap();
+    // Off when it is off already changes nothing.
+    let site = registry.switch("blog", Service::Mail, false).unwrap();
+    assert_eq!(site.services, [Service::Services]);
+    registry.switch("blog", Service::Services, false).unwrap();
+    registry.save(&file).unwrap();
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("services"));
 }
