@@ -434,7 +434,7 @@ impl Desk {
 #[tool_router(router = development_router)]
 impl Desk {
     #[tool(
-        description = "Runs one SQL query in a site's database, read-only (a role that may only read, inside a read-only transaction, stopped after 10 seconds); answers CSV with a header, at most 200 lines."
+        description = "Runs one SQL query in a site's database, read-only (a role that may only read, inside a read-only transaction, stopped after 10 seconds); columns named like secrets (password, hash, token, ..._token, secret..., ..._sealed, api_key) are not readable, so name the columns instead of *. Answers CSV with a header, at most 200 lines."
     )]
     async fn query_db(&self, Parameters(args): Parameters<QueryArgs>) -> ToolResult {
         let result = async {

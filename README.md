@@ -56,7 +56,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | --- | --- |
 | `list_sites`, `site_status`, `start`, `stop`, `restart`, `doctor`, `open_url` | as the commands of the same purpose |
 | `tail_logs` | the end of a site's api, admin, site, setup or tests log |
-| `query_db` | one query, read-only (role `deskread_<site>`, a read-only transaction, 10 seconds), CSV |
+| `query_db` | one query, read-only (role `deskread_<site>`, a read-only transaction, 10 seconds), CSV; columns named like secrets are not readable |
 | `snapshot`, `restore` | the database (`pg_dump`) and uploads, in `sites/<site>/snapshots/` |
 | `migrate`, `reset` | core's migrations, then the plugins' as the site starts again; a site set up again from empty |
 | `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), under SHADE's browser-test lock |
