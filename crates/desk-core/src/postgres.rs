@@ -46,6 +46,13 @@ fn check_identifier(name: &str) -> Result<()> {
         .ok_or_else(|| Error::new(format!("\"{name}\" is not a database name Desk makes")))
 }
 
+/// The role that reads a site's database for `query_db`: `deskread_<site>`, which no site's own role can be (theirs
+/// start with `desk_`).
+pub fn read_role(database: &str) -> Result<String> {
+    check_identifier(database)?;
+    Ok(database.replacen("desk_", "deskread_", 1))
+}
+
 fn check_password(password: &str) -> Result<()> {
     let ok = password.len() >= 32 && password.chars().all(|c| c.is_ascii_hexdigit());
     ok.then_some(())
@@ -207,12 +214,63 @@ impl Postgres {
         Ok(true)
     }
 
-    /// Removes a site's database and role.
+    /// Removes a site's database, its role and its read role.
     pub fn drop_database(&self, name: &str) -> Result<()> {
         check_identifier(name)?;
         self.sql(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE);"))?;
         self.sql(&format!("DROP ROLE IF EXISTS {name};"))?;
+        self.sql(&format!("DROP ROLE IF EXISTS {};", read_role(name)?))?;
         Ok(())
+    }
+
+    /// Makes the read role of a site's database, or gives it `password` (plans/d2-plan-2026-11-14.md, section 6): a
+    /// member of `pg_read_all_data` that may connect to that database alone, read-only by default, its statements
+    /// stopped after 10 seconds.
+    pub fn ensure_read_role(&self, database: &str, password: &str) -> Result<()> {
+        let role = read_role(database)?;
+        check_password(password)?;
+        let exists = self.sql(&format!("SELECT 1 FROM pg_roles WHERE rolname = '{role}';"))? == "1";
+        let verb = if exists { "ALTER" } else { "CREATE" };
+        self.sql(&format!(
+            "{verb} ROLE {role} LOGIN PASSWORD '{password}';\nGRANT pg_read_all_data TO {role};\nGRANT CONNECT ON DATABASE {database} TO {role};\nALTER ROLE {role} SET default_transaction_read_only = on;\nALTER ROLE {role} SET statement_timeout = '10s';"
+        ))?;
+        Ok(())
+    }
+
+    /// Runs one query in a site's database as its read role, inside `BEGIN READ ONLY` … `ROLLBACK`; its rows as CSV
+    /// with a header, cut after `max_lines` lines. The query goes to the server as one string (`psql -c`), so psql's
+    /// own backslash commands never run.
+    pub fn query(&self, database: &str, password: &str, sql: &str, max_lines: usize) -> Result<String> {
+        let role = read_role(database)?;
+        let sql = sql.trim();
+        if sql.is_empty() || sql.starts_with('\\') {
+            return Err(Error::new("A query is SQL; psql's own backslash commands are not run"));
+        }
+        let mut psql = self.program("psql");
+        psql.args([
+            "-h",
+            "127.0.0.1",
+            "-p",
+            &self.port.to_string(),
+            "-U",
+            &role,
+            "-d",
+            database,
+        ])
+        .args(["-X", "-q", "--csv", "-v", "ON_ERROR_STOP=1"])
+        .args(["-c", "BEGIN READ ONLY", "-c", sql, "-c", "ROLLBACK"])
+        .env("PGPASSWORD", password);
+        let rows = output(&mut psql, "the query")?;
+        // CSV's lines end with \r\n; `lines` takes either.
+        let lines: Vec<&str> = rows.lines().collect();
+        if lines.len() > max_lines {
+            return Ok(format!(
+                "{}\n(cut after {max_lines} of {} lines: add a LIMIT)",
+                lines[..max_lines].join("\n"),
+                lines.len()
+            ));
+        }
+        Ok(lines.join("\n"))
     }
 
     /// psql's, pg_dump's and pg_restore's arguments to reach a site's database as its own role.

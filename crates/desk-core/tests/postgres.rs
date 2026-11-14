@@ -3,7 +3,7 @@
 
 mod fixtures;
 
-use desk_core::postgres::{Postgres, bin_dir, database_name};
+use desk_core::postgres::{Postgres, bin_dir, database_name, read_role};
 use desk_core::secrets::random_hex;
 
 #[test]
@@ -48,5 +48,108 @@ fn a_cluster_with_a_database_per_site() {
     });
     postgres.stop().unwrap();
     assert!(!postgres.is_running());
+    result.unwrap();
+}
+
+/// Runs `sql` as `role` in `database`; its output, or psql's error.
+fn psql_as(postgres: &Postgres, role: &str, database: &str, password: &str, sql: &str) -> Result<String, String> {
+    let out = std::process::Command::new(bin_dir().join("psql"))
+        .args([
+            "-h",
+            "127.0.0.1",
+            "-p",
+            &postgres.port.to_string(),
+            "-U",
+            role,
+            "-d",
+            database,
+        ])
+        .args(["-X", "-q", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", sql])
+        .env("PGPASSWORD", password)
+        .output()
+        .unwrap();
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).to_string())
+    }
+}
+
+#[test]
+fn the_read_role_reads_its_sites_database_and_nothing_else() {
+    let installed = std::process::Command::new(bin_dir().join("initdb"))
+        .arg("--version")
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if !installed {
+        eprintln!("skipped: no PostgreSQL 18 installed");
+        return;
+    }
+    let dir = fixtures::TempDir::new();
+    let postgres = Postgres::with(bin_dir(), dir.path().join("postgres"), fixtures::free_port());
+    postgres.init().unwrap();
+    postgres.start().unwrap();
+    let result = std::panic::catch_unwind(|| {
+        let (blog, shop, read) = (
+            random_hex(24).unwrap(),
+            random_hex(24).unwrap(),
+            random_hex(24).unwrap(),
+        );
+        postgres.ensure_database("desk_blog", &blog).unwrap();
+        postgres.ensure_database("desk_shop", &shop).unwrap();
+        psql_as(
+            &postgres,
+            "desk_blog",
+            "desk_blog",
+            &blog,
+            "CREATE TABLE pages (title text); INSERT INTO pages SELECT 'page ' || n FROM generate_series(1, 5) n;",
+        )
+        .unwrap();
+        assert_eq!(read_role("desk_blog").unwrap(), "deskread_blog");
+        postgres.ensure_read_role("desk_blog", &read).unwrap();
+        // Twice is harmless.
+        postgres.ensure_read_role("desk_blog", &read).unwrap();
+
+        let rows = postgres
+            .query(
+                "desk_blog",
+                &read,
+                "SELECT title FROM pages ORDER BY title LIMIT 2",
+                200,
+            )
+            .unwrap();
+        assert_eq!(rows, "title\npage 1\npage 2");
+        let cut = postgres
+            .query("desk_blog", &read, "SELECT title FROM pages", 3)
+            .unwrap();
+        assert!(cut.ends_with("(cut after 3 of 6 lines: add a LIMIT)"), "{cut}");
+
+        // It may not write: in the read-only transaction, nor after ending it, nor by turning read-only off.
+        for write in [
+            "INSERT INTO pages VALUES ('x')",
+            "COMMIT; INSERT INTO pages VALUES ('x')",
+            "COMMIT; SET default_transaction_read_only = off; BEGIN; INSERT INTO pages VALUES ('x'); COMMIT",
+            "COMMIT; CREATE TABLE more (x int)",
+        ] {
+            assert!(postgres.query("desk_blog", &read, write, 200).is_err(), "{write}");
+        }
+        assert_eq!(
+            psql_as(&postgres, "desk_blog", "desk_blog", &blog, "SELECT count(*) FROM pages").unwrap(),
+            "5"
+        );
+        // psql's own commands never run.
+        assert!(postgres.query("desk_blog", &read, r"\! echo hi", 200).is_err());
+        // Another site's database is not its to connect to.
+        assert!(psql_as(&postgres, "deskread_blog", "desk_shop", &read, "SELECT 1").is_err());
+
+        postgres.drop_database("desk_blog").unwrap();
+        assert_eq!(
+            postgres
+                .sql("SELECT count(*) FROM pg_roles WHERE rolname = 'deskread_blog';")
+                .unwrap(),
+            "0"
+        );
+    });
+    postgres.stop().unwrap();
     result.unwrap();
 }

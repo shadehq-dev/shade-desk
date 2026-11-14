@@ -189,6 +189,9 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
             .map(|snapshot| snapshot.label)
             .collect();
         assert_eq!(labels, ["by hand", "before migrate", "before restore", "before reset"]);
+        // Its database, read through the read role.
+        assert_eq!(daemon.query("fake", "SELECT 1 AS one").await.unwrap(), "one\n1");
+        assert!(daemon.query("fake", "CREATE TABLE x (y int)").await.is_err());
 
         daemon.down("fake").await.unwrap();
         for port in 5650..5653 {

@@ -25,6 +25,8 @@ const APP_SECRET: &str = "APP_SECRET";
 const SETUP: &str = "SETUP";
 const BUILD_TOKEN: &str = "SHADE_API_TOKEN";
 const SEEDED: &str = "SEEDED";
+/// The password of the role `query_db` reads the database with.
+const READ_PASSWORD: &str = "READ_PASSWORD";
 /// The keys that follow the database: a snapshot keeps them, `forget_setup` drops them.
 const SETUP_KEYS: [&str; 3] = [SETUP, BUILD_TOKEN, SEEDED];
 
@@ -111,6 +113,11 @@ impl Stored {
         self.get(SETUP) == Some("done")
     }
 
+    /// The read role's password (`postgres::read_role`), made the first time.
+    pub fn read_password(&mut self) -> Result<String> {
+        self.get_or_generate(READ_PASSWORD, 24)
+    }
+
     pub fn database_password(&self) -> Option<&str> {
         self.get(DATABASE_PASSWORD)
     }
@@ -147,7 +154,7 @@ impl Values {
             database_url: postgres.url(&database_name(&site.name), &database_password),
             redis_url: valkey.url(site.slot)?,
             app_secret,
-            dev_plugins: site.kind.dev_plugins(&site.folder)?.join(","),
+            dev_plugins: dev_plugins(site)?,
             uploads: uploads_dir(home, &site.name),
             plugin_packages: dir.join("plugin-packages"),
             logs: home.logs_dir(&site.name),
@@ -356,6 +363,13 @@ impl Values {
         )?;
         stored.set(SEEDED, "done")
     }
+}
+
+/// `SHADE_DEV_PLUGINS`: the site's own plugin folders (`Kind::dev_plugins`), then those linked to it.
+pub fn dev_plugins(site: &Site) -> Result<String> {
+    let mut plugins = site.kind.dev_plugins(&site.folder)?;
+    plugins.extend(site.plugins.iter().map(|folder| folder.display().to_string()));
+    Ok(plugins.join(","))
 }
 
 /// Where a site's uploaded files are (`STORAGE_LOCAL_ROOT`).

@@ -315,6 +315,41 @@ impl Daemon {
         }
     }
 
+    /// One read-only query in a site's database, as its read role (`Postgres::query`); at most 200 lines back.
+    pub async fn query(&self, name: &str, sql: &str) -> Result<String> {
+        let site = self.site(name)?;
+        if !Stored::load(&self.home, name)?.is_set_up() {
+            return Err(Error::new(format!(
+                "{name} is not set up yet: it has no database to read"
+            )));
+        }
+        self.services_up().await?;
+        let (home, postgres, sql) = (self.home.clone(), self.postgres.clone(), sql.to_string());
+        blocking(move || {
+            let database = crate::postgres::database_name(&site.name);
+            let password = Stored::load(&home, &site.name)?.read_password()?;
+            postgres.ensure_read_role(&database, &password)?;
+            postgres.query(&database, &password, &sql, 200)
+        })
+        .await
+    }
+
+    /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_PLUGINS`, or takes it out; a running site is
+    /// started again to load it.
+    pub async fn link_plugin(self: &Arc<Daemon>, name: &str, folder: &Path, linked: bool) -> Result<SiteState> {
+        {
+            let mut registry = self.registry.lock().expect("registry");
+            registry.link(name, folder, linked)?;
+            registry.save(&self.home.sites_file())?;
+        }
+        if self.is_running(name) {
+            self.down(name).await?;
+            self.up(name).await
+        } else {
+            Ok(self.state_of(name))
+        }
+    }
+
     /// A snapshot, then core's migrations; a running site is started again, so its plugins' migrations run too (they
     /// run when the API starts).
     pub async fn migrate(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
@@ -731,6 +766,17 @@ impl Daemon {
                 .restore(name, id)
                 .await
                 .and_then(|state| Ok(serde_json::to_value(state)?)),
+            (&Method::POST, ["sites", name, "query"]) => match serde_json::from_slice::<QueryRequest>(&body) {
+                Ok(request) => self.query(name, &request.sql).await.map(serde_json::Value::String),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::POST, ["sites", name, "plugins"]) => match serde_json::from_slice::<LinkRequest>(&body) {
+                Ok(request) => self
+                    .link_plugin(name, &request.folder, request.linked)
+                    .await
+                    .and_then(|state| Ok(serde_json::to_value(state)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
             (&Method::POST, ["sites", name, "migrate"]) => self
                 .migrate(name)
                 .await
@@ -766,6 +812,18 @@ impl Daemon {
 pub struct AddRequest {
     pub folder: PathBuf,
     pub name: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct QueryRequest {
+    pub sql: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LinkRequest {
+    pub folder: PathBuf,
+    /// False takes the folder out again.
+    pub linked: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
