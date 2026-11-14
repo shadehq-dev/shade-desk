@@ -5,16 +5,13 @@
 use crate::command::{output, output_with_input, quiet};
 use crate::error::Context;
 use crate::home::Home;
-use crate::http;
 use crate::layout::Kind;
 use crate::postgres::{Postgres, database_name};
 use crate::process::{Spec, node_bin};
 use crate::registry::Site;
 use crate::valkey::Valkey;
 use crate::{Error, Result, env_file, ports, secrets};
-use hyper::{Method, StatusCode};
 use std::path::PathBuf;
-use std::time::Duration;
 
 /// The admin every site gets; its password is generated and kept in the site's `.env` only.
 pub const ADMIN_EMAIL: &str = "admin@example.org";
@@ -234,7 +231,7 @@ impl Values {
         ))
     }
 
-    /// The frontend (`astro dev`), for a site that has one. Its build token is made at the first start (`ensure_token`).
+    /// The frontend (`astro dev`), for a site that has one, with the build token made at setup (`build_token`).
     pub fn frontend(&self, stored: &Stored) -> Result<Option<Spec>> {
         let Some(dir) = self.site.kind.frontend_dir(&self.site.folder) else {
             return Ok(None);
@@ -280,12 +277,44 @@ impl Values {
             Ok(said) => said.clone(),
             Err(error) => error.0.clone(),
         };
+        self.log_step(what, &said)?;
+        result.map(|_| ())
+    }
+
+    /// Adds a step and what it said to the site's `setup.log`.
+    fn log_step(&self, what: &str, said: &str) -> Result<()> {
         let log = self.logs.join("setup.log");
         std::fs::create_dir_all(&self.logs)?;
         let mut text = std::fs::read_to_string(&log).unwrap_or_default();
         text.push_str(&format!("[shade-desk] {what}\n{said}\n"));
         std::fs::write(log, text)?;
-        result.map(|_| ())
+        Ok(())
+    }
+
+    /// The frontend's build token, made for the site's admin with SHADE's `create-token` console command (no sign-in,
+    /// no API needed). The token is captured from its stdout and never logged.
+    fn build_token(&self) -> Result<String> {
+        let what = "the frontend's build token (create-token)";
+        let api = self.shade_dir.join("apps/api");
+        if !api.join("src/console/create-token.ts").is_file() {
+            return Err(Error::new(format!(
+                "{} has no create-token console command: update its SHADE checkout",
+                self.shade_dir.display()
+            )));
+        }
+        let mut command = quiet("node");
+        command
+            .args(["src/console/create-token.ts", "--email", ADMIN_EMAIL, "--kind", "build"])
+            .args(["--name", "Shade Desk frontend", "--stdout"])
+            .current_dir(api)
+            .envs(self.shade_env());
+        let result = output(&mut command, what);
+        self.log_step(what, if result.is_ok() { "made" } else { "failed" })?;
+        let token = result?;
+        if !token.starts_with("shd_") || token.contains(char::is_whitespace) {
+            return Err(Error::new("create-token printed something other than a token"));
+        }
+        Ok(token)
     }
 
     /// The workspace's sample site (`scripts/screenshots/sample.mjs`: Voorbeeld, a made-up bicycle repair shop, with the
@@ -453,64 +482,9 @@ pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey:
         values.shade_env(),
         Some(&format!("{admin_password}\n")),
     )?;
+    if values.site.kind.frontend_dir(&values.site.folder).is_some() {
+        let token = values.build_token()?;
+        stored.set(BUILD_TOKEN, &token)?;
+    }
     stored.set(SETUP, "done")
-}
-
-/// Makes the frontend's build token once the API answers, when the site has a frontend and none yet: signs in as the
-/// admin and asks the API for a `build` token.
-pub async fn ensure_token(values: &Values, stored: &mut Stored) -> Result<()> {
-    if values.site.kind == Kind::Shade || stored.build_token().is_some() {
-        return Ok(());
-    }
-    let password = admin_password(&values.site)?;
-    let wait = Duration::from_secs(30);
-    let login = serde_json::json!({ "email": ADMIN_EMAIL, "password": password });
-    let response = http::request(
-        Method::POST,
-        values.ports.api,
-        "/api/auth/login",
-        &[],
-        Some(&login),
-        wait,
-    )
-    .await?;
-    if response.status != StatusCode::OK {
-        return Err(Error::new(format!(
-            "signing in as the site's admin answered {}",
-            response.status
-        )));
-    }
-    let cookies: Vec<String> = response
-        .headers
-        .get_all("set-cookie")
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .filter_map(|value| value.split(';').next())
-        .map(str::to_string)
-        .collect();
-    if cookies.is_empty() {
-        return Err(Error::new("signing in as the site's admin gave no session"));
-    }
-    let cookie = cookies.join("; ");
-    let body = serde_json::json!({ "name": "Shade Desk frontend", "kind": "build" });
-    let response = http::request(
-        Method::POST,
-        values.ports.api,
-        "/api/tokens",
-        &[("cookie", &cookie)],
-        Some(&body),
-        wait,
-    )
-    .await?;
-    if response.status != StatusCode::CREATED {
-        return Err(Error::new(format!(
-            "making the build token answered {}",
-            response.status
-        )));
-    }
-    let json: serde_json::Value = serde_json::from_slice(&response.body)?;
-    let token = json["raw"]
-        .as_str()
-        .ok_or_else(|| Error::new("the API's answer has no token"))?;
-    stored.set(BUILD_TOKEN, token)
 }
