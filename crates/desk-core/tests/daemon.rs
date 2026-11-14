@@ -26,12 +26,17 @@ async fn sites_are_added_kept_and_removed() {
     assert_eq!((status[0].name.as_str(), status[0].state), ("blog", State::Stopped));
     assert_eq!(status[0].admin_url, "http://admin.blog.localhost:4780");
     assert_eq!(status[0].frontend_url, None);
+    // The site's folder gets Desk's MCP server and section.
+    assert!(dir.path().join("blog/.mcp.json").is_file());
+    assert!(dir.path().join("blog/CLAUDE.local.md").is_file());
 
     // A new daemon reads the registry back.
     let again = Daemon::new(Home::at(dir.path().join("home"))).unwrap();
     assert_eq!(again.status()[0].name, "blog");
     again.remove("blog", false).await.unwrap();
     assert!(again.status().is_empty());
+    assert!(!dir.path().join("blog/.mcp.json").exists());
+    assert!(!dir.path().join("blog/CLAUDE.local.md").exists());
     assert!(again.remove("blog", false).await.is_err());
 }
 

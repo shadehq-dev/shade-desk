@@ -1,6 +1,7 @@
 //! Shade Desk's daemon: the sites it knows, their databases and Valkey numbers, their processes and logs, and the
 //! `.localhost` proxy in front of them (plans/d1-plan-2026-11-14.md).
 
+pub mod agent;
 pub mod command;
 pub mod daemon;
 pub mod doctor;
