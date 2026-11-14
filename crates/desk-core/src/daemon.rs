@@ -383,10 +383,6 @@ impl Daemon {
         }
         self.message(&site.name, "starting the API");
         self.start_one(site, run, values.api(), api, "/health").await?;
-        if site.kind.frontend_dir(&site.folder).is_some() {
-            self.message(&site.name, "making the frontend's build token");
-            site::ensure_token(&values, &mut stored).await?;
-        }
         // Before the frontend starts: it reads which plugins have site parts when it starts.
         self.message(&site.name, "adding the sample site");
         let (seed_values, mut seed_stored) = (values.clone(), stored.clone());

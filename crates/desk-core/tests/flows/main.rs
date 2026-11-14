@@ -32,13 +32,19 @@ fn fake_workspace(folder: &Path) {
         "shade/apps/api/src/server.ts",
         &server(
             "process.env.PORT",
-            "  if (req.url === '/health') { res.writeHead(200).end('{\"ok\":true}'); return }\n  if (req.url === '/api/auth/login') { res.writeHead(200, { 'set-cookie': 'shade.session_token=s; Path=/' }).end('{}'); return }\n  if (req.url === '/api/tokens' && req.headers.cookie === 'shade.session_token=s') { res.writeHead(201).end('{\"raw\":\"shd_test\"}'); return }\n  res.writeHead(404).end()",
+            "  if (req.url === '/health') { res.writeHead(200).end('{\"ok\":true}'); return }\n  res.writeHead(404).end()",
         ),
     );
     write(
         folder,
         "shade/apps/api/src/console/create-admin.ts",
         "process.stdin.resume()\nprocess.stdin.on('end', () => process.exit(0))\n",
+    );
+    // SHADE's create-token: a build token for the admin, printed only with --stdout.
+    write(
+        folder,
+        "shade/apps/api/src/console/create-token.ts",
+        "const a = process.argv.join(' ')\nif (!process.env.DATABASE_URL || !a.includes('--email admin@example.org --kind build') || !a.includes('--stdout')) process.exit(1)\nconsole.log('shd_test')\n",
     );
     write(
         folder,
