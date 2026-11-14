@@ -14,11 +14,12 @@ pub mod logs;
 pub mod plugins;
 pub mod startup;
 pub mod table;
+pub mod tray;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
 
 use api::Desk;
@@ -46,6 +47,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         // Where the window was and how big.
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -53,6 +55,13 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(commands.invoke_handler())
+        // Closing the window hides it: the tray keeps the app, and the daemon and the sites run on regardless.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .setup(|app| {
             let home = desk_core::home::Home::from_env().map_err(|error| error.to_string())?;
             let program = startup::desk_program(&std::env::current_exe()?);
@@ -69,6 +78,12 @@ pub fn run() {
                 program,
             });
             app.manage(desk.clone());
+            tray::start(app.handle(), &link.live())?;
+            let handle = app.handle().clone();
+            link.observe(Box::new(move |before, after| {
+                tray::refresh(&handle, after);
+                alert(&handle, before, after);
+            }));
             tauri::async_runtime::spawn(link.follow());
             #[cfg(debug_assertions)]
             devbridge::start(desk, events);
@@ -84,6 +99,36 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("the app could not start");
+}
+
+/// An agent's action waiting for a yes brings the window to the front; it and a site that failed are also said in a
+/// notification while the window is hidden.
+fn alert(app: &tauri::AppHandle, before: &live::Live, after: &live::Live) {
+    use tauri_plugin_notification::NotificationExt;
+    let visible = app
+        .get_webview_window("main")
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(false);
+    let notify = |title: String, body: String| {
+        let _ = app.notification().builder().title(title).body(body).show();
+    };
+    for confirmation in after.new_confirmations(before) {
+        if !visible {
+            notify(
+                format!("An agent asks to {} {}", confirmation.action, confirmation.site),
+                format!("Type {} in Shade Desk to confirm it.", confirmation.site),
+            );
+        }
+        tray::show(app);
+    }
+    if !visible {
+        for site in after.newly_failed(before) {
+            notify(
+                format!("{} failed", site.name),
+                site.message.clone().unwrap_or_default(),
+            );
+        }
+    }
 }
 
 /// The smallest window, which every screen is checked at.

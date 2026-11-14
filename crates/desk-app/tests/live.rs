@@ -102,3 +102,30 @@ fn a_snapshot_changes_nothing_shown_and_a_lost_daemon_forgets_everything() {
     );
     assert!(live.sites.is_empty());
 }
+
+#[test]
+fn says_which_sites_failed_and_which_confirmations_are_new() {
+    let mut before = Live::default();
+    before.apply(Event::Sites {
+        sites: vec![
+            site("blog", daemon::State::Failed),
+            site("shop", daemon::State::Starting),
+        ],
+        confirmations: vec![confirmation("1", "blog")],
+    });
+    let mut after = before.clone();
+    after.apply(Event::Site {
+        site: site("shop", daemon::State::Failed),
+    });
+    after.apply(Event::Confirm {
+        confirmation: confirmation("2", "shop"),
+    });
+    let failed: Vec<_> = after
+        .newly_failed(&before)
+        .iter()
+        .map(|site| site.name.as_str())
+        .collect();
+    assert_eq!(failed, ["shop"], "blog had failed already");
+    let asked: Vec<_> = after.new_confirmations(&before).iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(asked, ["2"]);
+}
