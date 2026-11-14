@@ -69,7 +69,8 @@ shade-desk list
   `pnpm dev:check` there.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.
 
-Desk's data (registry, Postgres, logs) is in `%LOCALAPPDATA%\shade-desk`, or `SHADE_DESK_HOME`.
+Desk's data (registry, Postgres, logs) is in `%LOCALAPPDATA%\shade-desk`, or `SHADE_DESK_HOME`. Each data folder has
+its own Valkey container, `shade-desk-valkey-<hash of the folder>`; one daemon runs at a time (they share the ports).
 
 ## Agents
 
