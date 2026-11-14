@@ -114,7 +114,10 @@ pub async fn serve(listener: TcpListener, router: Router) -> Result<()> {
     }
 }
 
-async fn forward(mut request: Request<Incoming>, router: Router) -> std::result::Result<Response<Body>, hyper::Error> {
+pub async fn forward(
+    mut request: Request<Incoming>,
+    router: Router,
+) -> std::result::Result<Response<Body>, hyper::Error> {
     let port = match router(&host_name(&request)) {
         Route::Port(port) => port,
         Route::Page(status, html) => return Ok(page(status, html)),

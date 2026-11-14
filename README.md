@@ -79,6 +79,11 @@ shade-desk list
   Docker Desktop has no gVisor, so untrusted services run in plain containers (still without capabilities, on a
   read-only root, an internal network and the egress proxy). The host names containers after the service alone, so
   one site at a time has it.
+- `shade-desk share <site> on|off` gives a running site's frontend (never its admin) a public address through a
+  Cloudflare quick tunnel (no account), behind a password Desk generates and prints for you to pass on. It stops when
+  switched off, when the site stops, or after eight hours. `cloudflared` (2026.10.7) is downloaded into Desk's data
+  folder the first time and checked against the release's SHA-256. Pages that load media from the site's admin or
+  `files.` address show them only on this machine.
 - `shade-desk doctor` checks the tools, Desk's parts and every running site; `--dev-check <site>` also runs SHADE's
   `pnpm dev:check` there.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.

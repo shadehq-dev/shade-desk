@@ -20,6 +20,7 @@ pub mod proxy;
 pub mod registry;
 pub mod secrets;
 pub mod services;
+pub mod share;
 pub mod site;
 pub mod snapshot;
 pub mod sse;

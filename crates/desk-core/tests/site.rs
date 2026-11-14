@@ -132,6 +132,7 @@ fn every_process_gets_the_sites_own_values() {
             files: 5505,
             files_console: 5506,
             services: 5507,
+            share: 5508,
         }
     );
 
