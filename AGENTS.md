@@ -9,7 +9,8 @@ Every change in this repo follows the engineering principles in `engineering-pri
   (Rust instead of TypeScript, the ports, the data folder). Read both before proposing a change of direction.
 - Ask before adding a crate. The approved ones are pinned in the root `Cargo.toml`.
 - Tests: Rust's `tests/` folder of each crate plays the role of the principles' `test/` tree, one file per module
-  (`src/ports.rs` is tested by `tests/ports.rs`); helpers only tests use go in `tests/fixtures/`.
+  (`src/ports.rs` is tested by `tests/ports.rs`); helpers only tests use go in `tests/fixtures/`. Tests of a whole
+  flow (the daemon running a fake site) go in `tests/flows/`, declared in the crate's `Cargo.toml`.
 - Desk never touches SHADE's development or test resources: not ports 4310 to 4343 nor the same 100 to 900 higher
   (SHADE's test slots), not 3000, 4000, 4321, 5431 to 5433, 6379 or 6380, not the databases `shade`, `shade_test_*`, `*_e2e` or `*_site`. Its own are listed in the D1 plan.
 - A generated password is written to the site's `.env` only, never printed.

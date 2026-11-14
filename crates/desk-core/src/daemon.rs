@@ -111,15 +111,23 @@ fn escape(text: &str) -> String {
 }
 
 impl Daemon {
+    /// The daemon of Desk's data folder `home`, with Desk's own Postgres and Valkey.
     pub fn new(home: Home) -> Result<Daemon> {
+        let postgres = Postgres::new(home.postgres_dir());
+        let valkey = Valkey::new(home.root().join("valkey"));
+        Daemon::with(home, postgres, valkey)
+    }
+
+    /// A daemon with the Postgres and Valkey given (the tests run their own, on ports of their own).
+    pub fn with(home: Home, postgres: Postgres, valkey: Valkey) -> Result<Daemon> {
         let registry = Registry::load(&home.sites_file())?;
         let mut states = HashMap::new();
         for site in &registry.sites {
             states.insert(site.name.clone(), Daemon::stopped(site));
         }
         Ok(Daemon {
-            postgres: Postgres::new(home.postgres_dir()),
-            valkey: Valkey::new(home.root().join("valkey")),
+            postgres,
+            valkey,
             registry: Mutex::new(registry),
             states: Mutex::new(states),
             runs: Mutex::new(HashMap::new()),
