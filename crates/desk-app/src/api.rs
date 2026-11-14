@@ -4,7 +4,7 @@
 //! it, and a site the daemon does not know is refused before anything is asked of the daemon.
 
 use crate::link::Link;
-use crate::live::{Live, ShareInfo, Site, Snapshot};
+use crate::live::{Client, Live, Pulled, Pushed, RemoteApp, RemoteInfo, ShareInfo, Site, Snapshot};
 use crate::plugins::Plugins;
 use crate::table::Table;
 use hyper::Method;
@@ -268,6 +268,68 @@ commands! {
         let site = self::site(&desk, &site)?;
         let link = site.share.ok_or_else(|| format!("{} is not shared.", site.name))?;
         shade_desk::browser::open(&link.url).map_err(|error| error.to_string())
+    }
+    /// The clients Desk pulls from and pushes to (never their tokens).
+    fn clients(desk) -> Vec<Client> {
+        let answer = desk.link.call(Method::GET, "/clients", None).await?;
+        serde_json::from_value::<Vec<desk_core::clients::Client>>(answer).map(|clients| clients.into_iter().map(Client::from).collect()).map_err(|error| error.to_string())
+    }
+    /// Adds a client once its Coolify takes the token; the token is kept by the daemon and never given back.
+    fn add_client(desk, name: String, coolify: String, ssh: String, token: String) -> () {
+        let name = name.trim().to_string();
+        desk_core::clients::check_name(&name).map_err(|error| error.to_string())?;
+        let body = serde_json::json!({ "name": name, "coolify": coolify, "ssh": ssh, "token": token });
+        desk.link.call(Method::POST, "/clients", Some(&body)).await.map(|_| ())
+    }
+    /// Forgets a client and its token (refused while a site is linked to it).
+    fn remove_client(desk, name: String) -> () {
+        desk_core::clients::check_name(&name).map_err(|error| error.to_string())?;
+        desk.link.call(Method::DELETE, &format!("/clients/{name}"), None).await.map(|_| ())
+    }
+    /// A client's Coolify applications.
+    fn client_apps(desk, name: String) -> Vec<RemoteApp> {
+        desk_core::clients::check_name(&name).map_err(|error| error.to_string())?;
+        let answer = desk.link.call(Method::GET, &format!("/clients/{name}/apps"), None).await?;
+        serde_json::from_value::<Vec<desk_core::coolify::App>>(answer).map(|apps| apps.into_iter().map(RemoteApp::from).collect()).map_err(|error| error.to_string())
+    }
+    /// A site's linked application as Coolify describes it now.
+    fn remote(desk, site: String) -> RemoteInfo {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::GET, &format!("/sites/{}/remote", site.name), None).await?;
+        let info = serde_json::from_value::<desk_core::daemon::RemoteInfo>(answer).map_err(|error| error.to_string())?;
+        Ok(RemoteInfo { client: info.client.into(), app: info.app.into() })
+    }
+    /// Links a site to a client's application, or unlinks it (both left out).
+    fn link_remote(desk, site: String, client: Option<String>, app: Option<String>) -> () {
+        let site = self::site(&desk, &site)?;
+        let body = match (client, app) {
+            (Some(client), Some(app)) => serde_json::json!({ "client": client, "app": app }),
+            (None, None) => serde_json::Value::Null,
+            _ => return Err("Name the client and its application, or neither.".into()),
+        };
+        desk.link.call(Method::POST, &format!("/sites/{}/remote", site.name), Some(&body)).await.map(|_| ())
+    }
+    /// Pull: the client's content and settings into the site, only with the client's name typed. Minutes.
+    fn pull(desk, site: String, typed: String) -> Pulled {
+        let site = self::site(&desk, &site)?;
+        let remote = site.remote.as_ref().ok_or_else(|| format!("{} is linked to no client's application.", site.name))?;
+        if typed.trim() != remote.client {
+            return Err("The name typed is not the client's.".into());
+        }
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/pull", site.name), Some(&serde_json::json!({}))).await?;
+        let pulled = serde_json::from_value::<desk_core::daemon::Pulled>(answer).map_err(|error| error.to_string())?;
+        Ok(Pulled { file: pulled.file.to_string_lossy().into_owned(), switched_on: pulled.switched_on, notes: pulled.notes })
+    }
+    /// Push: the client's Coolify deploys the linked application, only with the client's name typed.
+    fn push(desk, site: String, typed: String) -> Pushed {
+        let site = self::site(&desk, &site)?;
+        let remote = site.remote.as_ref().ok_or_else(|| format!("{} is linked to no client's application.", site.name))?;
+        if typed.trim() != remote.client {
+            return Err("The name typed is not the client's.".into());
+        }
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/push", site.name), None).await?;
+        let pushed = serde_json::from_value::<desk_core::daemon::Pushed>(answer).map_err(|error| error.to_string())?;
+        Ok(Pushed { app: pushed.app.into(), deployment: pushed.deploy.deployment_uuid })
     }
     /// The editors found on this machine (Visual Studio Code, Cursor, Zed…), by name.
     fn editors(_desk) -> Vec<String> {
