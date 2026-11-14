@@ -10,7 +10,7 @@ use crate::registry::{Registry, Service, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
-use crate::{Error, Result, agent, http, logs, ports, secrets, services, sse};
+use crate::{Error, Result, agent, http, logs, ports, secrets, services, share, sse};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -69,6 +69,33 @@ pub struct SiteState {
     /// The services switched on for it (plans/d4-plan-2026-11-14.md).
     #[serde(default)]
     pub services: Vec<Service>,
+    /// Its share link while it is on: where, and until when; never its password.
+    #[serde(default)]
+    pub share: Option<ShareLink>,
+}
+
+/// A site's share link as everyone may see it (plans/d5-plan-2026-11-14.md, section 3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareLink {
+    pub url: String,
+    /// `2026-11-14T23:30:12Z`.
+    pub expires_at: String,
+}
+
+/// A share link with its password, for the developer who switched it on (the control API's token only).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShareInfo {
+    pub url: String,
+    pub expires_at: String,
+    /// What the browser asks for, with the user name `share`.
+    pub password: String,
+}
+
+/// A running share: its tunnel, its listener and its end.
+struct Share {
+    info: ShareInfo,
+    tunnel: tokio::process::Child,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
 /// The actions an agent's request may be held for in the app (`Daemon::ask`).
@@ -157,6 +184,8 @@ pub struct Daemon {
     confirmations: Mutex<HashMap<String, (Confirmation, tokio::sync::oneshot::Sender<bool>)>>,
     /// This program, which a site's `.mcp.json` starts as its MCP server (`agent::write`).
     exe: PathBuf,
+    /// The share links switched on, by site.
+    shares: tokio::sync::Mutex<HashMap<String, Share>>,
 }
 
 /// Whether a process that answered `status` is up: the API once its health is 200; the admin and the frontend on any
@@ -217,6 +246,7 @@ impl Daemon {
             exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("shade-desk")),
             events: tokio::sync::broadcast::channel(256).0,
             confirmations: Mutex::new(HashMap::new()),
+            shares: tokio::sync::Mutex::new(HashMap::new()),
             home,
         })
     }
@@ -234,6 +264,7 @@ impl Daemon {
                 .map(|_| site::frontend_url(&site.name)),
             processes: Vec::new(),
             services: site.services.clone(),
+            share: None,
         }
     }
 
@@ -886,6 +917,139 @@ impl Daemon {
         Ok(warning)
     }
 
+    /// The site's share link with its password, while it is on.
+    pub async fn share_info(&self, name: &str) -> Result<Option<ShareInfo>> {
+        self.site(name)?;
+        Ok(self.shares.lock().await.get(name).map(|share| share.info.clone()))
+    }
+
+    /// Switches a site's share link on (it runs, with a frontend) or off (plans/d5-plan-2026-11-14.md, section 3).
+    pub async fn share(self: &Arc<Daemon>, name: &str, on: bool) -> Result<Option<ShareInfo>> {
+        let site = self.site(name)?;
+        if !on {
+            self.unshare(name).await;
+            return Ok(None);
+        }
+        if let Some(share) = self.shares.lock().await.get(name) {
+            return Ok(Some(share.info.clone()));
+        }
+        let state = self.state_of(name);
+        let frontend = state
+            .processes
+            .iter()
+            .find(|process| process.name == "site")
+            .map(|process| process.port);
+        let Some(frontend) = frontend.filter(|_| state.state == State::Running) else {
+            return Err(Error::new(format!(
+                "{name} shares its frontend only while it runs with one: shade-desk up {name}"
+            )));
+        };
+        let home = self.home.clone();
+        let binary = blocking(move || share::ensure_binary(&home)).await?;
+        let password = secrets::random_hex(12)?;
+        let port = Ports::of(&site).share;
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .map_err(|error| Error::new(format!("Port {port} of {name}'s share is taken: {error}")))?;
+        let server = tokio::spawn({
+            let expected = share::expected_header(&password);
+            async move {
+                let _ = share::serve(listener, frontend, expected).await;
+            }
+        });
+        let mut command = tokio::process::Command::from(crate::command::quiet(&binary));
+        command
+            .args([
+                "tunnel",
+                "--no-autoupdate",
+                "--url",
+                &format!("http://127.0.0.1:{port}"),
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        let mut tunnel = match command.spawn() {
+            Ok(tunnel) => tunnel,
+            Err(error) => {
+                server.abort();
+                return Err(Error::new(format!("cloudflared did not start: {error}")));
+            }
+        };
+        let stderr = tunnel.stderr.take().expect("piped");
+        let log = self.home.logs_dir(name).join("share.log");
+        let (found_tx, found_rx) = tokio::sync::oneshot::channel();
+        let reader = tokio::spawn(async move {
+            use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+            let _ = tokio::fs::create_dir_all(log.parent().expect("a folder")).await;
+            let mut file = tokio::fs::File::create(&log).await.ok();
+            let mut lines = BufReader::new(stderr).lines();
+            let mut found = Some(found_tx);
+            while let Ok(Some(line)) = lines.next_line().await {
+                if let Some(file) = file.as_mut() {
+                    let _ = file.write_all(line.as_bytes()).await;
+                    let _ = file.write_all(b"\n").await;
+                    let _ = file.flush().await;
+                }
+                if let Some(url) = share::tunnel_url(&line)
+                    && let Some(found) = found.take()
+                {
+                    let _ = found.send(url);
+                }
+            }
+        });
+        let url = match tokio::time::timeout(Duration::from_secs(60), found_rx).await {
+            Ok(Ok(url)) => url,
+            _ => {
+                let _ = tunnel.kill().await;
+                server.abort();
+                reader.abort();
+                return Err(Error::new(format!(
+                    "cloudflared gave no address within a minute (shade-desk logs {name} share)"
+                )));
+            }
+        };
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+            + share::LIFETIME.as_secs();
+        let expires_at = snapshot::id_and_time(seconds).1;
+        let timer = tokio::spawn({
+            let (daemon, name) = (self.clone(), name.to_string());
+            async move {
+                tokio::time::sleep(share::LIFETIME).await;
+                daemon.unshare(&name).await;
+            }
+        });
+        let info = ShareInfo {
+            url: url.clone(),
+            expires_at: expires_at.clone(),
+            password,
+        };
+        self.shares.lock().await.insert(
+            name.to_string(),
+            Share {
+                info: info.clone(),
+                tunnel,
+                tasks: vec![server, reader, timer],
+            },
+        );
+        self.set_state(name, |state| state.share = Some(ShareLink { url, expires_at }));
+        Ok(Some(info))
+    }
+
+    /// Ends a site's share link, if it has one: the tunnel, the listener and its timer.
+    async fn unshare(&self, name: &str) {
+        let share = self.shares.lock().await.remove(name);
+        if let Some(mut share) = share {
+            let _ = share.tunnel.kill().await;
+            for task in share.tasks {
+                task.abort();
+            }
+            self.set_state(name, |state| state.share = None);
+        }
+    }
+
     /// Stops the site's service containers (`services::stop`).
     async fn stop_services(&self, site: &Site) -> Result<()> {
         let (home, site) = (self.home.clone(), site.clone());
@@ -1025,6 +1189,7 @@ impl Daemon {
 
     pub async fn down(&self, name: &str) -> Result<SiteState> {
         let site = self.site(name)?;
+        self.unshare(name).await;
         let lock = self.run_lock(name);
         let mut run = lock.lock().await;
         stop_all(&mut run).await;
@@ -1201,6 +1366,17 @@ impl Daemon {
                 .and_then(|state| Ok(serde_json::to_value(state)?)),
             (&Method::POST, ["sites", name, "query"]) => match serde_json::from_slice::<QueryRequest>(&body) {
                 Ok(request) => self.query(name, &request.sql).await.map(serde_json::Value::String),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::GET, ["sites", name, "share"]) => self
+                .share_info(name)
+                .await
+                .and_then(|info| Ok(serde_json::to_value(info)?)),
+            (&Method::POST, ["sites", name, "share"]) => match serde_json::from_slice::<SwitchRequest>(&body) {
+                Ok(request) => self
+                    .share(name, request.on)
+                    .await
+                    .and_then(|info| Ok(serde_json::to_value(info)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
             (&Method::POST, ["sites", name, "plugins"]) => match serde_json::from_slice::<LinkRequest>(&body) {

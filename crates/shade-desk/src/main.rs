@@ -66,7 +66,7 @@ enum Command {
     /// A site's logs: the last lines, or following them.
     Logs {
         site: String,
-        /// api, admin, site, setup or tests; all of them when left out.
+        /// api, admin, site, setup, tests or share; all of them when left out.
         process: Option<String>,
         #[arg(short, long)]
         follow: bool,
@@ -87,6 +87,13 @@ enum Command {
         /// For services: the shade-services checkout its image is built from, until it is released (named once).
         #[arg(long)]
         checkout: Option<PathBuf>,
+    },
+    /// A public link to a running site's frontend (never its admin), through a Cloudflare quick tunnel, behind a
+    /// password; it stops when switched off, when the site stops, or after eight hours. Without on or off, shows it.
+    Share {
+        site: String,
+        #[arg(value_parser = ["on", "off"])]
+        state: Option<String>,
     },
     /// Opens a site's frontend, or its admin, in the browser.
     Open {
@@ -323,6 +330,29 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             .await?;
             println!("{service} is {state} for {site}");
             print_site(&serde_json::from_value(value)?);
+        }
+        Command::Share { site, state } => {
+            let value = match state.as_deref() {
+                Some(state) => {
+                    if state == "on" {
+                        println!("Opening a tunnel for {site} (the first time, cloudflared is downloaded)…");
+                    }
+                    let body = serde_json::json!({ "on": state == "on" });
+                    client::call(&home, Method::POST, &format!("/sites/{site}/share"), Some(&body)).await?
+                }
+                None => client::call(&home, Method::GET, &format!("/sites/{site}/share"), None).await?,
+            };
+            match serde_json::from_value::<Option<desk_core::daemon::ShareInfo>>(value)? {
+                // The password is for the people the developer shares the link with; Desk keeps it nowhere else.
+                Some(share) => println!(
+                    "{site} is shared at {} (a new link answers after a few seconds)\nuser: {}   password: {}\nuntil {} (shade-desk share {site} off ends it sooner)",
+                    share.url,
+                    desk_core::share::USER,
+                    share.password,
+                    share.expires_at
+                ),
+                None => println!("{site} is not shared"),
+            }
         }
         Command::Open { site, part } => {
             let sites = sites_of(&client::call(&home, Method::GET, "/status", None).await?)?;

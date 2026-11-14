@@ -52,6 +52,8 @@ pub struct Ports {
     pub files_console: u16,
     /// shade-services' API.
     pub services: u16,
+    /// The share link's listener (`share`), which the tunnel reaches.
+    pub share: u16,
 }
 
 impl Ports {
@@ -66,6 +68,7 @@ impl Ports {
             files: first + 5,
             files_console: first + 6,
             services: first + 7,
+            share: first + 8,
         }
     }
 }
