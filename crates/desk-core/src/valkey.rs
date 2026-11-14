@@ -58,6 +58,11 @@ impl Valkey {
         }
     }
 
+    /// Whether Desk's container exists, running or not.
+    pub fn exists(&self) -> Result<bool> {
+        Ok(self.state()?.is_some())
+    }
+
     /// Starts the container, making it first when there is none, and waits until Valkey answers.
     pub fn start(&self) -> Result<()> {
         match self.state()?.as_deref() {

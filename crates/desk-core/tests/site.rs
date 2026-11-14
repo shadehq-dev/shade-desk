@@ -120,3 +120,47 @@ fn the_admin_password_lives_in_the_sites_env_block() {
     assert!(text.starts_with("# Admin: from pnpm dev\nDATABASE_URL=postgres://shade:shade@localhost:5432/shade\n"));
     assert!(!text.contains("first"));
 }
+
+#[test]
+fn removing_the_block_keeps_the_rest_or_the_file_desk_made_goes() {
+    use desk_core::site::remove_env_block;
+    let dir = TempDir::new();
+    let (_, site) = workspace_site(dir.path());
+    write_env_block(&site, "secret").unwrap();
+    remove_env_block(&site).unwrap();
+    assert!(!env_path(&site).exists());
+
+    std::fs::write(env_path(&site), "A=1\n").unwrap();
+    write_env_block(&site, "secret").unwrap();
+    remove_env_block(&site).unwrap();
+    assert_eq!(std::fs::read_to_string(env_path(&site)).unwrap(), "A=1\n");
+}
+
+#[test]
+fn forgetting_the_setup_keeps_the_secrets_and_drops_the_uploads() {
+    use desk_core::site::forget_setup;
+    let dir = TempDir::new();
+    let (home, site) = workspace_site(dir.path());
+    let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
+    let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    stored.set("SETUP", "done").unwrap();
+    stored.set("SHADE_API_TOKEN", "shd_x").unwrap();
+    fixtures::write(&home.site_dir(&site.name), "uploads/a.png", "x");
+
+    forget_setup(&home, &site.name, &mut stored).unwrap();
+    let stored = Stored::load(&home, &site.name).unwrap();
+    assert!(!stored.is_set_up());
+    assert_eq!(stored.build_token(), None);
+    assert!(!home.site_dir(&site.name).join("uploads").exists());
+    let again = Values::new(
+        &home,
+        &site,
+        &postgres,
+        &valkey,
+        &mut Stored::load(&home, &site.name).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(again.app_secret, values.app_secret);
+}

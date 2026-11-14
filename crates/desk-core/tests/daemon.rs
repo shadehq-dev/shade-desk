@@ -17,8 +17,8 @@ fn daemon(dir: &TempDir) -> Daemon {
     daemon
 }
 
-#[test]
-fn sites_are_added_kept_and_removed() {
+#[tokio::test]
+async fn sites_are_added_kept_and_removed() {
     let dir = TempDir::new();
     let daemon = daemon(&dir);
     let status = daemon.status();
@@ -30,9 +30,9 @@ fn sites_are_added_kept_and_removed() {
     // A new daemon reads the registry back.
     let again = Daemon::new(Home::at(dir.path().join("home"))).unwrap();
     assert_eq!(again.status()[0].name, "blog");
-    again.remove("blog").unwrap();
+    again.remove("blog", false).await.unwrap();
     assert!(again.status().is_empty());
-    assert!(again.remove("blog").is_err());
+    assert!(again.remove("blog", false).await.is_err());
 }
 
 #[test]

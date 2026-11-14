@@ -33,8 +33,24 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Forgets a stopped site; its folder, database and logs stay.
-    Remove { site: String },
+    /// Forgets a stopped site. Its folder stays; its database, logs and secrets stay too unless --data is given.
+    Remove {
+        site: String,
+        /// Also drop its database, empty its Valkey number, and delete its uploads, logs, secrets and the block in its
+        /// .env.
+        #[arg(long)]
+        data: bool,
+        /// Do not ask (needed without a terminal).
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Starts a site again from an empty database with a new admin (its content and uploads are lost).
+    Reset {
+        site: String,
+        /// Do not ask (needed without a terminal).
+        #[arg(long)]
+        yes: bool,
+    },
     /// The sites, their state and addresses.
     #[command(alias = "status")]
     List,
@@ -150,9 +166,26 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 site.name
             );
         }
-        Command::Remove { site } => {
-            client::call(&home, Method::DELETE, &format!("/sites/{site}"), None).await?;
-            println!("Removed {site}; its folder, database and logs are kept.");
+        Command::Remove { site, data, yes } => {
+            if data {
+                confirm(
+                    &site,
+                    "drops its database and deletes its uploads, logs and secrets",
+                    yes,
+                )?;
+            }
+            client::call(&home, Method::DELETE, &format!("/sites/{site}?data={data}"), None).await?;
+            if data {
+                println!("Removed {site} and its data; its folder is kept.");
+            } else {
+                println!("Removed {site}; its folder, database and logs are kept (--data removes them).");
+            }
+        }
+        Command::Reset { site, yes } => {
+            confirm(&site, "empties its database and uploads and makes a new admin", yes)?;
+            println!("Resetting {site}…");
+            let value = client::call(&home, Method::POST, &format!("/sites/{site}/reset"), None).await?;
+            print_site(&serde_json::from_value(value)?);
         }
         Command::List => {
             let sites = sites_of(&client::call(&home, Method::GET, "/status", None).await?)?;
@@ -340,4 +373,27 @@ fn open_browser(url: &str) -> Result<()> {
     };
     command.spawn()?;
     Ok(())
+}
+
+/// Asks for `site`'s name to be typed back before something that loses data; `yes` skips the question. Without a
+/// terminal there is no one to ask, so `--yes` is required.
+fn confirm(site: &str, what: &str, yes: bool) -> Result<()> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if yes {
+        return Ok(());
+    }
+    if !std::io::stdin().is_terminal() {
+        return Err(Error::new(format!(
+            "This {what}; add --yes to do it without a terminal"
+        )));
+    }
+    print!("This {what} for {site}. Type the site's name to go on: ");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    if answer.trim() == site {
+        Ok(())
+    } else {
+        Err(Error::new("Not confirmed; nothing changed"))
+    }
 }
