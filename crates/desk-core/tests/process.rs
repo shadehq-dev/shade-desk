@@ -149,3 +149,24 @@ fn node_bin_reads_the_packages_bin() {
             .contains("pnpm install")
     );
 }
+
+#[tokio::test]
+async fn a_full_log_is_moved_aside_while_it_is_written() {
+    use desk_core::process::Log;
+    let dir = TempDir::new();
+    let path = dir.path().join("logs/api.log");
+    let mut log = Log::open(&path, 10).await.unwrap();
+    log.write(b"first line\n").await.unwrap();
+    log.write(b"second\n").await.unwrap();
+    log.write(b"third\n").await.unwrap();
+    let previous = dir.path().join("logs/api.log.1");
+    assert_eq!(std::fs::read_to_string(&previous).unwrap(), "first line\n");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "second\nthird\n");
+
+    // Opened again past its limit, it starts afresh too.
+    drop(log);
+    let mut log = Log::open(&path, 5).await.unwrap();
+    log.write(b"fourth\n").await.unwrap();
+    assert_eq!(std::fs::read_to_string(&previous).unwrap(), "second\nthird\n");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "fourth\n");
+}

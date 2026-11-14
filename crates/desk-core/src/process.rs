@@ -15,7 +15,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
-/// A log larger than this at start is moved to `<name>.log.1` (replacing the one before) and begun again.
+/// A log larger than this is moved to `<name>.log.1` (replacing the one before) and begun again.
 const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 /// How long a stopped process may take to end before Desk reports it.
 const STOP_WAIT: Duration = Duration::from_secs(10);
@@ -61,26 +61,69 @@ pub fn node_bin(dir: &Path, package: &str, bin: &str) -> Result<PathBuf> {
     Ok(root.join(relative))
 }
 
-/// Opens `path` for appending, moving it aside first when it has grown past `LOG_LIMIT`.
-async fn open_log(path: &Path) -> Result<tokio::fs::File> {
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
+/// A process's log: appended to line by line, and moved to `<name>.log.1` (replacing the one before) once it grows past
+/// its limit, at the start and while the process runs.
+pub struct Log {
+    path: PathBuf,
+    file: tokio::fs::File,
+    size: u64,
+    limit: u64,
+}
+
+impl Log {
+    /// Opens `path` for appending, moving it aside first when it is past `limit` already.
+    pub async fn open(path: &Path, limit: u64) -> Result<Log> {
+        if let Some(parent) = path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        if tokio::fs::metadata(path).await.is_ok_and(|meta| meta.len() > limit) {
+            tokio::fs::rename(path, Log::previous(path)).await?;
+        }
+        let file = tokio::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .await?;
+        let size = file.metadata().await?.len();
+        Ok(Log {
+            path: path.to_path_buf(),
+            file,
+            size,
+            limit,
+        })
     }
-    if tokio::fs::metadata(path).await.is_ok_and(|meta| meta.len() > LOG_LIMIT) {
+
+    fn previous(path: &Path) -> PathBuf {
         let mut previous = path.as_os_str().to_owned();
         previous.push(".1");
-        tokio::fs::rename(path, previous).await?;
+        previous.into()
     }
-    let file = tokio::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .await?;
-    Ok(file)
+
+    /// Appends `bytes`, moving the log aside first when it is full. When the move fails (on Windows while a reader
+    /// holds the file open) the line still goes into the old file, and the move is tried again at the next line.
+    pub async fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        if self.size > self.limit {
+            let fresh = async {
+                tokio::fs::rename(&self.path, Log::previous(&self.path)).await?;
+                tokio::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&self.path)
+                    .await
+            };
+            if let Ok(file) = fresh.await {
+                self.file = file;
+                self.size = 0;
+            }
+        }
+        self.file.write_all(bytes).await?;
+        self.size += bytes.len() as u64;
+        Ok(())
+    }
 }
 
 /// Copies `pipe` into the log as it comes, line by line, so stdout's and stderr's lines never mix halfway.
-fn pump(pipe: impl AsyncRead + Unpin + Send + 'static, log: Arc<Mutex<tokio::fs::File>>) {
+fn pump(pipe: impl AsyncRead + Unpin + Send + 'static, log: Arc<Mutex<Log>>) {
     tokio::spawn(async move {
         let mut reader = BufReader::new(pipe);
         let mut line = Vec::new();
@@ -88,9 +131,8 @@ fn pump(pipe: impl AsyncRead + Unpin + Send + 'static, log: Arc<Mutex<tokio::fs:
             if !line.ends_with(b"\n") {
                 line.push(b'\n');
             }
-            let mut file = log.lock().await;
             // A full disk loses log lines, never the process: the pipe keeps being read.
-            let _ = file.write_all(&line).await;
+            let _ = log.lock().await.write(&line).await;
             line.clear();
         }
     });
@@ -98,7 +140,7 @@ fn pump(pipe: impl AsyncRead + Unpin + Send + 'static, log: Arc<Mutex<tokio::fs:
 
 /// Starts `spec`, its output going to its log.
 pub async fn start(spec: &Spec) -> Result<Running> {
-    let mut file = open_log(&spec.log).await?;
+    let mut log = Log::open(&spec.log, LOG_LIMIT).await?;
     let header = format!(
         "[shade-desk] {} starts: {} {}\n",
         spec.name,
@@ -109,8 +151,8 @@ pub async fn start(spec: &Spec) -> Result<Running> {
             .collect::<Vec<_>>()
             .join(" ")
     );
-    file.write_all(header.as_bytes()).await?;
-    let log = Arc::new(Mutex::new(file));
+    log.write(header.as_bytes()).await?;
+    let log = Arc::new(Mutex::new(log));
 
     let mut command = Command::new(&spec.program);
     command
