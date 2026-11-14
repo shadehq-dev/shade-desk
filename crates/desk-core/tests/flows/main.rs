@@ -76,7 +76,7 @@ fn fake_workspace(folder: &Path) {
             "  if (req.url === '/die') process.exit(3)\n  res.writeHead(200).end('admin')",
         ),
     );
-    write(folder, "site/package.json", "{}");
+    write(folder, "site/package.json", r#"{"dependencies":{"astro":"7.4.6"}}"#);
     write(
         folder,
         "site/node_modules/astro/package.json",

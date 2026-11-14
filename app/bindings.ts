@@ -60,8 +60,11 @@ export const commands = {
 	servicesCheckout: () => __TAURI_INVOKE<string | null>("services_checkout"),
 	/**  Opens a site's service in the browser: Mailpit's inbox, or RustFS's console. Only a site's own addresses. */
 	openService: (site: string, service: string) => __TAURI_INVOKE<null>("open_service", { site, service }),
-	/**  A new site: SHADE cloned into Desk's checkouts with its packages, then added. Minutes. */
-	newSite: (name: string) => __TAURI_INVOKE<null>("new_site", { name }),
+	/**
+	 *  A new site: SHADE cloned into Desk's checkouts with its packages and, when one is chosen, a starter as its
+	 *  frontend, then added. Minutes.
+	 */
+	newSite: (name: string, starter: string | null) => __TAURI_INVOKE<null>("new_site", { name, starter }),
 	/**  Switches a running site's share link on or off; on, with its password to pass on. */
 	share: (site: string, on: boolean) => __TAURI_INVOKE<ShareInfo | null>("share", { site, on }),
 	/**  A site's share link with its password, while it is on. */

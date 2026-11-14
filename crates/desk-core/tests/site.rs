@@ -334,3 +334,24 @@ fn the_api_watches_the_sites_sources_and_never_their_dependencies() {
         ]
     );
 }
+
+#[test]
+fn each_starters_dev_server_runs_on_the_sites_port_only() {
+    use desk_core::site::dev_server;
+    let manifest = |dependency: &str| serde_json::json!({ "dependencies": { dependency: "1.0.0", "react": "19.0.0" } });
+    let astro = dev_server(&manifest("astro")).unwrap();
+    assert_eq!((astro.package, astro.bin), ("astro", "astro"));
+    assert_eq!(astro.args(5502), ["dev", "--port", "5502", "--host", "127.0.0.1"]);
+    let next = dev_server(&manifest("next")).unwrap();
+    assert_eq!(next.args(5502), ["dev", "--port", "5502", "--hostname", "127.0.0.1"]);
+    assert_eq!(dev_server(&manifest("nuxt")).unwrap().package, "nuxt");
+    // SvelteKit runs on Vite, which would move to another port when its own is taken.
+    let sveltekit =
+        dev_server(&serde_json::json!({ "devDependencies": { "@sveltejs/kit": "3.0.0", "vite": "8.0.0" } })).unwrap();
+    assert_eq!((sveltekit.package, sveltekit.bin), ("vite", "vite"));
+    assert_eq!(
+        sveltekit.args(5502),
+        ["dev", "--port", "5502", "--strictPort", "--host", "127.0.0.1"]
+    );
+    assert!(dev_server(&manifest("gatsby")).is_none());
+}

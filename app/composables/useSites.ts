@@ -31,12 +31,25 @@ export function useSites() {
       title: t('useSites.newTitle'),
       description: t('useSites.newDescription'),
       input: { label: t('useSites.name'), value: '', check: name => desk.checkSiteName(name) },
-      confirm: t('useSites.create')
+      confirm: t('useSites.next')
     })
     if (!named?.text) return
+    // All four starters alike, none chosen for you (Dimitri, 14 November 2026).
+    const starter = await dialog.choose({
+      title: t('useSites.starterTitle', { site: named.text }),
+      description: t('useSites.starterDescription'),
+      choices: [
+        { label: 'Astro', value: 'astro' },
+        { label: 'Next.js', value: 'next' },
+        { label: 'Nuxt', value: 'nuxt' },
+        { label: 'SvelteKit', value: 'sveltekit' },
+        { label: t('useSites.noFrontend'), value: 'none' }
+      ]
+    })
+    if (!starter) return
     toast.add({ color: 'info', icon: 'i-lucide-git-branch', title: t('useSites.cloning', { site: named.text }) })
     try {
-      await desk.newSite(named.text)
+      await desk.newSite(named.text, starter === 'none' ? null : starter)
       toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('useSites.created', { site: named.text }) })
     } catch (error) {
       failed(t('useSites.newFailed'), error)

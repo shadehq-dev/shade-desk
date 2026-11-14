@@ -28,7 +28,12 @@ struct Cli {
 enum Command {
     /// A new site: SHADE cloned (with your own access to shadehq-dev/shade) into Desk's checkouts/<name>, its packages
     /// installed, and added. Minutes. Start it with shade-desk up <name>.
-    New { name: String },
+    New {
+        name: String,
+        /// Its frontend: a copy of SHADE's starter for this framework in site/; without it, the API and admin only.
+        #[arg(long, value_parser = ["astro", "next", "nuxt", "sveltekit"])]
+        starter: Option<String>,
+    },
     /// Registers a folder (SHADE's workspace or a SHADE checkout) as a site.
     Add {
         folder: PathBuf,
@@ -394,9 +399,14 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             println!("{service} is {state} for {site}");
             print_site(&serde_json::from_value(value)?);
         }
-        Command::New { name } => {
-            println!("Cloning SHADE for {name} and installing its packages (minutes)…");
-            let body = serde_json::json!({ "name": name });
+        Command::New { name, starter } => {
+            match &starter {
+                Some(starter) => println!(
+                    "Cloning SHADE for {name}, with the {starter} starter as its frontend, and installing its packages (minutes)…"
+                ),
+                None => println!("Cloning SHADE for {name} and installing its packages (minutes)…"),
+            }
+            let body = serde_json::json!({ "name": name, "starter": starter });
             let value = client::call(&home, Method::POST, "/sites/new", Some(&body)).await?;
             print_site(&serde_json::from_value(value)?);
             println!("Start it with: shade-desk up {name}");

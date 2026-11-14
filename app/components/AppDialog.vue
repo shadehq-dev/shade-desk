@@ -71,7 +71,7 @@ function answer(choice: string): void {
           :key="choice.value"
           :label="choice.label"
           :color="choice.color ?? 'neutral'"
-          :variant="choice.color === 'error' ? 'soft' : at === 0 ? 'solid' : 'outline'"
+          :variant="choice.color === 'error' ? 'soft' : choice.color === 'primary' ? 'solid' : 'outline'"
           :disabled="choice.value === 'ok' && blocked"
           @click="answer(choice.value)"
         />

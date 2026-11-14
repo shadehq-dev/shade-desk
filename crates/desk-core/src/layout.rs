@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 pub enum Kind {
     /// SHADE's workspace: `shade/`, `site/` and `plugins/*`.
     Workspace,
-    /// A checkout of SHADE itself: `apps/api` and `apps/admin`, no frontend.
+    /// A checkout of SHADE itself: `apps/api` and `apps/admin`; a frontend in `site/` when it has one (a new site's
+    /// starter, `new_site::copy_starter`).
     Shade,
 }
 
@@ -45,7 +46,7 @@ impl Kind {
     pub fn frontend_dir(self, folder: &Path) -> Option<PathBuf> {
         match self {
             Kind::Workspace => Some(folder.join("site")),
-            Kind::Shade => None,
+            Kind::Shade => Some(folder.join("site")).filter(|site| site.join("package.json").is_file()),
         }
     }
 
