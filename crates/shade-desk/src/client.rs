@@ -65,7 +65,7 @@ pub async fn start(home: &Home) -> Result<DaemonInfo> {
         }
         command.spawn()
     };
-    keep_own_handles();
+    desk_core::command::keep_own_handles();
     // Breaking away is refused inside a job that forbids it: then it starts inside.
     spawn(true).or_else(|_| spawn(false))?;
     let started = Instant::now();
@@ -80,34 +80,6 @@ pub async fn start(home: &Home) -> Result<DaemonInfo> {
         home.root().join("daemon.log").display()
     )))
 }
-
-/// Makes this command's own stdin, stdout and stderr not inheritable, so the daemon it starts does not hold them: on
-/// Windows a child inherits every inheritable handle, and a daemon holding the command's output pipe kept
-/// `shade-desk up | tail` waiting for ever. The daemon's own stdio (its log) is passed to it explicitly.
-#[cfg(windows)]
-fn keep_own_handles() {
-    use std::ffi::c_void;
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetStdHandle(which: u32) -> *mut c_void;
-        fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
-    }
-    const HANDLE_FLAG_INHERIT: u32 = 0x1;
-    // STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE: -10, -11, -12 as DWORD.
-    for which in [-10i32, -11, -12] {
-        // SAFETY: GetStdHandle only reads the process's own table; a null or invalid handle makes
-        // SetHandleInformation fail, which changes nothing.
-        unsafe {
-            let handle = GetStdHandle(which as u32);
-            if !handle.is_null() {
-                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
-            }
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn keep_own_handles() {}
 
 /// Calls the control API; the daemon is started first when it is not running.
 pub async fn call(

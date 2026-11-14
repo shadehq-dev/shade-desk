@@ -70,3 +70,32 @@ fn finish(result: std::io::Result<std::process::Output>, what: &str) -> Result<S
         tail.join("\n")
     )))
 }
+
+/// Makes this process's own stdin, stdout and stderr not inheritable, so a long-lived program it starts (the daemon,
+/// Postgres through pg_ctl) does not hold them:
+/// on Windows a child inherits every inheritable handle, and a daemon holding the command's output pipe kept
+/// `shade-desk up | tail` waiting for ever.| tail` waiting for ever. A child's own stdio is passed to it explicitly, so it is not affected.
+#[cfg(windows)]
+pub fn keep_own_handles() {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 0x1;
+    // STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE: -10, -11, -12 as DWORD.
+    for which in [-10i32, -11, -12] {
+        // SAFETY: GetStdHandle only reads the process's own table; a null or invalid handle makes
+        // SetHandleInformation fail, which changes nothing.
+        unsafe {
+            let handle = GetStdHandle(which as u32);
+            if !handle.is_null() {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn keep_own_handles() {}

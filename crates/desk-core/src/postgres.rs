@@ -126,7 +126,9 @@ impl Postgres {
                 self.port
             )));
         }
-        // Not through `output`: the server inherits pg_ctl's stdout and stderr, so captured pipes would never close.
+        // Not through `output`: the server inherits pg_ctl's stdout and stderr, so captured pipes would never close. Nor
+        // through any other handle of ours (a command's output pipe): the server outlives us.
+        crate::command::keep_own_handles();
         let log = self.dir.join("server.log");
         let status = self
             .program("pg_ctl")
