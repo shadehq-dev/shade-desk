@@ -11,6 +11,7 @@ pub mod error;
 pub mod home;
 pub mod http;
 pub mod layout;
+pub mod logs;
 pub mod ports;
 pub mod postgres;
 pub mod process;
@@ -19,6 +20,7 @@ pub mod registry;
 pub mod secrets;
 pub mod site;
 pub mod snapshot;
+pub mod sse;
 pub mod test_run;
 pub mod valkey;
 

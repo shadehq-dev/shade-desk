@@ -135,3 +135,153 @@ fn nuxts_starting_page_is_not_ready() {
     // A frontend with no content yet answers 404 or 500: it runs, the content is the site's to fix.
     assert!(is_ready("site", StatusCode::INTERNAL_SERVER_ERROR));
 }
+
+/// The daemon's control API on a free port; its port and the authorization header it wants.
+async fn control(daemon: &Arc<Daemon>) -> (u16, String) {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(daemon.clone().serve_control(listener));
+    (port, format!("Bearer {}", daemon.token()))
+}
+
+/// The next event, within five seconds.
+async fn next(events: &mut tokio::sync::mpsc::Receiver<serde_json::Value>) -> serde_json::Value {
+    tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .expect("an event within five seconds")
+        .expect("the stream is open")
+}
+
+#[tokio::test]
+async fn the_events_say_everything_first_then_each_change() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let (port, token) = control(&daemon).await;
+    assert!(
+        http::events(port, "/events", &[]).await.is_err(),
+        "the token is wanted here too"
+    );
+    let mut events = http::events(port, "/events", &[("authorization", &token)])
+        .await
+        .unwrap();
+    let first = next(&mut events).await;
+    assert_eq!(first["type"], "sites");
+    assert_eq!(first["sites"][0]["name"], "blog");
+
+    let shop = dir.path().join("shop");
+    fixtures::shade_checkout(&shop);
+    daemon.add(&shop, None).unwrap();
+    let added = next(&mut events).await;
+    assert_eq!(
+        (added["type"].as_str(), added["site"]["name"].as_str()),
+        (Some("site"), Some("shop"))
+    );
+    daemon.remove("shop", false).await.unwrap();
+    // The site's state may be announced again on the way out; the removal comes last.
+    let mut last = next(&mut events).await;
+    while last["type"] != "removed" {
+        last = next(&mut events).await;
+    }
+    assert_eq!(last["name"], "shop");
+}
+
+#[tokio::test]
+async fn a_followed_log_starts_with_its_end_and_goes_on() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let (port, token) = control(&daemon).await;
+    let log = Home::at(dir.path().join("home")).logs_dir("blog").join("api.log");
+    fixtures::write(log.parent().unwrap(), "api.log", "one\ntwo\nthree\n");
+    let auth = [("authorization", token.as_str())];
+    let mut lines = http::events(port, "/sites/blog/logs?process=api&lines=2", &auth)
+        .await
+        .unwrap();
+    assert_eq!(
+        next(&mut lines).await,
+        serde_json::json!({ "process": "api", "line": "two" })
+    );
+    assert_eq!(next(&mut lines).await["line"], "three");
+    std::fs::write(&log, "one\ntwo\nthree\nfour\n").unwrap();
+    assert_eq!(next(&mut lines).await["line"], "four");
+
+    let outside = http::events(port, "/sites/blog/logs?process=../../daemon", &auth).await;
+    assert!(outside.unwrap_err().0.contains("There is no ../../daemon log"));
+    assert!(
+        http::events(port, "/sites/blog/logs", &auth).await.is_err(),
+        "which log is said"
+    );
+}
+
+#[tokio::test]
+async fn an_agents_action_waits_for_the_app_and_its_typed_name() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let wait = Duration::from_secs(5);
+    // No app: refused at once.
+    let error = daemon.ask("blog", "reset", "resets blog", wait).await.unwrap_err();
+    assert!(error.0.contains("no Shade Desk app is open"), "{error}");
+
+    let (port, token) = control(&daemon).await;
+    let mut events = http::events(port, "/events", &[("authorization", &token)])
+        .await
+        .unwrap();
+    next(&mut events).await;
+    assert!(
+        daemon.ask("blog", "drop-everything", "x", wait).await.is_err(),
+        "only the three actions"
+    );
+
+    let asking = tokio::spawn({
+        let daemon = daemon.clone();
+        async move { daemon.ask("blog", "reset", "An agent resets blog.", wait).await }
+    });
+    let confirm = next(&mut events).await;
+    assert_eq!(confirm["type"], "confirm");
+    assert_eq!(confirm["confirmation"]["action"], "reset");
+    let id = confirm["confirmation"]["id"].as_str().unwrap().to_string();
+    // A late app sees it in everything.
+    let mut late = http::events(port, "/events", &[("authorization", &token)])
+        .await
+        .unwrap();
+    assert_eq!(next(&mut late).await["confirmations"][0]["id"], id.as_str());
+
+    // Through the control API, as the app answers: a wrong name keeps it waiting, the right one lets it go.
+    let answer = |site: &str| serde_json::json!({ "site": site });
+    let path = format!("/confirmations/{id}");
+    let auth = [("authorization", token.as_str())];
+    let wrong = http::request(Method::POST, port, &path, &auth, Some(&answer("shop")), wait)
+        .await
+        .unwrap();
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let right = http::request(Method::POST, port, &path, &auth, Some(&answer("blog")), wait)
+        .await
+        .unwrap();
+    assert_eq!(right.status, StatusCode::OK);
+    asking.await.unwrap().unwrap();
+    assert_eq!(
+        next(&mut events).await,
+        serde_json::json!({ "type": "answered", "id": id, "confirmed": true })
+    );
+
+    // A no, and no answer in time.
+    let asking = tokio::spawn({
+        let daemon = daemon.clone();
+        async move {
+            daemon
+                .ask("blog", "migrate", "An agent runs the migrations.", wait)
+                .await
+        }
+    });
+    let id = next(&mut events).await["confirmation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    daemon.answer(&id, None).unwrap();
+    assert!(asking.await.unwrap().unwrap_err().0.contains("did not confirm"));
+    let late = daemon
+        .ask("blog", "restore", "x", Duration::from_millis(200))
+        .await
+        .unwrap_err();
+    assert!(late.0.contains("no one confirmed"), "{late}");
+    assert!(daemon.answer("nope", Some("blog")).is_err());
+}

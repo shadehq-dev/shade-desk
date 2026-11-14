@@ -221,3 +221,10 @@ pub fn restore(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valkey, i
     }
     Ok(snapshot)
 }
+
+/// Deletes snapshot `id` of a site, its dump, uploads and kept secrets with it.
+pub fn delete(home: &Home, site: &str, id: &str) -> Result<()> {
+    find(home, site, id)?;
+    let dir = snapshots_dir(home, site).join(id);
+    std::fs::remove_dir_all(&dir).context(format!("deleting {}", dir.display()))
+}

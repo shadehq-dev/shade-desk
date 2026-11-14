@@ -1,7 +1,8 @@
 //! Asking the developer before a tool that replaces a site's data (plans/d2-plan-2026-11-14.md, section 4): they type
-//! the site's name. A client that cannot ask gets a refusal, never the action. Up to protocol 2025-11-25 the server
-//! asks during the call (`elicitation/create`); from 2026-07-28, which forbids requests from the server, the tool answers
-//! with the question and the client calls it again with the answer.
+//! the site's name. Up to protocol 2025-11-25 the server asks during the call (`elicitation/create`); from 2026-07-28,
+//! which forbids requests from the server, the tool answers with the question and the client calls it again with the
+//! answer. A client that cannot ask leaves it to the Shade Desk app (`CannotAsk`; plans/d3-plan-2026-11-14.md,
+//! section 5), and without the app it is refused.
 
 use rmcp::model::{
     ElicitRequest, ElicitRequestParams, ElicitationSchema, InputRequest, InputRequests, InputRequiredResult,
@@ -31,17 +32,12 @@ pub enum Answer {
     No(String),
     /// The client asks the developer, then calls the tool again with the answer (2026-07-28 and later).
     Ask(InputRequiredResult),
+    /// The client cannot ask: the developer is asked in the app instead, if it is open (`Daemon::ask`).
+    CannotAsk,
 }
 
 const DECLINED: &str = "The developer did not confirm; nothing changed.";
 const WRONG_NAME: &str = "The name typed was not the site's; nothing changed.";
-
-fn refused(what: &str) -> String {
-    format!(
-        "This MCP client cannot ask the developer (it has no elicitation), so Desk does not {what}. Nothing changed; \
-the developer can do it with the shade-desk command line."
-    )
-}
 
 /// Whether the client can show a form: from the request (2026-07-28) or from its initialization.
 fn can_ask(context: &RequestContext<RoleServer>) -> bool {
@@ -83,7 +79,7 @@ on."
             return judge(response, site);
         }
         if !can_ask(context) {
-            return Answer::No(refused(what));
+            return Answer::CannotAsk;
         }
         let schema = match ElicitationSchema::from_type::<Confirmation>() {
             Ok(schema) => schema,
@@ -99,12 +95,12 @@ on."
         return Answer::Ask(InputRequiredResult::new(Some(requests), Some(KEY.to_string())));
     }
     if !can_ask(context) {
-        return Answer::No(refused(what));
+        return Answer::CannotAsk;
     }
     match context.peer.elicit::<Confirmation>(message).await {
         Ok(Some(confirmation)) if confirmation.site.trim() == site => Answer::Yes,
         Ok(_) => Answer::No(WRONG_NAME.into()),
-        Err(ElicitationError::CapabilityNotSupported) => Answer::No(refused(what)),
+        Err(ElicitationError::CapabilityNotSupported) => Answer::CannotAsk,
         Err(ElicitationError::UserDeclined | ElicitationError::UserCancelled) => Answer::No(DECLINED.into()),
         Err(error) => Answer::No(format!("Could not ask the developer ({error}); nothing changed.")),
     }
