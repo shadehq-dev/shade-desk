@@ -307,8 +307,12 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
         );
         daemon.up("fake").await.unwrap();
         assert!(!folder.join("mail-settings.txt").exists());
-        // Services are not run yet: refused, nothing changed.
-        assert!(daemon.switch_service("fake", Service::Services, true).await.is_err());
+        // The services host needs a shade-services checkout to build its image from, named once.
+        let refused = daemon
+            .switch_service("fake", Service::Services, true)
+            .await
+            .unwrap_err();
+        assert!(refused.0.contains("--checkout"), "{}", refused.0);
         let state = daemon.switch_service("fake", Service::Mail, false).await.unwrap();
         assert_eq!(state.state, State::Running, "{:?}", state.message);
         assert!(ports::is_free(5653), "Mailpit stops when switched off");
@@ -340,6 +344,19 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
         assert_eq!(state.state, State::Running, "{:?}", state.message);
         assert_eq!(get(5655, "/uploads/media/a.txt"), "200 first");
 
+        // With a checkout (SHADE_DESK_SERVICES_CHECKOUT: building its image takes minutes the first time), the host
+        // runs beside the site and answers on its port.
+        if let Some(checkout) = std::env::var_os("SHADE_DESK_SERVICES_CHECKOUT") {
+            services::host::set_checkout(&home, std::path::Path::new(&checkout)).unwrap();
+            let state = daemon.switch_service("fake", Service::Services, true).await.unwrap();
+            assert_eq!(state.state, State::Running, "{:?}", state.message);
+            assert_eq!(http::status(5657, "/health").await, Some(StatusCode::OK));
+            let state = daemon.switch_service("fake", Service::Services, false).await.unwrap();
+            assert_eq!(state.state, State::Running, "{:?}", state.message);
+            assert!(ports::is_free(5657), "the host stops when switched off");
+        } else {
+            eprintln!("the services host was not run: set SHADE_DESK_SERVICES_CHECKOUT to a shade-services checkout");
+        }
         let state = daemon.switch_service("fake", Service::Files, false).await.unwrap();
         assert_eq!(state.state, State::Running, "{:?}", state.message);
         assert!(ports::is_free(5655), "RustFS stops when switched off");
@@ -351,7 +368,15 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
     };
     let result = tokio::spawn(outcome).await;
     daemon.stop_everything().await;
-    let _ = services::remove(&home, &registry_site);
+    for service in [Service::Mail, Service::Files, Service::Services] {
+        let _ = services::remove(
+            &home,
+            &Site {
+                services: vec![service],
+                ..registry_site.clone()
+            },
+        );
+    }
     let _ = valkey.remove();
     if let Err(error) = result {
         std::panic::resume_unwind(error.into_panic());

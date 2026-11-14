@@ -84,6 +84,9 @@ enum Command {
         /// Do not ask (needed without a terminal): switching files sets a set-up site up again from empty.
         #[arg(long)]
         yes: bool,
+        /// For services: the shade-services checkout its image is built from, until it is released (named once).
+        #[arg(long)]
+        checkout: Option<PathBuf>,
     },
     /// Opens a site's frontend, or its admin, in the browser.
     Open {
@@ -297,6 +300,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             service,
             state,
             yes,
+            checkout,
         } => {
             if service == "files" {
                 confirm(
@@ -305,7 +309,11 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                     yes,
                 )?;
             }
-            let body = serde_json::json!({ "on": state == "on" });
+            let checkout = checkout.map(std::path::absolute).transpose()?;
+            if service == "services" && state == "on" {
+                println!("Starting shade-services for {site} (the first time, its image is built: minutes)…");
+            }
+            let body = serde_json::json!({ "on": state == "on", "checkout": checkout });
             let value = client::call(
                 &home,
                 Method::POST,

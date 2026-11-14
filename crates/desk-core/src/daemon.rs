@@ -896,9 +896,26 @@ impl Daemon {
         if site.services.contains(&service) == on {
             return Ok(self.state_of(name));
         }
+        if on && service == Service::Services {
+            // shade-services names its containers after the service alone: two hosts would take each other's.
+            let other = self
+                .registry
+                .lock()
+                .expect("registry")
+                .sites
+                .iter()
+                .find(|other| other.name != name && other.services.contains(&Service::Services))
+                .map(|other| other.name.clone());
+            if let Some(other) = other {
+                return Err(Error::new(format!(
+                    "{other} has the services host already; Desk runs one at a time: shade-desk service {other} services off"
+                )));
+            }
+        }
         if on {
-            // Refused before anything changes when Desk cannot run it.
-            services::container(&self.home, &site, service)?;
+            // Refused before anything changes when Desk cannot run it (and shade-services' image is built here).
+            let (home, site) = (self.home.clone(), site.clone());
+            blocking(move || services::container(&home, &site, service).map(|_| ())).await?;
         }
         let set_up_again = service == Service::Files && Stored::load(&self.home, name)?.is_set_up();
         if set_up_again {
@@ -1191,10 +1208,19 @@ impl Daemon {
             },
             (&Method::POST, ["sites", name, "services", service]) => {
                 match (Service::parse(service), serde_json::from_slice::<SwitchRequest>(&body)) {
-                    (Ok(service), Ok(request)) => self
-                        .switch_service(name, service, request.on)
-                        .await
-                        .and_then(|state| Ok(serde_json::to_value(state)?)),
+                    (Ok(service), Ok(request)) => {
+                        match request
+                            .checkout
+                            .as_deref()
+                            .map(|folder| services::host::set_checkout(&self.home, folder))
+                        {
+                            Some(Err(error)) => Err(error),
+                            _ => self
+                                .switch_service(name, service, request.on)
+                                .await
+                                .and_then(|state| Ok(serde_json::to_value(state)?)),
+                        }
+                    }
                     (Err(error), _) => Err(error),
                     (_, Err(error)) => Err(Error::new(error.to_string())),
                 }
@@ -1257,6 +1283,9 @@ pub struct QueryRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SwitchRequest {
     pub on: bool,
+    /// For the services host: the shade-services checkout to build its image from, named once.
+    #[serde(default)]
+    pub checkout: Option<PathBuf>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
