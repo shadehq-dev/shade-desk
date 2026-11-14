@@ -19,9 +19,11 @@ fn mailpit_keeps_its_messages_in_the_sites_folder_on_its_ports() {
     assert_eq!(container.published, [5503, 5504]);
     let options = container.options.join(" ");
     assert!(
-        options.contains("-p 127.0.0.1:5503:1025 -p 127.0.0.1:5504:8025"),
+        options.contains("-p 127.0.0.1:5503:1025 -p [::1]:5503:1025 -p 127.0.0.1:5504:8025"),
         "{options}"
     );
+    // A certificate of its own for localhost, which SHADE checks over STARTTLS.
+    assert!(options.contains("MP_SMTP_TLS_CERT=sans:localhost"), "{options}");
     let data = home.site_dir("blog").join("mail");
     assert!(options.contains(&format!("-v {}:/data", data.display())), "{options}");
     assert!(options.contains("MP_DATABASE=/data/mailpit.db"), "{options}");

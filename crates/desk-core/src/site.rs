@@ -35,7 +35,7 @@ const SERVICES_TOKEN: &str = "SERVICES_TOKEN";
 pub const FILES_BUCKET: &str = "uploads";
 /// The keys that follow the database: a snapshot keeps them, `forget_setup` drops them.
 const SETUP_KEYS: [&str; 4] = [SETUP, BUILD_TOKEN, SEEDED, MAIL_SET];
-/// The SMTP port the site's email settings were pointed at (`point_mail`); they are in its database.
+/// The SMTP address the site's email settings were pointed at (`point_mail`); they are in its database.
 const MAIL_SET: &str = "MAIL_SET";
 
 /// A site's ports, from its block.
@@ -188,7 +188,7 @@ impl Values {
             redis_url: valkey.url(site.slot)?,
             app_secret,
             dev_plugins: dev_plugins(site)?,
-            services_env: services_env(site, stored)?,
+            services_env: services_env(home, site, stored)?,
             uploads: uploads_dir(home, &site.name),
             plugin_packages: dir.join("plugin-packages"),
             logs: home.logs_dir(&site.name),
@@ -395,11 +395,12 @@ impl Values {
     }
 
     /// Points the site's email at its Mailpit with SHADE's `settings` console command, as an operator would, once per
-    /// database (`MAIL_SET`). Switching mail off leaves the settings: SHADE then fails to send, and says so.
-    /// Blocking.
+    /// database (`MAIL_SET`, the address it was pointed at). Switching mail off leaves the settings: SHADE then fails
+    /// to send, and says so. Blocking.
     pub fn point_mail(&self, stored: &mut Stored) -> Result<()> {
         let port = self.ports.mail_smtp.to_string();
-        if !self.site.services.contains(&Service::Mail) || stored.get(MAIL_SET) == Some(port.as_str()) {
+        let address = format!("{}:{port}", crate::services::mail::SMTP_HOST);
+        if !self.site.services.contains(&Service::Mail) || stored.get(MAIL_SET) == Some(address.as_str()) {
             return Ok(());
         }
         let api = self.shade_dir.join("apps/api");
@@ -415,7 +416,7 @@ impl Values {
             "email",
             "smtp",
             "--host",
-            "127.0.0.1",
+            crate::services::mail::SMTP_HOST,
             "--port",
             &port,
             "--from-name",
@@ -433,7 +434,7 @@ impl Values {
             self.shade_env(),
             None,
         )?;
-        stored.set(MAIL_SET, &port)
+        stored.set(MAIL_SET, &address)
     }
 
     /// Core's migrations (`drizzle-kit migrate` in SHADE's `shade/`); plugins' run when the API starts. Blocking.
@@ -484,13 +485,22 @@ pub fn dev_plugins(site: &Site) -> Result<String> {
 
 /// What the site's services add to SHADE's environment, their secrets made the first time (plans/d4-plan-2026-11-14.md,
 /// section 3).
-fn services_env(site: &Site, stored: &mut Stored) -> Result<Vec<(String, String)>> {
+fn services_env(home: &Home, site: &Site, stored: &mut Stored) -> Result<Vec<(String, String)>> {
     let ports = Ports::of(site);
     let mut env = Vec::new();
     for service in &site.services {
         match service {
             // SHADE refuses an SMTP host on an internal address without it (shade#148).
-            Service::Mail => env.push(("SHADE_SMTP_ALLOW_INTERNAL", "true".to_string())),
+            // and trusts the certificate Mailpit made (`services::mail`).
+            Service::Mail => env.extend([
+                ("SHADE_SMTP_ALLOW_INTERNAL", "true".to_string()),
+                (
+                    "NODE_EXTRA_CA_CERTS",
+                    crate::services::mail::certificate_file(home, &site.name)
+                        .display()
+                        .to_string(),
+                ),
+            ]),
             Service::Files => {
                 let (access, secret) = files_keys(stored)?;
                 env.extend([

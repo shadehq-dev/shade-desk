@@ -6,15 +6,23 @@ use crate::command::{output, quiet};
 use crate::{Error, Result, ports};
 use std::path::Path;
 
-/// FNV-1a of a folder's path, lowercased (Windows' paths are not case-sensitive): the same across Rust versions.
-pub fn folder_hash(dir: &Path) -> String {
+/// FNV-1a of `text`, which stays the same across Rust versions.
+fn fnv(text: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in dir.to_string_lossy().to_lowercase().bytes() {
+    for byte in text.bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
     format!("{:08x}", hash as u32)
 }
+
+/// A folder's path, hashed lowercased (Windows' paths are not case-sensitive).
+pub fn folder_hash(dir: &Path) -> String {
+    fnv(&dir.to_string_lossy().to_lowercase())
+}
+
+/// The label that says how a container was made, so one made differently (a new image or new options) is made again.
+const SPEC_LABEL: &str = "shade-desk.spec";
 
 /// One container: how it is made, and its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +43,32 @@ pub struct Container {
 }
 
 impl Container {
+    /// How it is made: its image, options, arguments and the names of its secrets (never their values).
+    pub fn spec(&self) -> String {
+        let names: Vec<&str> = self.secrets.iter().map(|(name, _)| name.as_str()).collect();
+        fnv(&[
+            self.image.clone(),
+            self.options.join("\n"),
+            self.args.join("\n"),
+            names.join("\n"),
+        ]
+        .join("\n\n"))
+    }
+
+    /// The spec the existing container was made with.
+    fn made_with(&self) -> Result<String> {
+        output(
+            quiet("docker").args([
+                "container",
+                "inspect",
+                "-f",
+                &format!("{{{{index .Config.Labels \"{SPEC_LABEL}\"}}}}"),
+                &self.name,
+            ]),
+            &format!("reading how {} was made", self.what),
+        )
+    }
+
     /// `running`, `exited`, … or None when there is no such container.
     pub fn state(&self) -> Result<Option<String>> {
         let out = quiet("docker")
@@ -60,8 +94,12 @@ impl Container {
         }
     }
 
-    /// Starts it, making it first when there is none.
+    /// Starts it, making it first when there is none, or again when it was made differently (its data is in the
+    /// site's folder or a volume, so it stays).
     pub fn start(&self) -> Result<()> {
+        if self.state()?.is_some() && self.made_with()? != self.spec() {
+            self.remove()?;
+        }
         match self.state()?.as_deref() {
             Some("running") => Ok(()),
             Some(_) => output(
@@ -79,6 +117,7 @@ impl Container {
                 output(
                     quiet("docker")
                         .args(["run", "-d", "--name", &self.name])
+                        .args(["--label", &format!("{SPEC_LABEL}={}", self.spec())])
                         .args(&self.options)
                         .args(self.secrets.iter().flat_map(|(name, _)| ["-e", name.as_str()]))
                         .envs(self.secrets.iter().map(|(name, value)| (name, value)))

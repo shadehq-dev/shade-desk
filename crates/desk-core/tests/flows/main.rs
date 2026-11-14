@@ -281,7 +281,7 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
         assert_eq!(state.state, State::Running, "{:?}", state.message);
         let settings = std::fs::read_to_string(folder.join("mail-settings.txt")).unwrap();
         assert!(
-            settings.starts_with("email smtp --host 127.0.0.1 --port 5653"),
+            settings.starts_with("email smtp --host localhost --port 5653"),
             "{settings}"
         );
         assert!(

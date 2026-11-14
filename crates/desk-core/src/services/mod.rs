@@ -67,8 +67,10 @@ pub fn start(home: &Home, site: &Site) -> Result<()> {
             files::make_bucket(home, &site.name)?;
         }
         container.start()?;
-        if *service == Service::Files {
-            files::prepare(&container)?;
+        match service {
+            Service::Files => files::prepare(&container)?,
+            Service::Mail => mail::fetch_certificate(home, site)?,
+            Service::Services => {}
         }
     }
     Ok(())
