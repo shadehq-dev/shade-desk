@@ -1,14 +1,12 @@
 //! `shade-desk`: runs SHADE sites side by side (plans/d1-plan-2026-11-14.md). Every command but `logs` and
 //! `doctor` goes through the daemon, starting it when it is not running.
 
-mod client;
-mod logs;
-
 use clap::{Parser, Subcommand};
 use desk_core::daemon::{AddRequest, Daemon, SiteState};
 use desk_core::home::Home;
 use desk_core::{Error, Result, doctor};
 use hyper::Method;
+use shade_desk::{browser, client, logs, mcp};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -96,6 +94,12 @@ enum Command {
         url: bool,
         #[arg(last = true)]
         args: Vec<String>,
+    },
+    /// Desk's MCP server on stdin and stdout, for an agent (a site's .mcp.json starts it).
+    Mcp {
+        /// The site the agent works in: the one the tools use when they name none.
+        #[arg(long)]
+        site: Option<String>,
     },
     /// The daemon itself.
     Daemon {
@@ -278,15 +282,13 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 .iter()
                 .find(|state| state.name == site)
                 .ok_or_else(|| Error::new(format!("No site is called \"{site}\"")))?;
-            let url = match (part.as_deref(), &state.frontend_url) {
-                (None, Some(frontend)) => frontend.clone(),
-                _ => state.admin_url.clone(),
-            };
-            open_browser(&url)?;
+            let url = browser::site_url(state, part.is_some());
+            browser::open(&url)?;
             println!("{url}");
         }
         Command::Doctor { dev_check } => return doctor_command(&home, dev_check).await,
         Command::Psql { site, url, args } => return psql(&home, &site, url, &args),
+        Command::Mcp { site } => mcp::serve(home, site).await?,
         Command::Daemon { action } => match action {
             DaemonAction::Start => {
                 let info = client::start(&home).await?;
@@ -378,22 +380,6 @@ fn dev_check_command(home: &Home, daemon_running: bool, sites: &[SiteState], nam
         command
     };
     Ok(command.current_dir(dir).status()?.success())
-}
-
-/// Opens `url` in the system's browser.
-fn open_browser(url: &str) -> Result<()> {
-    let mut command = if cfg!(windows) {
-        // Through the shell's URL handler, as Haunt does: `start` would read & and ^ in the address as its own.
-        let mut command = desk_core::command::quiet("rundll32");
-        command.args(["url.dll,FileProtocolHandler", url]);
-        command
-    } else {
-        let mut command = desk_core::command::quiet(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
-        command.arg(url);
-        command
-    };
-    command.spawn()?;
-    Ok(())
 }
 
 /// Asks for `site`'s name to be typed back before something that loses data; `yes` skips the question. Without a
