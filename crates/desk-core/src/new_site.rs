@@ -1,7 +1,7 @@
 //! New sites (plans/d5-plan-2026-11-14.md, section 1): a clone of SHADE in Desk's `checkouts/<name>`, with its packages
-//! installed, registered as a site. `git` clones with the developer's own access to the repository (it is private until
-//! 0.1.0); once it is public the same clone needs none. Its frontend, when one is chosen, is a copy of one of SHADE's
-//! starters in the checkout's `site/`, linked to the checkout's SDK packages.
+//! installed, registered as a site. `git` clones `shadehq-dev/shade`, with the developer's own access while it is
+//! private. Its frontend, when one is chosen, is a copy of one of SHADE's starters in the checkout's `site/`, linked to
+//! the checkout's SDK packages.
 
 use crate::command::{output, quiet};
 use crate::home::Home;

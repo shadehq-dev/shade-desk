@@ -4,7 +4,11 @@ Runs SHADE sites side by side on a developer's own machine, the way Herd and Loc
 site gets an address (`http://blog.localhost:4780`), a database, a Valkey number, its processes and their logs, started
 and stopped with one command.
 
-Private until it works. Step D1 (this daemon and command line) is planned in `plans/d1-plan-2026-11-14.md`.
+Pre-release: there are no releases yet. `plans/` holds the plans it was built from, as they were written (D1 to D5).
+They refer to SHADE's own workspace plan of 7 November 2026, which is not public, and to Haunt, RG Digital's own
+desktop app (not public either), whose window shell and process handling Desk copied.
+
+Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
 
 ## Needs
 
@@ -63,8 +67,8 @@ shade-desk list
 
 - `http://workspace.localhost:4780` is the frontend, `http://admin.workspace.localhost:4780` the admin, and
   `http://localhost:4780` lists the sites.
-- `shade-desk new <name>` makes a new site: SHADE cloned into Desk's `checkouts/<name>` (git uses your own access to
-  `shadehq-dev/shade`, which is private until 0.1.0), its packages installed, and the site added. It has the API and
+- `shade-desk new <name>` makes a new site: SHADE cloned into Desk's `checkouts/<name>` (cloned from
+  `shadehq-dev/shade` with git), its packages installed, and the site added. It has the API and
   the admin; `--starter astro|next|nuxt|sveltekit` also gives it a frontend: a copy of SHADE's starter for that
   framework in the checkout's `site/` (kept out of its git), linked to the checkout's SDK packages until they are on
   npm, with its own install (versions a week old, as SHADE's). Desk runs its dev server on the site's frontend port.

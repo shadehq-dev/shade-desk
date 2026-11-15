@@ -1,7 +1,6 @@
 # Copied from Haunt (plans/d3-plan-2026-11-14.md, section 7): builds the app for Windows, macOS (Apple silicon and
 # Intel) and Linux, with the shade-desk program beside it, and attaches the installers to a draft release. Runs on a
-# version tag (v0.1.0) or by hand. CI is off until the stable release, so it has not run yet: Windows is built and tried
-# locally (pnpm app:build). The apps are not signed: Windows SmartScreen and macOS Gatekeeper warn on first open.
+# version tag (v0.1.0) or by hand. It has not run yet: Windows is built and tried locally (pnpm app:build). The apps are not signed: Windows SmartScreen and macOS Gatekeeper warn on first open.
 name: Release
 
 on:

@@ -5,7 +5,7 @@ command line (`crates/shade-desk`), both Rust. `README.md` says how to use it; `
 
 Every change in this repo follows the engineering principles in `engineering-principles.md`: @engineering-principles.md
 
-- The plan is SHADE's workspace `plans/shade-desk-plan-2026-11-07.md`, updated for D1 by `plans/d1-plan-2026-11-14.md`
+- The plan is SHADE's workspace `plans/shade-desk-plan-2026-11-07.md` (not public), updated for D1 by `plans/d1-plan-2026-11-14.md`
   (Rust instead of TypeScript, the ports, the data folder). Read both before proposing a change of direction.
 - Ask before adding a crate. The approved ones are pinned in the root `Cargo.toml`.
 - Tests: Rust's `tests/` folder of each crate plays the role of the principles' `test/` tree, one file per module
@@ -14,7 +14,7 @@ Every change in this repo follows the engineering principles in `engineering-pri
 - Desk never touches SHADE's development or test resources: not ports 4310 to 4343 nor the same 100 to 900 higher
   (SHADE's test slots), not 3000, 4000, 4321, 5431 to 5433, 6379 or 6380, not the databases `shade`, `shade_test_*`, `*_e2e` or `*_site`. Its own are listed in the D1 plan, with the app's 4778 (its front's dev server) and 4781 (its development bridge).
 - A generated password is written to the site's `.env` only, never printed.
-- CI is off: run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `pnpm typecheck`
+- CI does not run on pull requests: run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `pnpm typecheck`
   locally before a PR. The app's window is checked in a browser through its development bridge (`pnpm app`, then
   `http://127.0.0.1:4778`): light and dark, the keyboard only, the smallest window.
 - The app (`crates/desk-app`, `app/`) is D3's (`plans/d3-plan-2026-11-14.md`). npm packages are exact in `package.json`
