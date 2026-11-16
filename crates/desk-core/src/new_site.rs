@@ -53,8 +53,9 @@ pub fn clone(folder: &Path, starter: Option<&str>) -> Result<()> {
     result.map(|_| ())
 }
 
-/// The frameworks SHADE has a starter for (`starters/<name>` in its repository).
-pub const STARTERS: [&str; 4] = ["astro", "next", "nuxt", "sveltekit"];
+/// SHADE's starters (`starters/<name>` in its repository): the minimal one per framework, and the use-case starters
+/// (Astro) after them.
+pub const STARTERS: [&str; 5] = ["astro", "next", "nuxt", "sveltekit", "content-site"];
 
 pub fn check_starter(starter: &str) -> Result<()> {
     if STARTERS.contains(&starter) {

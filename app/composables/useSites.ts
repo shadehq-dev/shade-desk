@@ -34,7 +34,7 @@ export function useSites() {
       confirm: t('useSites.next')
     })
     if (!named?.text) return
-    // All four starters alike, none chosen for you (Dimitri, 14 November 2026).
+    // The four frameworks' starters alike, then the use-case starters; none chosen for you (Dimitri, 14 November 2026).
     const starter = await dialog.choose({
       title: t('useSites.starterTitle', { site: named.text }),
       description: t('useSites.starterDescription'),
@@ -43,6 +43,7 @@ export function useSites() {
         { label: 'Next.js', value: 'next' },
         { label: 'Nuxt', value: 'nuxt' },
         { label: 'SvelteKit', value: 'sveltekit' },
+        { label: t('useSites.contentSite'), value: 'content-site' },
         { label: t('useSites.noFrontend'), value: 'none' }
       ]
     })

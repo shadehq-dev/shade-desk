@@ -20,7 +20,7 @@ fn a_new_site_goes_in_desks_own_checkouts_and_never_over_a_folder() {
 }
 
 #[test]
-fn a_starter_is_one_of_shades_four() {
+fn a_starter_is_one_of_shades() {
     use desk_core::new_site::{STARTERS, check_starter};
     for starter in STARTERS {
         assert!(check_starter(starter).is_ok());
@@ -29,7 +29,7 @@ fn a_starter_is_one_of_shades_four() {
         check_starter("gatsby")
             .unwrap_err()
             .0
-            .contains("astro, next, nuxt, sveltekit")
+            .contains("astro, next, nuxt, sveltekit, content-site")
     );
     assert!(check_starter("../astro").is_err());
 }
