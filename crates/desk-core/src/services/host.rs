@@ -1,15 +1,15 @@
-//! A site's shade-services host (plans/d4-plan-2026-11-14.md, section 3), run as on a server: its image, a token SHADE
+//! A site's shade-programs host (plans/d4-plan-2026-11-14.md, section 3), run as on a server: its image, a token SHADE
 //! and it share, and `SHADE_API_URL` the site's API as Docker's containers reach it. SHADE hands each service a fresh
 //! token on every start; Desk never sees those.
 //!
 //! - Docker Desktop has no gVisor (`runsc`), so untrusted services run in plain containers
-//!   (`SHADE_SERVICES_GVISOR=off`, development only), still with every capability dropped, a read-only root, limits, an
+//!   (`SHADE_PROGRAMS_GVISOR=off`, development only), still with every capability dropped, a read-only root, limits, an
 //!   internal network and the egress proxy.
 //! - On Docker Desktop the host reaches its services' addresses only from inside a container, so it runs in one, with
 //!   Docker's socket and the socket's group (root's), as its README's run command does.
-//! - Until shade-services is released, its image is built from a checkout the developer names once, tagged with the
+//! - Until shade-programs is released, its image is built from a checkout the developer names once, tagged with the
 //!   checkout's commit.
-//! - The host names its containers after the service alone (`shade-svc-<name>`), so Desk runs one host at a time.
+//! - The host names its containers after the service alone (`shade-prog-<name>`), so Desk runs one host at a time.
 
 use crate::command::{output, quiet};
 use crate::container::{Container, folder_hash, publish};
@@ -19,32 +19,32 @@ use crate::site::Ports;
 use crate::{Error, Result};
 use std::path::{Path, PathBuf};
 
-/// The file holding the shade-services checkout the image is built from.
+/// The file holding the shade-programs checkout the image is built from.
 fn checkout_file(home: &Home) -> PathBuf {
     home.root().join("services-checkout")
 }
 
-/// The shade-services checkout the developer named (`set_checkout`).
+/// The shade-programs checkout the developer named (`set_checkout`).
 pub fn checkout(home: &Home) -> Result<PathBuf> {
     match std::fs::read_to_string(checkout_file(home)) {
         Ok(text) => Ok(PathBuf::from(text.trim())),
         Err(_) => Err(Error::new(
-            "Desk builds shade-services' image from a checkout of it until it is released: name one once with \
+            "Desk builds shade-programs' image from a checkout of it until it is released: name one once with \
              shade-desk service <site> services on --checkout <folder>",
         )),
     }
 }
 
-/// Names the shade-services checkout to build the image from: a folder with its Dockerfile and its sources.
+/// Names the shade-programs checkout to build the image from: a folder with its Dockerfile and its sources.
 pub fn set_checkout(home: &Home, folder: &Path) -> Result<()> {
     let folder = std::path::absolute(folder)?;
     let is_it = folder.join("Dockerfile").is_file()
-        && folder.join("src/services.ts").is_file()
+        && folder.join("src/programs.ts").is_file()
         && std::fs::read_to_string(folder.join("package.json"))
-            .is_ok_and(|text| text.contains("\"@shadestack/services\""));
+            .is_ok_and(|text| text.contains("\"@shadestack/programs\""));
     if !is_it {
         return Err(Error::new(format!(
-            "{} is not a checkout of shade-services",
+            "{} is not a checkout of shade-programs",
             folder.display()
         )));
     }
@@ -55,7 +55,7 @@ pub fn set_checkout(home: &Home, folder: &Path) -> Result<()> {
 
 /// The image's tag for the checkout's commit.
 pub fn tag(commit: &str) -> String {
-    format!("shade-desk/shade-services:{commit}")
+    format!("shade-desk/shade-programs:{commit}")
 }
 
 /// The image of the named checkout's commit, built the first time (minutes: Docker pulls its pinned base images and
@@ -67,7 +67,7 @@ pub fn image(home: &Home) -> Result<String> {
             .arg("-C")
             .arg(&checkout)
             .args(["rev-parse", "--short=12", "HEAD"]),
-        "reading shade-services' commit",
+        "reading shade-programs' commit",
     )?;
     let tag = tag(&commit);
     let present = quiet("docker")
@@ -77,7 +77,7 @@ pub fn image(home: &Home) -> Result<String> {
     if !present {
         output(
             quiet("docker").args(["build", "-t", &tag]).arg(&checkout),
-            "building shade-services' image",
+            "building shade-programs' image",
         )?;
     }
     Ok(tag)
@@ -103,17 +103,17 @@ pub fn container(home: &Home, site: &Site, image: String, token: String) -> Cont
         "-e".to_string(),
         format!("SHADE_API_URL=http://host.docker.internal:{}", ports.api),
         "-e".to_string(),
-        "SHADE_SERVICES_GVISOR=off".to_string(),
+        "SHADE_PROGRAMS_GVISOR=off".to_string(),
         "-e".to_string(),
-        format!("SHADE_SERVICES_CONTAINER={name}"),
+        format!("SHADE_PROGRAMS_CONTAINER={name}"),
     ]);
     Container {
-        what: format!("{}'s shade-services", site.name),
+        what: format!("{}'s shade-programs", site.name),
         name,
         options,
         image,
         args: Vec::new(),
-        secrets: vec![("SHADE_SERVICES_TOKEN".to_string(), token)],
+        secrets: vec![("SHADE_PROGRAMS_TOKEN".to_string(), token)],
         published: vec![ports.services],
     }
 }
@@ -130,27 +130,27 @@ pub fn stop_its_services(host: &Container) -> Result<()> {
             &host.name,
             "node",
             "-e",
-            "fetch('http://127.0.0.1:' + (process.env.SHADE_SERVICES_PORT || 8090) + '/v1/services', { headers: { \
-             authorization: 'Bearer ' + process.env.SHADE_SERVICES_TOKEN } }).then(r => r.json()).then(j => \
+            "fetch('http://127.0.0.1:' + (process.env.SHADE_PROGRAMS_PORT || 8090) + '/v1/programs', { headers: { \
+             authorization: 'Bearer ' + process.env.SHADE_PROGRAMS_TOKEN } }).then(r => r.json()).then(j => \
              console.log(JSON.stringify(j)))",
         ]),
-        "asking shade-services for its services",
+        "asking shade-programs for its services",
     )?;
     for name in service_names(&listed)? {
         let _ = output(
-            quiet("docker").args(["stop", "--time", "10", &format!("shade-svc-{name}")]),
+            quiet("docker").args(["stop", "--time", "10", &format!("shade-prog-{name}")]),
             "stopping a service",
         );
     }
     Ok(())
 }
 
-/// The names in the host's `GET /v1/services` answer.
+/// The names in the host's `GET /v1/programs` answer.
 pub fn service_names(answer: &str) -> Result<Vec<String>> {
     let value: serde_json::Value = serde_json::from_str(answer)?;
-    let services = value["services"]
+    let services = value["programs"]
         .as_array()
-        .ok_or_else(|| Error::new(format!("shade-services answered something else: {answer}")))?;
+        .ok_or_else(|| Error::new(format!("shade-programs answered something else: {answer}")))?;
     Ok(services
         .iter()
         .filter_map(|service| service["name"].as_str())
@@ -164,7 +164,7 @@ pub fn service_names(answer: &str) -> Result<Vec<String>> {
 pub fn remove_volume(host: &Container) -> Result<()> {
     output(
         quiet("docker").args(["volume", "rm", "-f", &host.name]),
-        "removing shade-services' state",
+        "removing shade-programs' state",
     )
     .map(|_| ())
 }

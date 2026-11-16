@@ -504,7 +504,7 @@ impl ServerHandler for Desk {
 }
 
 /// The services switched on for a site, each with where it answers: Mailpit's inbox and SMTP, the bucket's public
-/// address and S3 endpoint, shade-services' API. Never a key or token.
+/// address and S3 endpoint, shade-programs' API. Never a key or token.
 fn service_addresses(
     home: &desk_core::home::Home,
     name: &str,

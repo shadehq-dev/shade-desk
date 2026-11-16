@@ -27,7 +27,7 @@ const BUILD_TOKEN: &str = "SHADE_API_TOKEN";
 const SEEDED: &str = "SEEDED";
 /// The password of the role `query_db` reads the database with.
 const READ_PASSWORD: &str = "READ_PASSWORD";
-/// RustFS's keys and shade-services' token, made when the service is first switched on.
+/// RustFS's keys and shade-programs' token, made when the service is first switched on.
 const FILES_ACCESS_KEY: &str = "FILES_ACCESS_KEY";
 const FILES_SECRET_KEY: &str = "FILES_SECRET_KEY";
 const SERVICES_TOKEN: &str = "SERVICES_TOKEN";
@@ -50,7 +50,7 @@ pub struct Ports {
     /// RustFS's S3 API and its console.
     pub files: u16,
     pub files_console: u16,
-    /// shade-services' API.
+    /// shade-programs' API.
     pub services: u16,
     /// The share link's listener (`share`), which the tunnel reaches.
     pub share: u16,
@@ -664,8 +664,8 @@ fn services_env(home: &Home, site: &Site, stored: &mut Stored) -> Result<Vec<(St
                 ]);
             }
             Service::Services => env.extend([
-                ("SHADE_SERVICES_URL", format!("http://127.0.0.1:{}", ports.services)),
-                ("SHADE_SERVICES_TOKEN", services_token(stored)?),
+                ("SHADE_PROGRAMS_URL", format!("http://127.0.0.1:{}", ports.services)),
+                ("SHADE_PROGRAMS_TOKEN", services_token(stored)?),
             ]),
         }
     }
@@ -680,7 +680,7 @@ pub fn files_keys(stored: &mut Stored) -> Result<(String, String)> {
     ))
 }
 
-/// The token SHADE and the site's shade-services share (at least 32 characters), made the first time.
+/// The token SHADE and the site's shade-programs share (at least 32 characters), made the first time.
 pub fn services_token(stored: &mut Stored) -> Result<String> {
     stored.get_or_generate(SERVICES_TOKEN, 24)
 }

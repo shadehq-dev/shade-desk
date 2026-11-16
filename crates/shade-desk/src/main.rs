@@ -83,7 +83,7 @@ enum Command {
         #[arg(short = 'n', long, default_value_t = 40)]
         lines: usize,
     },
-    /// Switches one of a site's services on or off: mail (Mailpit), files (RustFS) or services (shade-services). A
+    /// Switches one of a site's services on or off: mail (Mailpit), files (RustFS) or services (shade-programs). A
     /// running site starts again with it.
     Service {
         site: String,
@@ -94,7 +94,7 @@ enum Command {
         /// Do not ask (needed without a terminal): switching files sets a set-up site up again from empty.
         #[arg(long)]
         yes: bool,
-        /// For services: the shade-services checkout its image is built from, until it is released (named once).
+        /// For services: the shade-programs checkout its image is built from, until it is released (named once).
         #[arg(long)]
         checkout: Option<PathBuf>,
     },
@@ -386,7 +386,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
             let checkout = checkout.map(std::path::absolute).transpose()?;
             if service == "services" && state == "on" {
-                println!("Starting shade-services for {site} (the first time, its image is built: minutes)…");
+                println!("Starting shade-programs for {site} (the first time, its image is built: minutes)…");
             }
             let body = serde_json::json!({ "on": state == "on", "checkout": checkout });
             let value = client::call(

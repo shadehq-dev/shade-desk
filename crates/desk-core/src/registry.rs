@@ -42,7 +42,7 @@ pub enum Service {
     Mail,
     /// RustFS, holding the site's uploads over S3.
     Files,
-    /// shade-services, running the site's plugins' services.
+    /// shade-programs, running the site's plugins' services.
     Services,
 }
 

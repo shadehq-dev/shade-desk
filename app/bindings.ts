@@ -53,10 +53,10 @@ export const commands = {
 	/**
 	 *  Switches one of a site's services on or off (mail, files, services); a running site starts again with it.
 	 *  Files sets a set-up site up again from empty after a snapshot, so it goes on only with the site's name typed;
-	 *  the services host needs a shade-services checkout named once (`services_checkout`).
+	 *  the services host needs a shade-programs checkout named once (`services_checkout`).
 	 */
 	switchService: (site: string, service: string, on: boolean, typed: string, checkout: string | null) => __TAURI_INVOKE<null>("switch_service", { site, service, on, typed, checkout }),
-	/**  The shade-services checkout the services host's image is built from, or null before one is named. */
+	/**  The shade-programs checkout the services host's image is built from, or null before one is named. */
 	servicesCheckout: () => __TAURI_INVOKE<string | null>("services_checkout"),
 	/**  Opens a site's service in the browser: Mailpit's inbox, or RustFS's console. Only a site's own addresses. */
 	openService: (site: string, service: string) => __TAURI_INVOKE<null>("open_service", { site, service }),

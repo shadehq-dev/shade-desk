@@ -86,9 +86,9 @@ shade-desk list
   `http://files.<site>.localhost:4780/uploads` for visitors, its console on + 6) instead of a folder. No files move
   between the two, so switching a set-up site takes a snapshot and sets it up again from empty, as `reset` does.
   Snapshots take the bucket's data with the database.
-- `shade-desk service <site> services on [--checkout <shade-services folder>]` runs shade-services for the site's
+- `shade-desk service <site> services on [--checkout <shade-programs folder>]` runs shade-programs for the site's
   plugins' services, as on a server: a token SHADE and the host share, and the site's API as `SHADE_API_URL`. Until
-  shade-services is released its image is built from a checkout named once (minutes the first time). Development only:
+  shade-programs is released its image is built from a checkout named once (minutes the first time). Development only:
   Docker Desktop has no gVisor, so untrusted services run in plain containers (still without capabilities, on a
   read-only root, an internal network and the egress proxy). The host names containers after the service alone, so
   one site at a time has it.

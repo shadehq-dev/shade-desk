@@ -67,7 +67,7 @@ fn services_switched_on_add_their_environment_and_keep_their_secrets() {
     // None on: uploads in the site's folder, nothing else.
     let none = api(&site);
     assert_eq!(env(&none, "STORAGE_DRIVER"), "local");
-    for name in ["SHADE_SMTP_ALLOW_INTERNAL", "SHADE_SERVICES_URL", "STORAGE_S3_BUCKET"] {
+    for name in ["SHADE_SMTP_ALLOW_INTERNAL", "SHADE_PROGRAMS_URL", "STORAGE_S3_BUCKET"] {
         assert!(!has(&none, name), "{name}");
     }
 
@@ -84,16 +84,16 @@ fn services_switched_on_add_their_environment_and_keep_their_secrets() {
         env(&all, "STORAGE_PUBLIC_BASE_URL"),
         "http://files.ws.localhost:4780/uploads"
     );
-    assert_eq!(env(&all, "SHADE_SERVICES_URL"), "http://127.0.0.1:5507");
-    // shade-services wants a token of at least 32 characters.
-    assert!(env(&all, "SHADE_SERVICES_TOKEN").len() >= 32);
+    assert_eq!(env(&all, "SHADE_PROGRAMS_URL"), "http://127.0.0.1:5507");
+    // shade-programs wants a token of at least 32 characters.
+    assert!(env(&all, "SHADE_PROGRAMS_TOKEN").len() >= 32);
 
     // The secrets are made once and kept.
     let again = api(&site);
     for name in [
         "STORAGE_S3_ACCESS_KEY_ID",
         "STORAGE_S3_SECRET_ACCESS_KEY",
-        "SHADE_SERVICES_TOKEN",
+        "SHADE_PROGRAMS_TOKEN",
     ] {
         assert_eq!(env(&again, name), env(&all, name), "{name}");
     }
@@ -108,7 +108,7 @@ fn services_switched_on_add_their_environment_and_keep_their_secrets() {
     .unwrap();
     assert_eq!(env(&values.admin().unwrap(), "STORAGE_DRIVER"), "s3");
     let frontend = values.frontend(&Stored::load(&home, "ws").unwrap()).unwrap().unwrap();
-    for name in ["STORAGE_S3_SECRET_ACCESS_KEY", "SHADE_SERVICES_TOKEN"] {
+    for name in ["STORAGE_S3_SECRET_ACCESS_KEY", "SHADE_PROGRAMS_TOKEN"] {
         assert!(!has(&frontend, name), "{name}");
     }
 }
