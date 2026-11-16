@@ -69,8 +69,9 @@ shade-desk list
   `http://localhost:4780` lists the sites.
 - `shade-desk new <name>` makes a new site: SHADE cloned into Desk's `checkouts/<name>` (cloned from
   `shadehq-dev/shade` with git), its packages installed, and the site added. It has the API and
-  the admin; `--starter astro|next|nuxt|sveltekit` also gives it a frontend: a copy of SHADE's starter for that
-  framework in the checkout's `site/` (kept out of its git), linked to the checkout's SDK packages until they are on
+  the admin; `--starter astro|next|nuxt|sveltekit|content-site` also gives it a frontend: a copy of that SHADE starter
+  (a framework's minimal site, or `content-site`: a blog or news site in Astro without the website plugin) in the
+  checkout's `site/` (kept out of its git), linked to the checkout's SDK packages until they are on
   npm, with its own install (versions a week old, as SHADE's). Desk runs its dev server on the site's frontend port.
   The starter's README lists the files only pages made in SHADE need.
 - The first `up` sets a site up: its database `desk_<site>` in Desk's own Postgres (127.0.0.1:5480), its Valkey number,

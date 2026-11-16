@@ -30,8 +30,9 @@ enum Command {
     /// installed, and added. Minutes. Start it with shade-desk up <name>.
     New {
         name: String,
-        /// Its frontend: a copy of SHADE's starter for this framework in site/; without it, the API and admin only.
-        #[arg(long, value_parser = ["astro", "next", "nuxt", "sveltekit"])]
+        /// Its frontend: a copy of this SHADE starter in site/ (a framework's minimal site, or content-site: a blog or news
+        /// site in Astro); without it, the API and admin only.
+        #[arg(long, value_parser = ["astro", "next", "nuxt", "sveltekit", "content-site"])]
         starter: Option<String>,
     },
     /// Registers a folder (SHADE's workspace or a SHADE checkout) as a site.
