@@ -1402,7 +1402,7 @@ impl Daemon {
             return Ok(self.state_of(name));
         }
         if on && service == Service::Services {
-            // shade-services names its containers after the service alone: two hosts would take each other's.
+            // shade-programs names its containers after the service alone: two hosts would take each other's.
             let other = self
                 .registry
                 .lock()
@@ -1418,7 +1418,7 @@ impl Daemon {
             }
         }
         if on {
-            // Refused before anything changes when Desk cannot run it (and shade-services' image is built here).
+            // Refused before anything changes when Desk cannot run it (and shade-programs' image is built here).
             let (home, site) = (self.home.clone(), site.clone());
             blocking(move || services::container(&home, &site, service).map(|_| ())).await?;
         }
@@ -1866,7 +1866,7 @@ pub struct NewRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SwitchRequest {
     pub on: bool,
-    /// For the services host: the shade-services checkout to build its image from, named once.
+    /// For the services host: the shade-programs checkout to build its image from, named once.
     #[serde(default)]
     pub checkout: Option<PathBuf>,
 }

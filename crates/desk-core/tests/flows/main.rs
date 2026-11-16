@@ -312,7 +312,7 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
         );
         daemon.up("fake").await.unwrap();
         assert!(!folder.join("mail-settings.txt").exists());
-        // The services host needs a shade-services checkout to build its image from, named once.
+        // The services host needs a shade-programs checkout to build its image from, named once.
         let refused = daemon
             .switch_service("fake", Service::Services, true)
             .await
@@ -360,7 +360,7 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
             assert_eq!(state.state, State::Running, "{:?}", state.message);
             assert!(ports::is_free(5657), "the host stops when switched off");
         } else {
-            eprintln!("the services host was not run: set SHADE_DESK_SERVICES_CHECKOUT to a shade-services checkout");
+            eprintln!("the services host was not run: set SHADE_DESK_SERVICES_CHECKOUT to a shade-programs checkout");
         }
         let state = daemon.switch_service("fake", Service::Files, false).await.unwrap();
         assert_eq!(state.state, State::Running, "{:?}", state.message);

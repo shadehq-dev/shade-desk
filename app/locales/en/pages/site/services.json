@@ -6,11 +6,11 @@
   "filesHint": "A RustFS that holds the site's uploads over S3, as on a server, instead of a folder.",
   "filesWarning": "No files move between the folder and the bucket: switching sets a set-up site up again from empty, after a snapshot.",
   "servicesName": "Services",
-  "servicesHint": "shade-services, which runs the site's plugins' services as on a server.",
+  "servicesHint": "shade-programs, which runs the site's plugins' services as on a server.",
   "servicesWarning": "Development only: Docker Desktop has no gVisor, so untrusted services run in plain containers. One site at a time has it.",
   "checkout": "Built from {folder}",
-  "noCheckout": "Its image is built from a shade-services checkout, chosen when you switch it on.",
-  "pickCheckout": "Choose a shade-services checkout",
+  "noCheckout": "Its image is built from a shade-programs checkout, chosen when you switch it on.",
+  "pickCheckout": "Choose a shade-programs checkout",
   "openMail": "Open the inbox",
   "openFiles": "Open the console",
   "switchLabel": "{service} for {site}",
@@ -20,6 +20,6 @@
   "filesConfirm": "Switch and set up again",
   "switchedOn": "{service} is on",
   "switchedOff": "{service} is off",
-  "building": "The first time, shade-services' image is built: this takes minutes.",
+  "building": "The first time, shade-programs' image is built: this takes minutes.",
   "failed": "It did not work"
 }

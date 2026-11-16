@@ -217,7 +217,7 @@ commands! {
     }
     /// Switches one of a site's services on or off (mail, files, services); a running site starts again with it.
     /// Files sets a set-up site up again from empty after a snapshot, so it goes on only with the site's name typed;
-    /// the services host needs a shade-services checkout named once (`services_checkout`).
+    /// the services host needs a shade-programs checkout named once (`services_checkout`).
     fn switch_service(desk, site: String, service: String, on: bool, typed: String, checkout: Option<String>) -> () {
         let site = self::site(&desk, &site)?;
         let service = desk_core::registry::Service::parse(&service).map_err(|error| error.to_string())?;
@@ -227,7 +227,7 @@ commands! {
         let body = serde_json::json!({ "on": on, "checkout": checkout });
         desk.link.call(Method::POST, &format!("/sites/{}/services/{}", site.name, service.name()), Some(&body)).await.map(|_| ())
     }
-    /// The shade-services checkout the services host's image is built from, or null before one is named.
+    /// The shade-programs checkout the services host's image is built from, or null before one is named.
     fn services_checkout(desk) -> Option<String> {
         Ok(desk_core::services::host::checkout(desk.link.home()).ok().map(|folder| folder.to_string_lossy().into_owned()))
     }

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { Site } from '~/bindings'
 
-// A site's services: Mail (Mailpit), Files (RustFS) and Services (shade-services), each a switch, with what it is and
+// A site's services: Mail (Mailpit), Files (RustFS) and Services (shade-programs), each a switch, with what it is and
 // a way to its page. Files sets a set-up site up again, so it asks for the site's name first; the services host asks
-// for a shade-services checkout the first time.
+// for a shade-programs checkout the first time.
 const props = defineProps<{ site: Site }>()
 const busy = ref<string | null>(null)
 const checkout = ref<string | null>(null)
