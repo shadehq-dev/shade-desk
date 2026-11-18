@@ -20,7 +20,7 @@ const items = computed<NavigationMenuItem[][]>(() => [
 </script>
 
 <template>
-  <nav class="flex w-56 shrink-0 flex-col gap-2 border-r border-default bg-elevated/40 p-2" :aria-label="t('AppSidebar.label')">
+  <nav class="flex min-h-0 w-56 shrink-0 flex-col gap-2 overflow-y-auto border-r border-default bg-elevated/40 p-2" :aria-label="t('AppSidebar.label')">
     <UNavigationMenu :items="items" orientation="vertical" />
     <UNavigationMenu :items="[{ label: t('AppSidebar.settings'), icon: 'i-lucide-settings', to: '/settings', active: route.path === '/settings' }]" orientation="vertical" class="mt-auto" />
   </nav>
