@@ -5,6 +5,7 @@ fn check(name: &str, ok: bool) -> Check {
     Check {
         name: name.into(),
         ok,
+        not_started: false,
         detail: format!("{name} detail"),
     }
 }
@@ -17,7 +18,7 @@ fn says_what_to_do_about_a_failed_check_only() {
     );
     assert_eq!(found.tools[0].fix, None, "a check that passed needs nothing");
     assert!(found.tools[1].fix.as_deref().unwrap().contains("Docker Desktop"));
-    assert!(found.parts[0].fix.as_deref().unwrap().contains("first site"));
+    assert!(found.parts[0].fix.as_deref().unwrap().contains("Restart the site"));
     assert_eq!(found.parts[1].fix, None);
 }
 

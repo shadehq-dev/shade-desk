@@ -358,9 +358,11 @@ commands! {
     }
     /// `shade-desk doctor`'s checks, each failed one with what to do about it.
     fn doctor(desk) -> crate::doctor::Doctor {
-        let running = desk.link.live().daemon == crate::live::Daemon::Running;
+        let live = desk.link.live();
+        let running = live.daemon == crate::live::Daemon::Running;
+        let sites_up = live.sites.iter().any(|site| matches!(site.state, crate::live::State::Starting | crate::live::State::Running));
         let tools = tokio::task::spawn_blocking(desk_core::doctor::tools).await.map_err(|error| error.to_string())?;
-        let parts = desk_core::doctor::desk(desk.link.home(), running).await;
+        let parts = desk_core::doctor::desk(desk.link.home(), running, sites_up).await;
         Ok(crate::doctor::doctor(tools, parts))
     }
     /// Desk's data folder: the registry, Postgres, the logs and the snapshots.

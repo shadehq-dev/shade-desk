@@ -107,6 +107,8 @@ export const commands = {
 export type Check = {
 	name: string,
 	ok: boolean,
+	/**  One of Desk's parts that starts with the first site, while no site needs it yet: expected, not a failure. */
+	notStarted: boolean,
 	detail: string,
 	/**  What to do about it, when it failed. */
 	fix: string | null,

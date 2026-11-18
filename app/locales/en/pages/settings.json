@@ -17,6 +17,7 @@
   "parts": "Desk's own parts",
   "ok": "passed",
   "notOk": "failed",
+  "notStarted": "not started yet",
   "check": {
     "node": "Node",
     "pnpm": "pnpm",
