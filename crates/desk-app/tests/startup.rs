@@ -19,6 +19,7 @@ fn says_the_missing_program_first_then_the_failed_tools() {
     let check = |name: &str, ok: bool| Check {
         name: name.into(),
         ok,
+        not_started: false,
         detail: format!("{name} detail"),
     };
     let tools = vec![check("node", true), check("docker", false)];

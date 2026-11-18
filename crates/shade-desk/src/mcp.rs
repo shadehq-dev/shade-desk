@@ -261,13 +261,12 @@ changed; the developer can do it in the Shade Desk app or with the shade-desk co
     async fn doctor_checks(&self, site: Option<String>) -> desk_core::Result<serde_json::Value> {
         let only = site.or_else(|| self.site.clone());
         let running = client::running(&self.home).await.is_some();
+        let sites = if running { self.sites().await? } else { Vec::new() };
         let mut checks = doctor::tools();
-        checks.extend(doctor::desk(&self.home, running).await);
-        if running {
-            for state in self.sites().await? {
-                if only.as_ref().is_none_or(|name| *name == state.name) {
-                    checks.extend(doctor::site(&self.home, &state).await);
-                }
+        checks.extend(doctor::desk(&self.home, running, doctor::sites_up(&sites)).await);
+        for state in &sites {
+            if only.as_ref().is_none_or(|name| *name == state.name) {
+                checks.extend(doctor::site(&self.home, state).await);
             }
         }
         Ok(serde_json::json!({

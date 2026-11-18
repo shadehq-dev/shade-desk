@@ -47,8 +47,9 @@ impl Valkey {
         Ok(std::fs::read_to_string(&self.password_file)?.trim().to_string())
     }
 
-    /// `running`, `exited`, … or None when there is no such container.
-    fn state(&self) -> Result<Option<String>> {
+    /// The container's state (`running`, `exited`, …), `None` when there is no such container, or an error when Docker
+    /// does not answer.
+    pub fn state(&self) -> Result<Option<String>> {
         let out = quiet("docker")
             .args(["container", "inspect", "-f", "{{.State.Status}}", &self.container])
             .output()

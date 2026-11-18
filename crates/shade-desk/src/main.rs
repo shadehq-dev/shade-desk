@@ -574,19 +574,25 @@ async fn run(cli: Cli) -> Result<ExitCode> {
 
 async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCode> {
     let info = client::running(home).await;
+    let sites = match &info {
+        Some(info) => sites_of(&client::call_running(info, Method::GET, "/status", None).await?)?,
+        None => Vec::new(),
+    };
     let mut checks = doctor::tools();
-    checks.extend(doctor::desk(home, info.is_some()).await);
-    let mut sites = Vec::new();
-    if let Some(info) = &info {
-        sites = sites_of(&client::call_running(info, Method::GET, "/status", None).await?)?;
-        for site in &sites {
-            checks.extend(doctor::site(home, site).await);
-        }
+    checks.extend(doctor::desk(home, info.is_some(), doctor::sites_up(&sites)).await);
+    for site in &sites {
+        checks.extend(doctor::site(home, site).await);
     }
     for check in &checks {
         println!(
             "{} {:<24} {}",
-            if check.ok { "ok  " } else { "FAIL" },
+            if check.not_started {
+                "-   "
+            } else if check.ok {
+                "ok  "
+            } else {
+                "FAIL"
+            },
             check.name,
             check.detail.lines().next().unwrap_or_default()
         );

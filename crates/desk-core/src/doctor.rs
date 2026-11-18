@@ -13,6 +13,8 @@ use serde::Serialize;
 pub struct Check {
     pub name: String,
     pub ok: bool,
+    /// A part of Desk's that has not started yet, while no site needs it: expected, so `ok` too.
+    pub not_started: bool,
     pub detail: String,
 }
 
@@ -21,13 +23,69 @@ fn check(name: &str, result: std::result::Result<String, String>) -> Check {
         Ok(detail) => Check {
             name: name.into(),
             ok: true,
+            not_started: false,
             detail,
         },
         Err(detail) => Check {
             name: name.into(),
             ok: false,
+            not_started: false,
             detail,
         },
+    }
+}
+
+/// What was found of one of Desk's parts that start with the first site (Postgres, Valkey).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    /// It answers; how.
+    Answers(String),
+    /// It is not there: never started, or stopped with the sites. `docker_down` when Docker, which it runs in, does
+    /// not answer either.
+    NotStarted { docker_down: bool },
+    /// Something is wrong with it: why, as found.
+    Failed(String),
+}
+
+/// A part's check. Not started is expected while no site is starting or running, and a failure once one is.
+pub fn part(name: &str, sites_up: bool, found: Part) -> Check {
+    match found {
+        Part::Answers(detail) => check(name, Ok(detail)),
+        Part::Failed(detail) => check(name, Err(detail)),
+        Part::NotStarted { docker_down } if sites_up => check(
+            name,
+            Err(if docker_down {
+                "Docker does not answer, and a site needs it".to_string()
+            } else {
+                "not running, and a site needs it".to_string()
+            }),
+        ),
+        Part::NotStarted { docker_down } => Check {
+            name: name.into(),
+            ok: true,
+            not_started: true,
+            detail: if docker_down {
+                "Starts with the first site you start. Docker must be running.".to_string()
+            } else {
+                "Starts with the first site you start.".to_string()
+            },
+        },
+    }
+}
+
+/// Desk's Valkey from its container's state (`None`: there is no such container; an error: Docker does not answer)
+/// and, when the container runs, its answer to a ping.
+pub fn valkey_part(state: crate::Result<Option<String>>, ping: impl FnOnce() -> crate::Result<()>) -> Part {
+    match state {
+        Err(_) => Part::NotStarted { docker_down: true },
+        Ok(None) => Part::NotStarted { docker_down: false },
+        Ok(Some(state)) if state == "running" => match ping() {
+            Ok(()) => Part::Answers(String::new()),
+            Err(error) => Part::Failed(error.0),
+        },
+        // Stopped with the sites (`exited`, `created`): kept for the next start.
+        Ok(Some(state)) if state == "exited" || state == "created" => Part::NotStarted { docker_down: false },
+        Ok(Some(state)) => Part::Failed(format!("Desk's Valkey container is {state}")),
     }
 }
 
@@ -90,8 +148,16 @@ pub fn holder(port: u16) -> Option<String> {
     Some(format!("{name} (pid {pid})"))
 }
 
-/// Desk's own parts: the daemon, the proxy, Postgres and Valkey.
-pub async fn desk(home: &Home, daemon_running: bool) -> Vec<Check> {
+/// Whether a site is starting or running, so needs Desk's Postgres and Valkey.
+pub fn sites_up(sites: &[SiteState]) -> bool {
+    sites
+        .iter()
+        .any(|site| matches!(site.state, State::Starting | State::Running))
+}
+
+/// Desk's own parts: the daemon, the proxy, Postgres and Valkey. `sites_up`: whether a site is starting or running,
+/// so needs Postgres and Valkey.
+pub async fn desk(home: &Home, daemon_running: bool, sites_up: bool) -> Vec<Check> {
     let taken = |port: u16, whose: &str| match holder(port) {
         Some(holder) => format!("not running, and port {port} is held by {holder}; {whose} needs it"),
         None => "not running".to_string(),
@@ -112,26 +178,26 @@ pub async fn desk(home: &Home, daemon_running: bool) -> Vec<Check> {
     let postgres = Postgres::new(home.postgres_dir());
     let valkey = Valkey::new(home.root().join("valkey"));
     let (postgres, valkey) = tokio::task::spawn_blocking(move || {
-        let postgres_check = if postgres.is_running() {
-            Ok(format!("running on 127.0.0.1:{}", postgres.port))
+        let postgres_found = if postgres.is_running() {
+            Part::Answers(format!("running on 127.0.0.1:{}", postgres.port))
         } else if ports::is_free(postgres.port) {
-            Err("not running (it starts with the first site)".to_string())
+            Part::NotStarted { docker_down: false }
         } else {
-            Err(taken(postgres.port, "Desk's Postgres"))
+            Part::Failed(taken(postgres.port, "Desk's Postgres"))
         };
-        let valkey_check = valkey
-            .ping()
-            .map(|()| format!("answers on 127.0.0.1:{}", valkey.port))
-            .map_err(|error| error.0);
-        (postgres_check, valkey_check)
+        let valkey_found = match valkey_part(valkey.state(), || valkey.ping()) {
+            Part::Answers(_) => Part::Answers(format!("answers on 127.0.0.1:{}", valkey.port)),
+            found => found,
+        };
+        (postgres_found, valkey_found)
     })
     .await
-    .unwrap_or_else(|error| (Err(error.to_string()), Err(error.to_string())));
+    .unwrap_or_else(|error| (Part::Failed(error.to_string()), Part::Failed(error.to_string())));
     vec![
         check("daemon", daemon),
         check("proxy", proxy),
-        check("postgres", postgres),
-        check("valkey", valkey),
+        part("postgres", sites_up, postgres),
+        part("valkey", sites_up, valkey),
     ]
 }
 
@@ -150,6 +216,7 @@ pub async fn site(home: &Home, state: &SiteState) -> Vec<Check> {
         return vec![Check {
             name: state.name.clone(),
             ok: state.state == State::Stopped,
+            not_started: false,
             detail,
         }];
     }

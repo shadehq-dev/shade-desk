@@ -47,6 +47,8 @@ const groups = computed(() => checks.value ? [
   { id: 'parts', title: t('pages.settings.parts'), checks: checks.value.parts }
 ] : [])
 const label = (check: Check) => t(`pages.settings.check.${check.name}`)
+// Passed, not started yet (expected while no site runs), or failed.
+const icon = (check: Check) => check.notStarted ? 'i-lucide-circle-dashed' : check.ok ? 'i-lucide-circle-check' : 'i-lucide-circle-x'
 </script>
 
 <template>
@@ -96,17 +98,18 @@ const label = (check: Check) => t(`pages.settings.check.${check.name}`)
         </h3>
         <ul class="divide-y divide-default rounded-md border border-default">
           <li v-for="item in group.checks" :key="item.name" class="flex gap-3 px-3 py-2">
-            <UIcon :name="item.ok ? 'i-lucide-circle-check' : 'i-lucide-circle-x'" class="mt-0.5 size-4 shrink-0" :class="item.ok ? 'text-success' : 'text-error'" />
+            <UIcon :name="icon(item)" class="mt-0.5 size-4 shrink-0" :class="item.notStarted ? 'text-dimmed' : item.ok ? 'text-success' : 'text-error'" />
             <div class="min-w-0 flex-1">
               <p class="text-ui text-highlighted">
                 {{ label(item) }}
-                <span class="sr-only">{{ item.ok ? t('pages.settings.ok') : t('pages.settings.notOk') }}</span>
+                <span class="sr-only">{{ item.notStarted ? t('pages.settings.notStarted') : item.ok ? t('pages.settings.ok') : t('pages.settings.notOk') }}</span>
               </p>
-              <p class="text-label break-words text-muted">
-                {{ item.detail }}
-              </p>
+              <!-- A failure says what to do first; what was found follows, smaller. -->
               <p v-if="item.fix" class="text-label text-default">
                 {{ item.fix }}
+              </p>
+              <p class="break-words text-muted" :class="item.ok ? 'text-label' : 'text-[0.625rem]/4'">
+                {{ item.detail }}
               </p>
             </div>
           </li>

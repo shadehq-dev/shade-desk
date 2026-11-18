@@ -1,0 +1,89 @@
+/* Generated from shade-brand/tokens.json by shade-brand/scripts/generate.mjs. Do not edit; change the tokens and regenerate. */
+
+/*
+ * The fonts are self-hosted (Geist and Geist Mono); the type scale is Tailwind's, as Nuxt UI uses it. A transition
+ * takes the fast duration and the one easing unless it names its own.
+ */
+@theme static {
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --default-transition-duration: 120ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* The base radius (the roles are in shadeUi: pills, fields and panels), motion and the focus ring. */
+:root {
+  --ui-radius: 0.25rem;
+  --shade-duration-fast: 120ms;
+  --shade-duration-base: 200ms;
+  --shade-ease: cubic-bezier(0.2, 0, 0, 1);
+  --shade-focus-width: 2px;
+  --shade-focus-offset: 2px;
+}
+
+:root, .light {
+  --ui-bg: #ffffff;
+  --ui-bg-muted: #fafafa;
+  --ui-bg-elevated: #f5f5f5;
+  --ui-bg-accented: #e5e5e5;
+  --ui-border: #e5e5e5;
+  --ui-border-accented: #737373;
+  --ui-text-highlighted: #171717;
+  --ui-text: #404040;
+  --ui-text-toned: #525252;
+  --ui-text-muted: #666666;
+  --ui-text-dimmed: #6e6e6e;
+  --ui-primary: #171717;
+  --ui-text-inverted: #ffffff;
+  --ui-success: #016630;
+  --ui-warning: #894b00;
+  --ui-info: #155dfc;
+  --ui-error: #c10007;
+  --shade-shadow-overlay: 0 12px 32px -8px #0a0a0a29, 0 2px 6px #0a0a0a0f;
+}
+
+.dark {
+  --ui-bg: #0a0a0a;
+  --ui-bg-muted: #171717;
+  --ui-bg-elevated: #171717;
+  --ui-bg-accented: #262626;
+  --ui-border: #2e2e2e;
+  --ui-border-accented: #737373;
+  --ui-text-highlighted: #fafafa;
+  --ui-text: #f5f5f5;
+  --ui-text-toned: #d4d4d4;
+  --ui-text-muted: #a1a1a1;
+  --ui-text-dimmed: #a1a1a1;
+  --ui-primary: #fafafa;
+  --ui-text-inverted: #171717;
+  --ui-success: #05df72;
+  --ui-warning: #fdc700;
+  --ui-info: #51a2ff;
+  --ui-error: #ff6467;
+  --shade-shadow-overlay: 0 12px 32px -8px #000000b3, 0 2px 6px #00000066;
+}
+
+/*
+ * A ring on every interactive element with keyboard focus, in text-highlighted. In the base layer, so a component
+ * that draws a focus ring of its own (Nuxt UI's fields draw an inset one) keeps it.
+ */
+@layer base {
+  :where(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: var(--shade-focus-width) solid var(--ui-text-highlighted);
+    outline-offset: var(--shade-focus-offset);
+  }
+}
+
+/* Every movement has a reduced-motion fallback: it takes no time, and the state still changes. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --shade-duration-fast: 0ms;
+    --shade-duration-base: 0ms;
+  }
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

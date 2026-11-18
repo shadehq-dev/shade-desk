@@ -10,6 +10,8 @@ use specta::Type;
 pub struct Check {
     pub name: String,
     pub ok: bool,
+    /// One of Desk's parts that starts with the first site, while no site needs it yet: expected, not a failure.
+    pub not_started: bool,
     pub detail: String,
     /// What to do about it, when it failed.
     pub fix: Option<String>,
@@ -31,8 +33,8 @@ pub fn fix(kind: &str, name: &str) -> Option<&'static str> {
         ("tools", "postgres") => "Install PostgreSQL 18, or set SHADE_DESK_PG_BIN to its bin folder.",
         ("parts", "daemon") => "Start it from the bar above. If another program holds port 4779, stop that program.",
         ("parts", "proxy") => "It runs with the daemon. If another program holds port 4780, stop that program.",
-        ("parts", "postgres") => "It starts with the first site you start.",
-        ("parts", "valkey") => "It starts with the first site you start; Docker must be running.",
+        ("parts", "postgres") => "Restart the site. If another program holds port 5480, stop that program.",
+        ("parts", "valkey") => "Start Docker Desktop if it is not running, then restart the site.",
         _ => return None,
     })
 }
@@ -47,6 +49,7 @@ fn checks(kind: &str, checks: Vec<CoreCheck>) -> Vec<Check> {
                 .map(str::to_string),
             name: check.name,
             ok: check.ok,
+            not_started: check.not_started,
             detail: check.detail,
         })
         .collect()
