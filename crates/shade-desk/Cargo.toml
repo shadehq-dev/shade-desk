@@ -1,6 +1,6 @@
 [package]
 name = "shade-desk"
-description = "Shade Desk's command line: runs SHADE sites side by side."
+description = "Shade Desk's command line: a developer tool for building on SHADE, running SHADE sites side by side."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

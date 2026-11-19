@@ -6,7 +6,7 @@ Please report security vulnerabilities **privately**, never in a public issue, d
 
 Use GitHub's private vulnerability reporting: on this repository, open the **Security** tab and choose **Report a
 vulnerability** (or go to `https://github.com/shadehq-dev/shade-desk/security/advisories/new`). Only the maintainers
-see the report. Or email RG Digital at **security@rg-digital.dev**. Dutch or English, whichever you prefer.
+see the report. Or email **security@shadehq.dev**. Dutch or English, whichever you prefer.
 
 Please include:
 - what is affected (the command, the route, the version or commit);

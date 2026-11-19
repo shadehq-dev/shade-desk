@@ -1,6 +1,6 @@
 # Shade Desk
 
-Runs SHADE sites side by side on a developer's own machine, the way Herd and Local run Laravel and WordPress sites: each
+Shade Desk is a developer tool for people building on SHADE. It runs SHADE sites side by side on a developer's own machine, the way Herd and Local run Laravel and WordPress sites: each
 site gets an address (`http://blog.localhost:4780`), a database, a Valkey number, its processes and their logs, started
 and stopped with one command.
 
