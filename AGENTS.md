@@ -1,6 +1,6 @@
 # shade-desk
 
-Shade Desk runs SHADE sites side by side on a developer's own machine: a daemon (`crates/desk-core`) and the `shade-desk`
+Shade Desk is a developer tool for people building on SHADE. It runs SHADE sites side by side on a developer's own machine: a daemon (`crates/desk-core`) and the `shade-desk`
 command line (`crates/shade-desk`), both Rust. `README.md` says how to use it; `plans/` holds the plans as written.
 
 Every change in this repo follows the engineering principles in `engineering-principles.md`: @engineering-principles.md
