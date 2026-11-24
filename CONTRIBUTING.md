@@ -9,8 +9,9 @@ Please open an issue for a bug, a question about how something works, or an idea
 it, the version or commit you used, your operating system, and what `shade-desk doctor` says help most. Search the
 existing issues first.
 
-A change to SHADE itself (its console commands, its starters, its export) belongs in
-[`shadehq-dev/shade`](https://github.com/shadehq-dev/shade).
+A change to SHADE itself (its console commands, its export) belongs in
+[`shadehq-dev/shade`](https://github.com/shadehq-dev/shade); one to the starters or the frontend kit in
+[`shadehq-dev/shade-frontend`](https://github.com/shadehq-dev/shade-frontend).
 
 ## Pull requests
 
