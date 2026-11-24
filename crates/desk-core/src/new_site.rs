@@ -1,7 +1,7 @@
 //! New sites (plans/d5-plan-2026-11-14.md, section 1): a clone of SHADE in Desk's `checkouts/<name>`, with its packages
 //! installed, registered as a site. `git` clones `shadehq-dev/shade`, with the developer's own access while it is
-//! private. Its frontend, when one is chosen, is a copy of one of SHADE's starters in the checkout's `site/`, linked to
-//! the checkout's SDK packages.
+//! private. Its frontend, when one is chosen, is a copy of one of the frontend kit's starters in the checkout's `site/`,
+//! installed with the kit's packages from a clone of `shadehq-dev/shade-frontend` in the checkout's `frontend/`.
 
 use crate::command::{output, quiet};
 use crate::home::Home;
@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 
 /// The repository a new site clones.
 pub const REPOSITORY: &str = "https://github.com/shadehq-dev/shade.git";
+
+/// The frontend kit's repository: its packages and the starters (SHADE's decision 0020, point 5), cloned into a new
+/// site's `frontend/` when it gets a starter.
+pub const FRONTEND_REPOSITORY: &str = "https://github.com/shadehq-dev/shade-frontend.git";
 
 /// Where a new site called `name` is cloned, refused when the name is no site's or the folder is taken.
 pub fn folder(home: &Home, name: &str) -> Result<PathBuf> {
@@ -25,8 +29,8 @@ pub fn folder(home: &Home, name: &str) -> Result<PathBuf> {
     Ok(folder)
 }
 
-/// Clones SHADE into `folder` and installs its packages, then the starter's when one is named (`copy_starter`); a new
-/// site that fails halfway is removed. Blocking: minutes.
+/// Clones SHADE into `folder` and installs its packages; when a starter is named, clones the frontend kit into its
+/// `frontend/` and copies the starter (`copy_starter`). A new site that fails halfway is removed. Blocking: minutes.
 pub fn clone(folder: &Path, starter: Option<&str>) -> Result<()> {
     if let Some(starter) = starter {
         check_starter(starter)?;
@@ -44,7 +48,13 @@ pub fn clone(folder: &Path, starter: Option<&str>) -> Result<()> {
         )
     })
     .and_then(|_| match starter {
-        Some(starter) => copy_starter(folder, starter).map(|()| String::new()),
+        Some(starter) => output(
+            quiet("git")
+                .args(["clone", "--depth", "1", FRONTEND_REPOSITORY])
+                .arg(folder.join("frontend")),
+            "cloning the frontend kit (git uses your own access to shadehq-dev/shade-frontend)",
+        )
+        .and_then(|_| copy_starter(folder, starter).map(|()| String::new())),
         None => Ok(String::new()),
     });
     if result.is_err() && folder.exists() {
@@ -53,7 +63,7 @@ pub fn clone(folder: &Path, starter: Option<&str>) -> Result<()> {
     result.map(|_| ())
 }
 
-/// SHADE's starters (`starters/<name>` in its repository): the minimal one per framework, and the use-case starters
+/// The frontend kit's starters (`starters/<name>` in shade-frontend): the minimal one per framework, and the use-case starters
 /// (Astro) after them.
 pub const STARTERS: [&str; 5] = ["astro", "next", "nuxt", "sveltekit", "content-site"];
 
@@ -99,47 +109,17 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The SDK packages in SHADE's `packages/`, as `(name, folder name)`.
-fn sdk_packages(shade: &Path) -> Result<Vec<(String, String)>> {
-    let mut packages = Vec::new();
-    for entry in std::fs::read_dir(shade.join("packages"))? {
-        let entry = entry?;
-        let Ok(text) = std::fs::read_to_string(entry.path().join("package.json")) else {
-            continue;
-        };
-        let json: serde_json::Value = serde_json::from_str(&text)?;
-        if let Some(name) = json["name"].as_str() {
-            packages.push((name.to_string(), entry.file_name().to_string_lossy().into_owned()));
-        }
-    }
-    Ok(packages)
-}
-
-/// A starter's `package.json` with each `workspace:*` SDK package linked from SHADE's `packages/` (beside `site/`)
-/// instead, until the packages are on npm; refused when one is not there.
-pub fn link_packages(manifest: &str, packages: &[(String, String)]) -> Result<String> {
-    let mut text = manifest.to_string();
-    for (name, folder) in packages {
-        text = text.replace(
-            &format!("\"{name}\": \"workspace:*\""),
-            &format!("\"{name}\": \"link:../packages/{folder}\""),
-        );
-    }
-    if text.contains("\"workspace:") {
-        return Err(Error::new(
-            "the starter needs a SHADE package its checkout does not have: update the checkout",
-        ));
-    }
-    Ok(text)
-}
-
-/// The site's own `pnpm-workspace.yaml`: SHADE's settings (versions a week old, its overrides, the builds it allows,
-/// which pnpm 12 stops without) and none of its packages, so the site's install stands apart from SHADE's.
+/// The site's own `pnpm-workspace.yaml`: the frontend kit's packages beside it in `frontend/` as its workspace's, until
+/// they are on npm, with SHADE's core (in the checkout's `shade/`, which `@shadestack/client` names) linked from the
+/// checkout, and SHADE's settings (versions a week old, its overrides, the builds it allows, which pnpm 12 stops
+/// without) without its own packages, so the site's install stands apart from SHADE's.
 pub fn site_workspace(shade: &str) -> String {
     let mut text = String::from(
-        "# Shade Desk's new site: SHADE's pnpm settings, copied when the site was made; the site's own install.\n",
+        "# Shade Desk's new site: the frontend kit's packages and SHADE's pnpm settings, copied when the site was made;\n# the site's own install.\npackages:\n  - ../frontend/packages/*\n\n",
     );
+    let core = "  \"@shadestack/core\": link:../shade\n";
     let mut in_packages = false;
+    let mut overrides = false;
     for line in shade.lines() {
         let top_level = !line.is_empty() && !line.starts_with(' ') && !line.starts_with('#');
         if top_level {
@@ -148,48 +128,71 @@ pub fn site_workspace(shade: &str) -> String {
         if !in_packages {
             text.push_str(line);
             text.push('\n');
+            if top_level && line.trim_end() == "overrides:" {
+                text.push_str(core);
+                overrides = true;
+            }
         }
+    }
+    if !overrides {
+        text.push_str("\noverrides:\n");
+        text.push_str(core);
     }
     text
 }
 
-/// Copies SHADE's `starters/<starter>` into the checkout's `site/` (kept out of the checkout's git), links SHADE's
-/// packages and installs it. Blocking: minutes.
+/// Copies the frontend kit's `starters/<starter>` (from the checkout's `frontend/`) into the checkout's `site/` (both
+/// kept out of the checkout's git), with the kit's packages as its workspace's, and installs it. Refused when
+/// `frontend/` holds no kit. Blocking: minutes.
 pub fn copy_starter(folder: &Path, starter: &str) -> Result<()> {
     check_starter(starter)?;
-    let from = folder.join("starters").join(starter);
-    if !from.join("package.json").is_file() {
-        return Err(Error::new(format!(
-            "{} has no starters/{starter}: its SHADE is older than the starters",
-            folder.display()
-        )));
-    }
+    let from = starter_folder(folder, starter)?;
     let site = folder.join("site");
     if site.exists() {
         return Err(Error::new(format!("{} exists already", site.display())));
     }
     copy_dir(&from, &site)?;
-    let manifest = site.join("package.json");
-    let linked = link_packages(&std::fs::read_to_string(&manifest)?, &sdk_packages(folder)?)?;
-    std::fs::write(&manifest, linked)?;
     let shade_workspace = std::fs::read_to_string(folder.join("pnpm-workspace.yaml"))?;
     std::fs::write(site.join("pnpm-workspace.yaml"), site_workspace(&shade_workspace))?;
     let exclude = folder.join(".git/info/exclude");
     if exclude.is_file() {
         let mut text = std::fs::read_to_string(&exclude)?;
-        if !text.lines().any(|line| line.trim() == "/site/") {
-            if !text.is_empty() && !text.ends_with('\n') {
+        for kept_out in ["/site/", "/frontend/"] {
+            if !text.lines().any(|line| line.trim() == kept_out) {
+                if !text.is_empty() && !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push_str(kept_out);
                 text.push('\n');
             }
-            text.push_str("/site/\n");
-            std::fs::write(&exclude, text)?;
         }
+        std::fs::write(&exclude, text)?;
     }
     output(
         pnpm().arg("install").current_dir(&site),
         &format!("installing the {starter} starter's packages (pnpm install)"),
     )
     .map(|_| ())
+}
+
+/// The folder of `starter` in the checkout's `frontend/`, refused with what to do when the kit or the starter is not
+/// there.
+pub fn starter_folder(folder: &Path, starter: &str) -> Result<PathBuf> {
+    let frontend = folder.join("frontend");
+    if !frontend.join("packages").is_dir() {
+        return Err(Error::new(format!(
+            "{} has no frontend/, the frontend kit the starters come from: clone it there first (git clone --depth 1 {FRONTEND_REPOSITORY} frontend)",
+            folder.display()
+        )));
+    }
+    let from = frontend.join("starters").join(starter);
+    if !from.join("package.json").is_file() {
+        return Err(Error::new(format!(
+            "{} has no starters/{starter}: its frontend kit is older than the starter",
+            frontend.display()
+        )));
+    }
+    Ok(from)
 }
 
 /// `pnpm`, as `doctor` runs it: on Windows pnpm is a script that only `cmd` starts.

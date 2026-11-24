@@ -10,7 +10,7 @@
   "newDescription": "SHADE is cloned into Desk's own checkouts with your access to shadehq-dev/shade and its packages are installed: minutes. It gets the API and the admin, and a frontend if you choose one next; start it once it is added.",
   "next": "Next",
   "starterTitle": "A frontend for {site}?",
-  "starterDescription": "A copy of a SHADE starter in the site's site/ folder. A framework's: pages written by hand on SHADE's read client, and the visual editor's routes for pages made in SHADE (its README says which to delete without them). The content site: a blog or news site in Astro without the website plugin.",
+  "starterDescription": "A copy of a starter of SHADE's frontend kit in the site's site/ folder. A framework's: pages written by hand on SHADE's read client, and the visual editor's routes for pages made in SHADE (its README says which to delete without them). The content site: a blog or news site in Astro without the website plugin.",
   "contentSite": "Content site (Astro: a blog or news)",
   "noFrontend": "No frontend",
   "cloning": "Cloning SHADE for {site}…",
