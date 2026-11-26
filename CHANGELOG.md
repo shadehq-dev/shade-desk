@@ -15,6 +15,9 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   Desk's own PostgreSQL, a Valkey number, its processes and a log for each.
 - The first start sets a site up: its database, the migrations and an admin whose generated password is written to
   the site's `.env` only. The API restarts only when one of the site's own sources changes.
+- Desk sets a site up and reads it through SHADE's own console commands (`migrate`, `create-admin`, `create-token`,
+  `status`, `schema`), so it needs a SHADE checkout that has them. Once the API answers, SHADE's status is asked: a
+  plugin left out, a pending migration or background work that is not running shows as the site's warning.
 - `shade-desk new <name>` clones SHADE into Desk's data folder and adds it as a site, with a starter from SHADE's
   frontend kit (Astro, Next, Nuxt, SvelteKit, or a content site) or without a frontend.
 - Snapshots of a site's database and uploads: take, restore after the site's name is typed, delete. `reset` starts a
@@ -41,8 +44,8 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 
 ### Agents
 
-- `shade-desk mcp` is an MCP server for coding agents: the sites, their status and logs, a read-only database query,
-  snapshots, migrations, tests under SHADE's test lock, and linking a plugin folder. Restoring, migrating and resetting
-  ask you to type the site's name first.
+- `shade-desk mcp` is an MCP server for coding agents: the sites, their status and logs, a read-only database query
+  (every column but those SHADE marks secret), snapshots, migrations, tests under SHADE's test lock, and linking a
+  plugin folder. Restoring, migrating and resetting ask you to type the site's name first.
 - Each site gets a `.mcp.json` and a section in its `CLAUDE.local.md`, both kept out of git; the tracked `CLAUDE.md` is
   never touched.

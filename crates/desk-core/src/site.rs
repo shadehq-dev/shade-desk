@@ -1,17 +1,21 @@
 //! One site's values and processes, and its setup: database, migrations, the admin account and the frontend's build
-//! token (plans/d1-plan-2026-11-14.md, section 8). The values go to the processes as their environment, which SHADE
-//! reads before any `.env`; the site's own `.env` gets only Desk's block, with the admin's email and password.
+//! token (plans/d1-plan-2026-11-14.md, section 8), each through SHADE's console commands, read as JSON where Desk
+//! needs what they made. The values go to the processes as their environment, which SHADE reads before any `.env`;
+//! the site's own `.env` gets only Desk's block, with the admin's email and password.
 
 use crate::command::{output, output_with_input, quiet};
 use crate::error::Context;
 use crate::home::Home;
 use crate::layout::Kind;
-use crate::postgres::{Postgres, database_name};
+use crate::postgres::{Postgres, SecretColumn, database_name};
 use crate::process::{Spec, node_bin};
 use crate::registry::{Service, Site};
 use crate::valkey::Valkey;
 use crate::{Error, Result, env_file, ports, secrets};
+use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// The admin every site gets; its password is generated and kept in the site's `.env` only.
 pub const ADMIN_EMAIL: &str = "admin@example.org";
@@ -336,27 +340,40 @@ impl Values {
         Ok(Some(self.spec("site", "node", args, dir, env)))
     }
 
-    /// Runs a console step in `dir` with SHADE's environment; its output goes to the site's `setup.log`.
-    fn run_step(
-        &self,
-        what: &str,
-        dir: PathBuf,
-        args: &[std::ffi::OsString],
-        env: Vec<(String, String)>,
-        input: Option<&str>,
-    ) -> Result<()> {
+    /// SHADE's console command `name` (`apps/api/src/console/<name>.ts`), with SHADE's environment.
+    fn console(&self, name: &str) -> Result<Command> {
+        let api = self.shade_dir.join("apps/api");
+        let script = format!("src/console/{name}.ts");
+        if !api.join(&script).is_file() {
+            return Err(Error::new(format!(
+                "{} has no {name} console command: update its SHADE checkout",
+                self.shade_dir.display()
+            )));
+        }
         let mut command = quiet("node");
-        command.args(args).current_dir(dir).envs(env);
+        command.arg(script).current_dir(api).envs(self.shade_env());
+        Ok(command)
+    }
+
+    /// Runs a step; what it said goes to the site's `setup.log`, and its stdout comes back.
+    fn run_step(&self, what: &str, command: &mut Command, input: Option<&str>) -> Result<String> {
         let result = match input {
-            Some(input) => output_with_input(&mut command, input, what),
-            None => output(&mut command, what),
+            Some(input) => output_with_input(command, input, what),
+            None => output(command, what),
         };
         let said = match &result {
             Ok(said) => said.clone(),
             Err(error) => error.0.clone(),
         };
         self.log_step(what, &said)?;
-        result.map(|_| ())
+        result
+    }
+
+    /// A console step whose stdout holds a token: `setup.log` gets only whether it was made.
+    fn run_secret_step(&self, what: &str, command: &mut Command) -> Result<String> {
+        let result = output(command, what);
+        self.log_step(what, if result.is_ok() { "made" } else { "failed" })?;
+        token_from(&result?)
     }
 
     /// Adds a step and what it said to the site's `setup.log`.
@@ -369,30 +386,60 @@ impl Values {
         Ok(())
     }
 
-    /// The frontend's build token, made for the site's admin with SHADE's `create-token` console command (no sign-in,
-    /// no API needed). The token is captured from its stdout and never logged.
+    /// The frontend's build token, made for the site's admin with SHADE's `create-token --json` (no sign-in, no API
+    /// needed). The token is read from its stdout and never logged.
     fn build_token(&self) -> Result<String> {
-        let what = "the frontend's build token (create-token)";
-        let api = self.shade_dir.join("apps/api");
-        if !api.join("src/console/create-token.ts").is_file() {
-            return Err(Error::new(format!(
-                "{} has no create-token console command: update its SHADE checkout",
-                self.shade_dir.display()
-            )));
-        }
-        let mut command = quiet("node");
+        let mut command = self.console("create-token")?;
         command
-            .args(["src/console/create-token.ts", "--email", ADMIN_EMAIL, "--kind", "build"])
-            .args(["--name", "Shade Desk frontend", "--stdout"])
-            .current_dir(api)
-            .envs(self.shade_env());
-        let result = output(&mut command, what);
-        self.log_step(what, if result.is_ok() { "made" } else { "failed" })?;
-        let token = result?;
-        if !token.starts_with("shd_") || token.contains(char::is_whitespace) {
-            return Err(Error::new("create-token printed something other than a token"));
+            .args(["--email", ADMIN_EMAIL, "--kind", "build"])
+            .args(["--name", "Shade Desk frontend", "--json"]);
+        self.run_secret_step("the frontend's build token (create-token)", &mut command)
+    }
+
+    /// The site's admin, made with SHADE's `create-admin --json`, the password on stdin.
+    fn create_admin(&self, password: &str) -> Result<()> {
+        let mut command = self.console("create-admin")?;
+        command
+            .args(["--email", ADMIN_EMAIL, "--name", ADMIN_NAME])
+            .args(["--password-stdin", "--json"]);
+        let printed = self.run_step("the admin (create-admin)", &mut command, Some(&format!("{password}\n")))?;
+        admin_made(&printed)
+    }
+
+    /// How the site is, from SHADE's `status --json` (the database, migrations, the worker's heartbeat, plugins), with
+    /// what it said in `setup.log`. A part that is not ok is in the report, not an error. Blocking.
+    pub fn status(&self) -> Result<Status> {
+        let what = "how SHADE is (status --json)";
+        let out = self
+            .console("status")?
+            .arg("--json")
+            .output()
+            .map_err(|error| Error::new(format!("{what}: {error}")))?;
+        let printed = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let complained = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        self.log_step(what, &[printed.as_str(), complained.as_str()].join("\n"))?;
+        // It exits 1 while a part is not ok, with the report printed all the same.
+        serde_json::from_str(&printed).map_err(|_| {
+            Error::new(format!(
+                "{what} printed no report ({}): {}",
+                out.status,
+                complained.lines().last().unwrap_or_default()
+            ))
+        })
+    }
+
+    /// The columns SHADE marks secret, core's and the site's plugins', from `schema --secrets --json`. Blocking.
+    pub fn secret_columns(&self) -> Result<Vec<SecretColumn>> {
+        let mut command = self.console("schema")?;
+        command.args(["--secrets", "--json"]);
+        let printed = output(&mut command, "SHADE's secret columns (schema --secrets)")?;
+        #[derive(Deserialize)]
+        struct Schema {
+            secrets: Vec<SecretColumn>,
         }
-        Ok(token)
+        let schema: Schema = serde_json::from_str(&printed)
+            .map_err(|error| Error::new(format!("schema --secrets printed no list of columns: {error}")))?;
+        Ok(schema.secrets)
     }
 
     /// Points the site's email at its Mailpit with SHADE's `settings` console command, as an operator would, once per
@@ -404,16 +451,9 @@ impl Values {
         if !self.site.services.contains(&Service::Mail) || stored.get(MAIL_SET) == Some(address.as_str()) {
             return Ok(());
         }
-        let api = self.shade_dir.join("apps/api");
-        if !api.join("src/console/settings.ts").is_file() {
-            return Err(Error::new(format!(
-                "{} has no settings console command: update its SHADE checkout",
-                self.shade_dir.display()
-            )));
-        }
         let name = &self.site.name;
-        let args: Vec<std::ffi::OsString> = [
-            "src/console/settings.ts",
+        let mut command = self.console("settings")?;
+        command.args([
             "email",
             "smtp",
             "--host",
@@ -424,84 +464,35 @@ impl Values {
             name,
             "--from-address",
             &format!("noreply@{name}.localhost"),
-        ]
-        .into_iter()
-        .map(Into::into)
-        .collect();
-        self.run_step(
-            "email to Mailpit (settings email smtp)",
-            api,
-            &args,
-            self.shade_env(),
-            None,
-        )?;
+        ]);
+        self.run_step("email to Mailpit (settings email smtp)", &mut command, None)?;
         stored.set(MAIL_SET, &address)
     }
 
     /// Loads a content export with SHADE's `import --content` into the site, which must be empty; returns what it said.
     /// Blocking.
     pub fn import(&self, file: &Path) -> Result<String> {
-        let what = "the exported content (import --content)";
-        let api = self.shade_dir.join("apps/api");
-        if !api.join("src/console/import.ts").is_file() {
-            return Err(Error::new(format!(
-                "{} has no import console command: update its SHADE checkout",
-                self.shade_dir.display()
-            )));
-        }
-        let mut command = quiet("node");
-        command
-            .arg("src/console/import.ts")
-            .arg("--content")
-            .arg(file)
-            .current_dir(api)
-            .envs(self.shade_env());
-        let result = output(&mut command, what);
-        let said = match &result {
-            Ok(said) => said.clone(),
-            Err(error) => error.0.clone(),
-        };
-        self.log_step(what, &said)?;
-        result
+        let mut command = self.console("import")?;
+        command.arg("--content").arg(file);
+        self.run_step("the exported content (import --content)", &mut command, None)
     }
 
     /// A one-day automation token of the site's admin that may only switch plugins and change the site's settings, for
     /// what Desk does after SHADE's import. Never logged or kept. Blocking.
     pub fn import_token(&self, expires: &str) -> Result<String> {
-        let what = "a one-day token to finish the import (create-token)";
-        let mut command = quiet("node");
+        let mut command = self.console("create-token")?;
         command
-            .args([
-                "src/console/create-token.ts",
-                "--email",
-                ADMIN_EMAIL,
-                "--kind",
-                "automation",
-            ])
-            .args(["--name", "Shade Desk import", "--stdout", "--expires", expires])
-            .args(["--action", "plugins.manage", "--action", "settings.update"])
-            .current_dir(self.shade_dir.join("apps/api"))
-            .envs(self.shade_env());
-        let result = output(&mut command, what);
-        self.log_step(what, if result.is_ok() { "made" } else { "failed" })?;
-        let token = result?;
-        if !token.starts_with("shd_") || token.contains(char::is_whitespace) {
-            return Err(Error::new("create-token printed something other than a token"));
-        }
-        Ok(token)
+            .args(["--email", ADMIN_EMAIL, "--kind", "automation"])
+            .args(["--name", "Shade Desk import", "--json", "--expires", expires])
+            .args(["--action", "plugins.manage", "--action", "settings.update"]);
+        self.run_secret_step("a one-day token to finish the import (create-token)", &mut command)
     }
 
-    /// Core's migrations (`drizzle-kit migrate` in SHADE's `shade/`); plugins' run when the API starts. Blocking.
+    /// Core's migrations, with SHADE's `migrate` (a backup first where one is set up, and a row of the upgrade
+    /// history); plugins' run when the API starts. Blocking.
     pub fn migrate(&self) -> Result<()> {
-        let core = self.shade_dir.join("shade");
-        let drizzle = node_bin(&core, "drizzle-kit", "drizzle-kit")?;
-        self.run_step(
-            "migrations (drizzle-kit migrate)",
-            core,
-            &[drizzle.into(), "migrate".into()],
-            self.shade_env(),
-            None,
-        )
+        let mut command = self.console("migrate")?;
+        self.run_step("migrations (migrate)", &mut command, None).map(|_| ())
     }
 
     /// The workspace's sample site (`scripts/screenshots/sample.mjs`: Voorbeeld, a made-up bicycle repair shop, with the
@@ -512,20 +503,16 @@ impl Values {
         if self.site.kind != Kind::Workspace || !script.is_file() || stored.get(SEEDED) == Some("done") {
             return Ok(());
         }
-        let env = vec![
+        let env: Vec<(String, String)> = vec![
             ("SHADE_API_URL".into(), format!("http://localhost:{}", self.ports.api)),
             ("SHADE_ADMIN_URL".into(), admin_url(&self.site.name)),
             ("SHADE_SITE_URL".into(), frontend_url(&self.site.name)),
             ("SHADE_ADMIN_EMAIL".into(), ADMIN_EMAIL.into()),
             ("SHADE_ADMIN_PASSWORD".into(), admin_password(&self.site)?),
         ];
-        self.run_step(
-            "the sample site (scripts/screenshots/sample.mjs)",
-            self.site.folder.clone(),
-            &[script.into()],
-            env,
-            None,
-        )?;
+        let mut command = quiet("node");
+        command.arg(script).current_dir(&self.site.folder).envs(env);
+        self.run_step("the sample site (scripts/screenshots/sample.mjs)", &mut command, None)?;
         stored.set(SEEDED, "done")
     }
 }
@@ -617,6 +604,106 @@ pub fn dev_server(manifest: &serde_json::Value) -> Option<DevServer> {
     } else {
         None
     }
+}
+
+/// The token in what `create-token --json` printed (one object, the token only there). The error never repeats what
+/// was printed.
+pub fn token_from(printed: &str) -> Result<String> {
+    #[derive(Deserialize)]
+    struct Made {
+        token: String,
+    }
+    match serde_json::from_str::<Made>(printed) {
+        Ok(Made { token }) if !token.is_empty() && !token.contains(char::is_whitespace) => Ok(token),
+        _ => Err(Error::new("create-token printed something other than a token")),
+    }
+}
+
+/// Checks what `create-admin --json` printed (its last line: `{ id, email, role }`) names Desk's admin.
+pub fn admin_made(printed: &str) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Made {
+        email: String,
+        role: String,
+    }
+    let made: Made = serde_json::from_str(printed.lines().last().unwrap_or_default())
+        .map_err(|error| Error::new(format!("create-admin printed no team member: {error}")))?;
+    if made.email != ADMIN_EMAIL || made.role != "admin" {
+        return Err(Error::new(format!(
+            "create-admin made {} as {}, not {ADMIN_EMAIL} as admin",
+            made.email, made.role
+        )));
+    }
+    Ok(())
+}
+
+/// What SHADE's `status --json` reports of a site.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Status {
+    pub ok: bool,
+    pub database: StatusPart,
+    pub migrations: StatusPart,
+    pub worker: StatusPart,
+    pub plugins: StatusPart,
+}
+
+/// One part of `Status`. A part SHADE could not read has only `ok: false` and `message`; the others say what they
+/// found, each its own fields.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusPart {
+    pub ok: bool,
+    pub message: Option<String>,
+    /// Migrations: core's pending, then each plugin's.
+    #[serde(default)]
+    pub core: Vec<String>,
+    #[serde(default)]
+    pub plugins: BTreeMap<String, Vec<String>>,
+    /// The worker: its last heartbeat.
+    pub last_seen_at: Option<String>,
+    /// Plugins: those that could not be loaded.
+    #[serde(default)]
+    pub left_out: Vec<String>,
+}
+
+/// What is not well in a status, one part after another (`migrations: 1 pending (shop: 0002_stock)`), or nothing.
+pub fn status_problems(status: &Status) -> Option<String> {
+    let migrations = &status.migrations;
+    let pending: Vec<String> = migrations
+        .core
+        .iter()
+        .map(|name| format!("core: {name}"))
+        .chain(
+            migrations
+                .plugins
+                .iter()
+                .flat_map(|(plugin, names)| names.iter().map(move |name| format!("{plugin}: {name}"))),
+        )
+        .collect();
+    let heartbeat = match &status.worker.last_seen_at {
+        Some(at) => format!("no heartbeat since {at}"),
+        None => "no heartbeat yet".to_string(),
+    };
+    let mut said = Vec::new();
+    for (name, part, found) in [
+        ("database", &status.database, "did not answer".to_string()),
+        (
+            "migrations",
+            migrations,
+            format!("{} pending ({})", pending.len(), pending.join(", ")),
+        ),
+        ("worker", &status.worker, heartbeat),
+        (
+            "plugins",
+            &status.plugins,
+            format!("left out: {}", status.plugins.left_out.join(", ")),
+        ),
+    ] {
+        if !part.ok {
+            said.push(format!("{name}: {}", part.message.clone().unwrap_or(found)));
+        }
+    }
+    (!said.is_empty()).then(|| said.join("; "))
 }
 
 /// `SHADE_DEV_PLUGINS`: the site's own plugin folders (`Kind::dev_plugins`), then those linked to it.
@@ -860,20 +947,7 @@ pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey:
 
     let admin_password = secrets::random_hex(16)?;
     write_env_block(&values.site, &admin_password)?;
-    values.run_step(
-        "the admin (create-admin)",
-        values.shade_dir.join("apps/api"),
-        &[
-            "src/console/create-admin.ts".into(),
-            "--email".into(),
-            ADMIN_EMAIL.into(),
-            "--name".into(),
-            ADMIN_NAME.into(),
-            "--password-stdin".into(),
-        ],
-        values.shade_env(),
-        Some(&format!("{admin_password}\n")),
-    )?;
+    values.create_admin(&admin_password)?;
     if values.site.kind.frontend_dir(&values.site.folder).is_some() {
         let token = values.build_token()?;
         stored.set(BUILD_TOKEN, &token)?;

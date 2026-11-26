@@ -4,6 +4,7 @@
 
 use crate::command::{output, output_with_input, quiet};
 use crate::{Error, Result, ports, secrets};
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -46,9 +47,28 @@ fn check_identifier(name: &str) -> Result<()> {
         .ok_or_else(|| Error::new(format!("\"{name}\" is not a database name Desk makes")))
 }
 
-/// Columns the read role may not read, by name (a POSIX regular expression): passwords and their hashes, tokens
-/// (some stored as they are, such as a provider's OAuth tokens), secrets and sealed values, API keys.
-pub const SECRET_COLUMNS: &str = "^(password|password_hash|hash|token|token_hash|secret|secrets|private_key)$|_token$|^secret_|_secret$|_sealed$|(^|_)api_key$";
+/// A column the read role may not read: one SHADE marks secret in its table definitions (its `schema --secrets`):
+/// passwords and their hashes, tokens, sealed values, plugins' secret settings.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SecretColumn {
+    pub table: String,
+    pub column: String,
+}
+
+/// Only plain names go into the grants' SQL: letters, digits and `_`, as Postgres keeps an unquoted name.
+fn check_column(secret: &SecretColumn) -> Result<()> {
+    let plain = |name: &str| {
+        !name.is_empty() && name.len() <= 63 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    (plain(&secret.table) && plain(&secret.column))
+        .then_some(())
+        .ok_or_else(|| {
+            Error::new(format!(
+                "SHADE named a secret column Desk cannot grant around: {:?}.{:?}",
+                secret.table, secret.column
+            ))
+        })
+}
 
 /// The role that reads a site's database for `query_db`: `deskread_<site>`, which no site's own role can be (theirs
 /// start with `desk_`).
@@ -234,11 +254,17 @@ impl Postgres {
 
     /// Makes the read role of a site's database, or gives it `password` (plans/d2-plan-2026-11-14.md, section 6): it
     /// may connect to that database alone, read-only by default, its statements stopped after 10 seconds, and read
-    /// every column but those named like a secret (`SECRET_COLUMNS`). The grants are made again each time, so tables
-    /// and columns a migration added since are covered.
-    pub fn ensure_read_role(&self, database: &str, password: &str) -> Result<()> {
+    /// every column but `secrets` (a table's in any schema). The grants are made again each time, so tables and columns
+    /// a migration added since are covered.
+    pub fn ensure_read_role(&self, database: &str, password: &str, secrets: &[SecretColumn]) -> Result<()> {
         let role = read_role(database)?;
         check_password(password)?;
+        let mut names = Vec::new();
+        for secret in secrets {
+            check_column(secret)?;
+            names.push(format!("'{}.{}'", secret.table, secret.column));
+        }
+        let secret_names = names.join(", ");
         let exists = self.sql(&format!("SELECT 1 FROM pg_roles WHERE rolname = '{role}';"))? == "1";
         let verb = if exists { "ALTER" } else { "CREATE" };
         self.sql(&format!(
@@ -255,7 +281,7 @@ BEGIN
   FOR r IN SELECT nspname FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg\\_%' LOOP
     EXECUTE format('GRANT USAGE ON SCHEMA %I TO {role}', r.nspname);
   END LOOP;
-  FOR r IN SELECT table_schema, table_name, column_name, column_name ~ '{SECRET_COLUMNS}' AS secret
+  FOR r IN SELECT table_schema, table_name, column_name, (table_name || '.' || column_name) = ANY (ARRAY[{secret_names}]::text[]) AS secret
            FROM information_schema.columns
            WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_schema NOT LIKE 'pg\\_%' LOOP
     IF r.secret THEN
@@ -297,8 +323,8 @@ $grants$;"
         let rows = output(&mut psql, "the query").map_err(|error| {
             if error.0.contains("permission denied for") {
                 Error::new(format!(
-                    "{}\nDesk's read role reads no column named like a secret (password, hash, token, …_token, \
-secret…, …_sealed, api_key): name the columns you need instead of *.",
+                    "{}\nDesk's read role reads no column SHADE marks secret (passwords, hashes, tokens, sealed \
+values; SHADE's `schema --secrets` lists them): name the columns you need instead of *.",
                     error.0
                 ))
             } else {
