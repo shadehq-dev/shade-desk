@@ -2,29 +2,90 @@
 
 Shade Desk is a developer tool for people building on SHADE. It runs SHADE sites side by side on a developer's own machine, the way Herd and Local run Laravel and WordPress sites: each
 site gets an address (`http://blog.localhost:4780`), a database, a Valkey number, its processes and their logs, started
-and stopped with one command.
+and stopped with one command or from its window.
 
-Pre-release: there are no releases yet. `plans/` holds the plans it was built from, as they were written (D1 to D5).
-They refer to SHADE's own workspace plan of 7 November 2026, which is not public, and to Haunt, RG Digital's own
-desktop app (not public either), whose window shell and process handling Desk copied.
+Version 0.1.0 is being prepared; there is no release yet. What each version changes is in [CHANGELOG.md](CHANGELOG.md).
+`plans/` holds the plans Desk was built from, as they were written. They refer to SHADE's own workspace plan of
+7 November 2026, which is not public, and to Haunt, RG Digital's own desktop app (not public either), whose window shell
+and process handling Desk copied.
 
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
 
-## Needs
+## What Desk needs installed
 
-- Rust 1.99 or newer, to build it.
-- PostgreSQL 18's programs (`initdb`, `pg_ctl`, `psql`); on Windows found in `C:\Program Files\PostgreSQL\18\bin`, else
-  on PATH or in `SHADE_DESK_PG_BIN`. Desk runs a server of its own; an installed service is left alone.
-- Docker, for Valkey.
-- Node 26 and pnpm 12, which the sites themselves need.
+Desk runs SHADE with programs already on your machine; it installs none of them itself.
 
-## Build
+- **PostgreSQL 18's programs** (`initdb`, `pg_ctl`, `psql`). Desk runs a database server of its own and leaves an
+  installed PostgreSQL service alone. On Windows it looks in `C:\Program Files\PostgreSQL\18\bin`, elsewhere on PATH,
+  or in the folder `SHADE_DESK_PG_BIN` names.
+- **Docker** (Docker Desktop on Windows and macOS), for Valkey and, when you switch them on, a site's Mailpit, RustFS
+  and shade-programs.
+- **Node 26 and pnpm 12**, which SHADE sites need.
+- **git**, for `shade-desk new`, which clones SHADE.
 
-```bash
-cargo build --release
-```
+Windows is the supported system for 0.1.0. macOS and Linux builds are made, but not tried yet.
 
-The binary is `target/release/shade-desk`.
+## Install
+
+The installers will be on the repository's releases page. They are not signed:
+
+- **Windows**: SmartScreen says it protected your PC. Choose *More info*, then *Run anyway*.
+- **macOS**: Gatekeeper refuses to open the app the first time. Open *System Settings*, *Privacy & Security*, and
+  choose *Open Anyway* beside Shade Desk's name.
+
+The installer puts the app and the `shade-desk` command line in one folder. To use `shade-desk` in a terminal, add
+that folder to your PATH.
+
+## First run
+
+1. Open Shade Desk. It starts its daemon in the background; the window and the command line both talk to it.
+2. Open *Settings* and look at the checks: each tool Desk needs, with what to do about one that is missing.
+   `shade-desk doctor` runs the same checks in a terminal.
+3. Add a site: *Add a site* with a folder holding SHADE's workspace or a SHADE checkout, or *New site*, which clones
+   SHADE and can give the site a frontend from one of SHADE's starters.
+4. Start it. The first start sets the site up (its database, the migrations and an admin), which takes a few
+   minutes. The admin is `admin@example.org`; its generated password is in a `# shade-desk` block at the end of the
+   site's `.env`, and nowhere else.
+5. Open `http://<site>.localhost:4780` for the frontend and `http://admin.<site>.localhost:4780` for the admin.
+   `http://localhost:4780` lists every site.
+
+Closing the window keeps Desk in the tray. Quitting it leaves the daemon and the sites running;
+`shade-desk daemon stop` stops them all.
+
+## Where Desk keeps its data
+
+Desk's data folder is `%LOCALAPPDATA%\shade-desk` on Windows, and `$XDG_DATA_HOME/shade-desk` or
+`~/.local/share/shade-desk` elsewhere; `SHADE_DESK_HOME` names another one. *Settings* shows which. It holds:
+
+- `sites.json`, the sites Desk knows, and `daemon.json`, the running daemon's address;
+- `postgres/`, the database server's data, with a database `desk_<site>` for each site;
+- `sites/<site>/`, each site's secrets, snapshots and the data of its services;
+- `logs/<site>/`, each site's logs;
+- `checkouts/<name>/`, the sites `shade-desk new` made. They are git checkouts of SHADE and hold your own work on those
+  sites.
+
+Outside it, Desk keeps:
+
+- in Docker: a Valkey container `shade-desk-valkey-<hash of the data folder>`, and per site the containers
+  `shade-desk-<site>-mail-…`, `shade-desk-<site>-files-…` and `shade-desk-<site>-services-…` (with a volume of the same
+  name) of the services you switched on;
+- in each site's folder: the `# shade-desk` block at the end of its `.env`, a `.mcp.json`, a section in its
+  `CLAUDE.local.md` between `<!-- shade-desk: begin -->` and `<!-- shade-desk: end -->`, and the lines in
+  `.git/info/exclude` that keep the last two out of git;
+- the app's window position and settings, in a folder named `dev.shadehq.desk` (on Windows in `%APPDATA%` and
+  `%LOCALAPPDATA%`).
+
+## Removing Desk
+
+1. Stop every site: `shade-desk down`.
+2. Remove each site with its data: `shade-desk remove <site> --data`. This drops its database, deletes its uploads,
+   logs and secrets, its services' containers, and takes Desk's lines out of its folder. The site's folder itself
+   stays.
+3. Stop the daemon: `shade-desk daemon stop`.
+4. Remove the Valkey container: `docker rm -f shade-desk-valkey-<hash>` (`docker ps -a --filter name=shade-desk-`
+   lists what is left). The images Desk pulled (Valkey, Mailpit, RustFS) can go with `docker image rm`.
+5. Delete the data folder. Copy out any site in `checkouts/` you want to keep first.
+6. Uninstall the app (on Windows under *Settings*, *Apps*), and delete the `dev.shadehq.desk` folders.
 
 ## The app
 
@@ -37,22 +98,9 @@ or none. Sites are added from a folder and removed with or without their data; a
 found (VS Code, Cursor, Zed…) or the file manager. An agent's migrate, restore or reset waits for the site's name typed in the window when its client cannot ask.
 A tray icon lists the sites, to open, start and stop them. It starts the daemon itself (`shade-desk`, beside the app)
 when none answers; closing the window keeps the app in the tray, and quitting it leaves the daemon and the sites
-running. Planned in `plans/d3-plan-2026-11-14.md`.
-
-```bash
-pnpm install
-cargo build -p shade-desk   # the daemon the app starts, beside it in target/debug
-pnpm app                    # the front's dev server on 127.0.0.1:4778 and the app
-```
-
-`pnpm app:build` builds the installers (Windows: `target/release/bundle/msi` and `nsis`), with `shade-desk` beside
-the app (`scripts/desk-binary.mjs`). They are not signed, so Windows SmartScreen warns on first open. Settings shows
-Desk's data folder, the editor to open, light or dark, and `doctor`'s checks with what to do about each; Ctrl+K opens
-a command palette over the sites and their actions.
-
-While it runs from `pnpm app`, the same window also works in a browser at `http://127.0.0.1:4778`, through the app's
-development bridge on 127.0.0.1:4781 (debug builds only), for the browser's dev tools. Checks: `pnpm typecheck` beside
-cargo's.
+running. Settings shows Desk's data folder, the editor to open, light or dark, and `doctor`'s checks with what to do
+about each; Ctrl+K opens a command palette over the sites and their actions. Planned in
+`plans/d3-plan-2026-11-14.md`.
 
 ## Use
 
@@ -101,8 +149,8 @@ shade-desk list
   `pnpm dev:check` there.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.
 
-Desk's data (registry, Postgres, logs) is in `%LOCALAPPDATA%\shade-desk`, or `SHADE_DESK_HOME`. Each data folder has
-its own Valkey container, `shade-desk-valkey-<hash of the folder>`; one daemon runs at a time (they share the ports).
+Where all of it is kept: [Where Desk keeps its data](#where-desk-keeps-its-data). Each data folder has its own Valkey
+container; one daemon runs at a time (they share the ports).
 
 ## Agents
 
@@ -125,3 +173,27 @@ changes its own server and section, and `shade-desk remove` takes both out again
 `restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP
 elicitation); a client that cannot ask is refused. A site's content goes through SHADE's own MCP at
 `http://admin.<site>.localhost:4780/api/mcp`, not through Desk.
+
+## Building it yourself
+
+Rust 1.99 or newer, and the tools under [What Desk needs installed](#what-desk-needs-installed).
+
+```bash
+cargo build --release
+```
+
+The command line and daemon are `target/release/shade-desk`. The app:
+
+```bash
+pnpm install
+cargo build -p shade-desk   # the daemon the app starts, beside it in target/debug
+pnpm app                    # the front's dev server on 127.0.0.1:4778 and the app
+```
+
+`pnpm app:build` builds the installers (Windows: `target/release/bundle/msi` and `nsis`), with `shade-desk` beside
+the app (`scripts/desk-binary.mjs`). They are not signed, so Windows SmartScreen warns on first open.
+
+While it runs from `pnpm app`, the same window also works in a browser at `http://127.0.0.1:4778`, through the app's
+development bridge on 127.0.0.1:4781 (debug builds only), for the browser's dev tools. Checks: `pnpm typecheck` and
+`pnpm test` beside cargo's, and `pnpm licence-check`, which checks the licence of every crate and npm package the app
+ships (`scripts/licences.mjs`).
