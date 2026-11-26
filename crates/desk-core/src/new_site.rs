@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// The repository a new site clones.
 pub const REPOSITORY: &str = "https://github.com/shadehq-dev/shade.git";
 
-/// The frontend kit's repository: its packages and the starters (SHADE's decision 0020, point 5), cloned into a new
+/// The frontend kit's repository: its packages and the starters (SHADE's decision 0016, point 12), cloned into a new
 /// site's `frontend/` when it gets a starter.
 pub const FRONTEND_REPOSITORY: &str = "https://github.com/shadehq-dev/shade-frontend.git";
 
