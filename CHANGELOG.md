@@ -1,0 +1,44 @@
+# Changelog
+
+Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
+the app are released together.
+
+## 0.1.0 (not released yet)
+
+The first release. Windows is the supported system; the macOS and Linux builds are made but not tried. The installers
+are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time they are opened (see the README).
+
+### Sites
+
+- Runs SHADE sites side by side on your own machine: SHADE's workspace or a SHADE checkout, added from its folder.
+  Each site gets an address under `localhost:4780` (the frontend, and the admin on `admin.<site>`), a database in
+  Desk's own PostgreSQL, a Valkey number, its processes and a log for each.
+- The first start sets a site up: its database, the migrations and an admin whose generated password is written to
+  the site's `.env` only. The API restarts only when one of the site's own sources changes.
+- `shade-desk new <name>` clones SHADE into Desk's data folder and adds it as a site, with a starter from SHADE's
+  frontend kit (Astro, Next, Nuxt, SvelteKit, or a content site) or without a frontend.
+- Snapshots of a site's database and uploads: take, restore after the site's name is typed, delete. `reset` starts a
+  site again from empty after a snapshot; `remove --data` takes away everything Desk keeps of it.
+- `shade-desk import <site> <export.tar>` loads a SHADE content export into a site, after a snapshot that is put back
+  when SHADE refuses the import.
+- Per site, on request: Mailpit catching every email it sends, RustFS keeping its uploads over S3, and shade-programs
+  running its plugins' services.
+- `shade-desk doctor` checks the tools Desk needs, its own parts and every running site, and says what to do about
+  each problem.
+
+### The app
+
+- A window for the same daemon: the sites with their state, and each site's overview, logs (followed live and
+  searchable), database (one read-only query), snapshots, plugins and services. New site, adding a folder, removing a
+  site with or without its data, and opening its folder in your editor.
+- A tray icon to open, start and stop sites; closing the window keeps the app in the tray. A command palette
+  (Ctrl+K), light and dark, and SHADE's design language.
+- The app starts the daemon when none answers; quitting it leaves the daemon and the sites running.
+
+### Agents
+
+- `shade-desk mcp` is an MCP server for coding agents: the sites, their status and logs, a read-only database query,
+  snapshots, migrations, tests under SHADE's test lock, and linking a plugin folder. Restoring, migrating and resetting
+  ask you to type the site's name first.
+- Each site gets a `.mcp.json` and a section in its `CLAUDE.local.md`, both kept out of git; the tracked `CLAUDE.md` is
+  never touched.

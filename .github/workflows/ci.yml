@@ -1,6 +1,6 @@
 name: CI
 
-# The window's typecheck, and Rust's format check and tests.
+# The window's typecheck and tests, the licence check, and Rust's format check and tests.
 # A pull request and a push to main run lint-level checks only; the heavy runs are in full.yml (weekly, by hand) and
 # release.yml. `pnpm ci:check` in shade-workspace holds every workflow to the same rules. Off while the repository is
 # private.
@@ -70,6 +70,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm typecheck
+
+      - run: pnpm test
+
+      - run: pnpm licence-check
 
       - run: cargo fmt --all --check
 

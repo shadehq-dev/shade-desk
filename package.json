@@ -13,6 +13,8 @@
     "build": "nuxt generate",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
+    "test": "node --test test/",
+    "licence-check": "node scripts/licences.mjs",
     "app": "tauri dev",
     "app:build": "node scripts/desk-binary.mjs && tauri build --config crates/desk-app/tauri.bundle.json"
   },
