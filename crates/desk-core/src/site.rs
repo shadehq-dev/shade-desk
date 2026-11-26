@@ -52,8 +52,6 @@ pub struct Ports {
     pub files_console: u16,
     /// shade-programs' API.
     pub services: u16,
-    /// The share link's listener (`share`), which the tunnel reaches.
-    pub share: u16,
 }
 
 impl Ports {
@@ -68,7 +66,6 @@ impl Ports {
             files: first + 5,
             files_console: first + 6,
             services: first + 7,
-            share: first + 8,
         }
     }
 }
@@ -441,10 +438,10 @@ impl Values {
         stored.set(MAIL_SET, &address)
     }
 
-    /// Loads a content export with SHADE's `import --content` (plans/d5-plan-2026-11-14.md, section 6) into the site,
-    /// which must be empty; returns what it said. Blocking.
+    /// Loads a content export with SHADE's `import --content` into the site, which must be empty; returns what it said.
+    /// Blocking.
     pub fn import(&self, file: &Path) -> Result<String> {
-        let what = "the pulled content (import --content)";
+        let what = "the exported content (import --content)";
         let api = self.shade_dir.join("apps/api");
         if !api.join("src/console/import.ts").is_file() {
             return Err(Error::new(format!(
@@ -469,9 +466,9 @@ impl Values {
     }
 
     /// A one-day automation token of the site's admin that may only switch plugins and change the site's settings, for
-    /// what a pull does after the import. Never logged or kept. Blocking.
-    pub fn pull_token(&self, expires: &str) -> Result<String> {
-        let what = "a one-day token to finish the pull (create-token)";
+    /// what Desk does after SHADE's import. Never logged or kept. Blocking.
+    pub fn import_token(&self, expires: &str) -> Result<String> {
+        let what = "a one-day token to finish the import (create-token)";
         let mut command = quiet("node");
         command
             .args([
@@ -481,7 +478,7 @@ impl Values {
                 "--kind",
                 "automation",
             ])
-            .args(["--name", "Shade Desk pull", "--stdout", "--expires", expires])
+            .args(["--name", "Shade Desk import", "--stdout", "--expires", expires])
             .args(["--action", "plugins.manage", "--action", "settings.update"])
             .current_dir(self.shade_dir.join("apps/api"))
             .envs(self.shade_env());
@@ -690,12 +687,12 @@ pub fn uploads_dir(home: &Home, site: &str) -> PathBuf {
     home.site_dir(site).join("uploads")
 }
 
-/// A site set up again for a pull: without the sample content, since SHADE's import wants an empty instance.
+/// A site set up again for an import: without the sample content, since SHADE's import wants an empty instance.
 pub fn skip_sample(stored: &mut Stored) -> Result<()> {
     stored.set(SEEDED, "done")
 }
 
-/// Points the email at Mailpit again the next time (`Values::point_mail`): a pull brought the client's settings.
+/// Points the email at Mailpit again the next time (`Values::point_mail`): an import brought the exported settings.
 pub fn forget_mail(stored: &mut Stored) -> Result<()> {
     stored.unset(MAIL_SET)
 }

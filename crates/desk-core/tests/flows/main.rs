@@ -226,11 +226,6 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
     let (daemon_in_test, home_in_test) = (daemon.clone(), home.clone());
     let outcome = async move {
         let (daemon, home) = (daemon_in_test, home_in_test);
-        // A stopped site shares nothing, and nothing is downloaded for it.
-        let refused = daemon.share("fake", true).await.unwrap_err();
-        assert!(refused.0.contains("only while it runs"), "{}", refused.0);
-        assert!(!desk_core::share::binary(&home).exists());
-        assert!(daemon.share_info("fake").await.unwrap().is_none());
         // Up: set up, token made, sample site added, all three processes answering.
         let state = daemon.up("fake").await.unwrap();
         assert_eq!(state.state, State::Running, "{:?}", state.message);
