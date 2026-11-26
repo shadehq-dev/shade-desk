@@ -19,7 +19,7 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   `status`, `schema`), so it needs a SHADE checkout that has them. Once the API answers, SHADE's status is asked: a
   plugin left out, a pending migration or background work that is not running shows as the site's warning.
 - `shade-desk new <name>` clones SHADE into Desk's data folder and adds it as a site, with a starter from SHADE's
-  frontend kit (Astro, Next, Nuxt, SvelteKit, or a content site) or without a frontend.
+  frontend kit (Astro, Next, Nuxt, SvelteKit, a content site, or a shop and booking site) or without a frontend.
 - Snapshots of a site's database and uploads: take, restore after the site's name is typed, delete. `reset` starts a
   site again from empty after a snapshot; `remove --data` takes away everything Desk keeps of it.
 - `shade-desk import <site> <export.tar>` loads a SHADE content export into a site, after a snapshot that is put back
