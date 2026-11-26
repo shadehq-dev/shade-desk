@@ -3,7 +3,7 @@
 
 mod fixtures;
 
-use desk_core::postgres::{Postgres, bin_dir, database_name, read_role};
+use desk_core::postgres::{Postgres, SecretColumn, bin_dir, database_name, read_role};
 use desk_core::secrets::random_hex;
 
 #[test]
@@ -106,9 +106,24 @@ fn the_read_role_reads_its_sites_database_and_nothing_else() {
         )
         .unwrap();
         assert_eq!(read_role("desk_blog").unwrap(), "deskread_blog");
-        postgres.ensure_read_role("desk_blog", &read).unwrap();
+        // The columns SHADE marks secret (`schema --secrets`), for tables made below.
+        let secret = |table: &str, column: &str| SecretColumn {
+            table: table.into(),
+            column: column.into(),
+        };
+        let secrets = [
+            secret("users", "password_hash"),
+            secret("accounts", "access_token"),
+            secret("accounts", "secret_sealed"),
+            secret("accounts", "api_key"),
+        ];
+        // A name that is not a plain one never reaches the SQL.
+        for wrong in [secret("users'; DROP TABLE pages; --", "x"), secret("users", "")] {
+            assert!(postgres.ensure_read_role("desk_blog", &read, &[wrong]).is_err());
+        }
+        postgres.ensure_read_role("desk_blog", &read, &secrets).unwrap();
         // Twice is harmless.
-        postgres.ensure_read_role("desk_blog", &read).unwrap();
+        postgres.ensure_read_role("desk_blog", &read, &secrets).unwrap();
 
         let rows = postgres
             .query(
@@ -142,8 +157,8 @@ fn the_read_role_reads_its_sites_database_and_nothing_else() {
         // Another site's database is not its to connect to.
         assert!(psql_as(&postgres, "deskread_blog", "desk_shop", &read, "SELECT 1").is_err());
 
-        // A table a migration adds later, with secrets in it: readable once the grants are made again, but never its
-        // secret columns.
+        // A table a migration adds later, with secrets in it: readable once the grants are made again, but never the
+        // columns SHADE marks; `ip_hash`, named like a hash but not marked, is readable.
         psql_as(
             &postgres,
             "desk_blog",
@@ -159,7 +174,7 @@ fn the_read_role_reads_its_sites_database_and_nothing_else() {
                 .query("desk_blog", &read, "SELECT name FROM users", 200)
                 .is_err()
         );
-        postgres.ensure_read_role("desk_blog", &read).unwrap();
+        postgres.ensure_read_role("desk_blog", &read, &secrets).unwrap();
         assert_eq!(
             postgres
                 .query("desk_blog", &read, "SELECT name, ip_hash FROM users", 200)

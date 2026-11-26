@@ -35,32 +35,40 @@ fn fake_workspace(folder: &Path) {
             "  if (req.url === '/health') { res.writeHead(200).end('{\"ok\":true}'); return }\n  res.writeHead(404).end()",
         ),
     );
+    // SHADE's create-admin --json: the admin it made.
     write(
         folder,
         "shade/apps/api/src/console/create-admin.ts",
-        "process.stdin.resume()\nprocess.stdin.on('end', () => process.exit(0))\n",
+        "if (!process.argv.includes('--json')) process.exit(1)\nprocess.stdin.resume()\nprocess.stdin.on('end', () => { console.log(JSON.stringify({ id: 't1', email: 'admin@example.org', role: 'admin' })); process.exit(0) })\n",
     );
-    // SHADE's create-token: a build token for the admin, printed only with --stdout.
+    // SHADE's create-token --json: a build token for the admin, in one object.
     write(
         folder,
         "shade/apps/api/src/console/create-token.ts",
-        "const a = process.argv.join(' ')\nif (!process.env.DATABASE_URL || !a.includes('--email admin@example.org --kind build') || !a.includes('--stdout')) process.exit(1)\nconsole.log('shd_test')\n",
+        "const a = process.argv.join(' ')\nif (!process.env.DATABASE_URL || !a.includes('--email admin@example.org --kind build') || !a.includes('--json')) process.exit(1)\nconsole.log(JSON.stringify({ id: 'k1', token: 'shd_test', prefix: 'shd_te', kind: 'build', name: 'Shade Desk frontend', member: { id: 't1', email: 'admin@example.org' }, expiresAt: null }))\n",
+    );
+    write(
+        folder,
+        "shade/apps/api/src/console/migrate.ts",
+        "if (!process.env.DATABASE_URL) process.exit(1)\n",
+    );
+    // SHADE's status --json: every part well.
+    write(
+        folder,
+        "shade/apps/api/src/console/status.ts",
+        "console.log(JSON.stringify({ ok: true, database: { ok: true, message: 'The database answered.' }, migrations: { ok: true, core: [], plugins: {} }, worker: { ok: true, lastSeenAt: new Date().toISOString(), worker: 'fake' }, plugins: { ok: true, loaded: ['website'], leftOut: [] } }))\n",
+    );
+    // SHADE's schema --secrets --json: the columns query_db may not read.
+    write(
+        folder,
+        "shade/apps/api/src/console/schema.ts",
+        "console.log(JSON.stringify({ secrets: [{ table: 'team_credentials', column: 'password' }] }))\n",
     );
     // SHADE's settings: what it was asked, kept beside the workspace.
     write(
         folder,
         "shade/apps/api/src/console/settings.ts",
         "import { writeFileSync } from 'node:fs'\nwriteFileSync('../../../mail-settings.txt', process.argv.slice(2).join(' '))\n",
-    );
-    write(
-        folder,
-        "shade/shade/node_modules/drizzle-kit/package.json",
-        r#"{"bin":"./bin.cjs"}"#,
-    );
-    write(
-        folder,
-        "shade/shade/node_modules/drizzle-kit/bin.cjs",
-        "if (!process.env.DATABASE_URL) process.exit(1)\n",
     );
     write(folder, "shade/apps/admin/package.json", "{}");
     write(

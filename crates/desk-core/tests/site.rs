@@ -4,7 +4,8 @@ use desk_core::home::Home;
 use desk_core::postgres::Postgres;
 use desk_core::registry::{Registry, Service};
 use desk_core::site::{
-    Ports, Stored, Values, admin_password, admin_url, env_path, files_url, frontend_url, mail_url, write_env_block,
+    Ports, Status, Stored, Values, admin_made, admin_password, admin_url, env_path, files_url, frontend_url, mail_url,
+    status_problems, token_from, write_env_block,
 };
 use desk_core::valkey::Valkey;
 use fixtures::TempDir;
@@ -428,4 +429,60 @@ fn the_api_restarts_when_a_source_changes_and_never_when_one_is_read() {
     if let Err(panic) = result {
         std::panic::resume_unwind(panic);
     }
+}
+
+#[test]
+fn the_token_is_read_from_create_tokens_json_and_never_repeated() {
+    let printed = r#"{"id":"k1","token":"shd_abc123","prefix":"shd_ab","kind":"build","name":"Shade Desk frontend","member":{"id":"t1","email":"admin@example.org"},"expiresAt":null}"#;
+    assert_eq!(token_from(printed).unwrap(), "shd_abc123");
+    for wrong in [
+        "shd_abc123",
+        r#"{"token":""}"#,
+        r#"{"token":"shd_a b"}"#,
+        r#"{"id":"k1"}"#,
+        "",
+    ] {
+        let error = token_from(wrong).unwrap_err();
+        assert_eq!(error.0, "create-token printed something other than a token");
+    }
+}
+
+#[test]
+fn create_admin_must_have_made_desks_admin() {
+    admin_made(r#"{"id":"t1","email":"admin@example.org","role":"admin"}"#).unwrap();
+    // Its last line, should a log line come first.
+    admin_made("made\n{\"id\":\"t1\",\"email\":\"admin@example.org\",\"role\":\"admin\"}").unwrap();
+    assert!(admin_made(r#"{"id":"t1","email":"someone@example.org","role":"admin"}"#).is_err());
+    assert!(admin_made(r#"{"id":"t1","email":"admin@example.org","role":"editor"}"#).is_err());
+    assert!(admin_made("Admin created: admin@example.org").is_err());
+}
+
+fn status(json: &str) -> Status {
+    serde_json::from_str(json).unwrap()
+}
+
+#[test]
+fn shades_status_says_what_is_not_well() {
+    let well = status(
+        r#"{"ok":true,"database":{"ok":true,"message":"The database answered."},"migrations":{"ok":true,"core":[],"plugins":{}},"worker":{"ok":true,"lastSeenAt":"2026-11-26T11:59:55.000Z","worker":"w1"},"plugins":{"ok":true,"loaded":["shop"],"leftOut":[]}}"#,
+    );
+    assert_eq!(status_problems(&well), None);
+
+    let pending = status(
+        r#"{"ok":false,"database":{"ok":true,"message":"The database answered."},"migrations":{"ok":false,"core":["0001_a"],"plugins":{"shop":["0002_stock"]}},"worker":{"ok":false,"lastSeenAt":null,"worker":null},"plugins":{"ok":false,"loaded":[],"leftOut":["shop","blog"]}}"#,
+    );
+    assert_eq!(
+        status_problems(&pending).unwrap(),
+        "migrations: 2 pending (core: 0001_a, shop: 0002_stock); worker: no heartbeat yet; plugins: left out: shop, blog"
+    );
+
+    // A part SHADE could not read says why.
+    let down = status(
+        r#"{"ok":false,"database":{"ok":false,"message":"Cannot reach the database"},"migrations":{"ok":false,"message":"Not read: the database did not answer."},"worker":{"ok":false,"lastSeenAt":"2026-11-26T11:57:00.000Z","worker":"w1"},"plugins":{"ok":false,"message":"Not read: the database did not answer."}}"#,
+    );
+    assert_eq!(
+        status_problems(&down).unwrap(),
+        "database: Cannot reach the database; migrations: Not read: the database did not answer.; \
+         worker: no heartbeat since 2026-11-26T11:57:00.000Z; plugins: Not read: the database did not answer."
+    );
 }

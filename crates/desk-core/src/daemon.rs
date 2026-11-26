@@ -811,11 +811,19 @@ impl Daemon {
             )));
         }
         self.services_up().await?;
-        let (home, postgres, sql) = (self.home.clone(), self.postgres.clone(), sql.to_string());
+        let (home, postgres, valkey, sql) = (
+            self.home.clone(),
+            self.postgres.clone(),
+            self.valkey.clone(),
+            sql.to_string(),
+        );
         blocking(move || {
             let database = crate::postgres::database_name(&site.name);
-            let password = Stored::load(&home, &site.name)?.read_password()?;
-            postgres.ensure_read_role(&database, &password)?;
+            let mut stored = Stored::load(&home, &site.name)?;
+            let password = stored.read_password()?;
+            // Asked each time: a plugin linked or a migration since may have marked more.
+            let secrets = Values::new(&home, &site, &postgres, &valkey, &mut stored)?.secret_columns()?;
+            postgres.ensure_read_role(&database, &password, &secrets)?;
             postgres.query(&database, &password, &sql, 200)
         })
         .await
@@ -1044,23 +1052,35 @@ impl Daemon {
         }
         self.message(&site.name, "starting the API");
         self.start_one(site, run, values.api(), api, "/health").await?;
+        // Health answers once start-up is done: the migrations in, the plugins loaded, the first heartbeat written.
+        // What it cannot say (a plugin left out, no worker) SHADE's status does; the site runs either way.
+        self.message(&site.name, "asking SHADE how it is");
+        let status_values = values.clone();
+        let status = blocking(move || status_values.status()).await?;
+        let mut warnings: Vec<String> = site::status_problems(&status)
+            .map(|problems| {
+                format!(
+                    "SHADE says not everything is well (shade-desk logs {} setup): {problems}",
+                    site.name
+                )
+            })
+            .into_iter()
+            .collect();
         // Before the frontend starts: it reads which plugins have site parts when it starts.
         self.message(&site.name, "adding the sample site");
         let (seed_values, mut seed_stored) = (values.clone(), stored.clone());
         let seeded = tokio::task::spawn_blocking(move || seed_values.seed(&mut seed_stored).map(|()| seed_stored))
             .await
             .map_err(|error| Error::new(error.to_string()))?;
-        let warning = match seeded {
-            Ok(seeded) => {
-                stored = seeded;
-                None
-            }
-            Err(error) => Some(format!(
+        match seeded {
+            Ok(seeded) => stored = seeded,
+            Err(error) => warnings.push(format!(
                 "The sample site was not added (shade-desk logs {} setup): {}",
                 site.name,
                 error.0.lines().next().unwrap_or_default()
             )),
-        };
+        }
+        let warning = (!warnings.is_empty()).then(|| warnings.join("\n"));
         self.message(&site.name, "starting the admin");
         self.start_one(site, run, values.admin()?, admin, "/").await?;
         if let Some(spec) = values.frontend(&stored)? {
