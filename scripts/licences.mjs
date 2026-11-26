@@ -8,7 +8,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // Licences that let Desk be shipped under Apache-2.0 with a notice. MPL-2.0 asks only that changed files of its own
-// stay MPL; CC-BY-4.0 is caniuse-lite's data, which Nuxt's build reads.
+// stay MPL; CC-BY-4.0 is caniuse-lite's data, which Nuxt's build reads; CDLA-Permissive-2.0 is Mozilla's root
+// certificates as data (webpki-root-certs), which the updater's HTTPS uses.
 export const ALLOWED = new Set([
   '0BSD',
   'Apache-2.0',
@@ -18,6 +19,7 @@ export const ALLOWED = new Set([
   'BSD-3-Clause',
   'CC-BY-4.0',
   'CC0-1.0',
+  'CDLA-Permissive-2.0',
   'ISC',
   'MIT',
   'MIT-0',

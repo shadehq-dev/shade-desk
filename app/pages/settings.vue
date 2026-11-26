@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { Check, Doctor } from '~/bindings'
 
-// Settings: Desk's data folder, the editor a site's folder opens in, light or dark, and doctor's checks with what to do
-// about each failed one.
+// Settings: Desk's data folder, the editor a site's folder opens in, light or dark, Desk's version and its updates,
+// and doctor's checks with what to do about each failed one.
 definePageMeta({ title: 'pages.settings.title' })
 const folder = ref('')
 const { found, chosen, editor, name } = useEditor()
@@ -10,9 +10,12 @@ const colorMode = useColorMode()
 const checks = shallowRef<Doctor | null>(null)
 const checking = ref(false)
 const toast = useToast()
+const version = ref('')
+const { available, looking, installing, look, install } = useUpdate()
 
 onMounted(async () => {
   folder.value = await desk.dataFolder().catch(() => '')
+  version.value = await desk.version().catch(() => '')
   await check()
 })
 
@@ -81,6 +84,20 @@ const icon = (check: Check) => check.notStarted ? 'i-lucide-circle-dashed' : che
         {{ t('pages.settings.look') }}
       </h2>
       <URadioGroup v-model="colorMode.preference" :items="modes" orientation="horizontal" :aria-label="t('pages.settings.look')" />
+    </section>
+
+    <section class="grid grid-cols-1 gap-2" aria-labelledby="updates">
+      <h2 id="updates" class="text-sm font-semibold text-highlighted">
+        {{ t('pages.settings.updates') }}
+      </h2>
+      <p class="text-ui text-muted">
+        {{ t('pages.settings.version', { version }) }}
+        {{ available ? t('pages.settings.updateOut', { version: available.version }) : t('pages.settings.updatesHint') }}
+      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <UButton v-if="available" icon="i-lucide-circle-arrow-up" :label="t('pages.settings.install')" :loading="installing" @click="install" />
+        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :label="t('pages.settings.lookForUpdates')" :loading="looking" :disabled="installing" @click="look(false)" />
+      </div>
     </section>
 
     <section class="grid grid-cols-1 gap-3" aria-labelledby="checks">

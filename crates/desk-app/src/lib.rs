@@ -16,6 +16,7 @@ pub mod plugins;
 pub mod startup;
 pub mod table;
 pub mod tray;
+pub mod update;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -49,6 +50,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Where the window was and how big.
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -77,7 +79,9 @@ pub fn run() {
                 events: events.clone(),
                 follows: logs::Follows::default(),
                 program,
+                updates: update::Updates::default(),
             });
+            desk.updates.attach(app.handle().clone());
             app.manage(desk.clone());
             tray::start(app.handle(), &link.live())?;
             let handle = app.handle().clone();

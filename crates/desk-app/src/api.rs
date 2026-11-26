@@ -19,6 +19,7 @@ pub struct Desk {
     pub follows: crate::logs::Follows,
     /// The `shade-desk` program beside the app, or why it is missing.
     pub program: Result<std::path::PathBuf, String>,
+    pub updates: crate::update::Updates,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -286,6 +287,12 @@ commands! {
         Ok(crate::doctor::doctor(tools, parts))
     }
     /// Desk's data folder: the registry, Postgres, the logs and the snapshots.
+    /// The version of Desk that runs.
+    fn version(_desk) -> String { Ok(env!("CARGO_PKG_VERSION").to_string()) }
+    /// Asks the release feed whether a newer Desk is out; refused in a development build.
+    fn check_update(desk) -> Option<crate::update::Available> { desk.updates.check().await }
+    /// Installs the update `check_update` found: every site and the daemon stop, and the app starts again.
+    fn install_update(desk) -> () { desk.updates.install(desk.link.home()).await }
     fn data_folder(desk) -> String { Ok(desk.link.home().root().to_string_lossy().into_owned()) }
     fn reveal_data_folder(desk) -> () { crate::editor::reveal(desk.link.home().root()) }
     fn delete_snapshot(desk, site: String, id: String) -> () {
