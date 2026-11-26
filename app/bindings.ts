@@ -75,13 +75,28 @@ export const commands = {
 	answerConfirmation: (id: string, typed: string | null) => __TAURI_INVOKE<null>("answer_confirmation", { id, typed }),
 	/**  `shade-desk doctor`'s checks, each failed one with what to do about it. */
 	doctor: () => __TAURI_INVOKE<Doctor>("doctor"),
-	/**  Desk's data folder: the registry, Postgres, the logs and the snapshots. */
+	/**
+	 *  Desk's data folder: the registry, Postgres, the logs and the snapshots.
+	 *  The version of Desk that runs.
+	 */
+	version: () => __TAURI_INVOKE<string>("version"),
+	/**  Asks the release feed whether a newer Desk is out; refused in a development build. */
+	checkUpdate: () => __TAURI_INVOKE<Available | null>("check_update"),
+	/**  Installs the update `check_update` found: every site and the daemon stop, and the app starts again. */
+	installUpdate: () => __TAURI_INVOKE<null>("install_update"),
 	dataFolder: () => __TAURI_INVOKE<string>("data_folder"),
 	revealDataFolder: () => __TAURI_INVOKE<null>("reveal_data_folder"),
 	deleteSnapshot: (site: string, id: string) => __TAURI_INVOKE<null>("delete_snapshot", { site, id }),
 };
 
 /* Types */
+/**  An update the feed offers. */
+export type Available = {
+	version: string,
+	/**  The release's notes, as the feed has them. */
+	notes: string | null,
+};
+
 export type Check = {
 	name: string,
 	ok: boolean,

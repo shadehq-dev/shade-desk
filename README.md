@@ -36,6 +36,13 @@ The installers will be on the repository's releases page. They are not signed:
 The installer puts the app and the `shade-desk` command line in one folder. To use `shade-desk` in a terminal, add
 that folder to your PATH.
 
+Updates come through the app. Each time it starts, it looks at the newest release on GitHub (*Settings*, *Look for
+updates* looks again), and a newer version is offered under the title bar. Nothing is installed until you choose
+*Install and restart*: then every site and the daemon stop, the app and the command line are replaced together, and
+the app starts again. Start your sites again afterwards. An update is installed only when it carries a signature
+from Desk's own update key; that key is not an operating-system certificate, so the warnings above stay. On Windows,
+close agent sessions that run `shade-desk mcp` first, since a running `shade-desk` cannot be replaced.
+
 ## First run
 
 1. Open Shade Desk. It starts its daemon in the background; the window and the command line both talk to it.
@@ -191,7 +198,9 @@ pnpm app                    # the front's dev server on 127.0.0.1:4778 and the a
 ```
 
 `pnpm app:build` builds the installers (Windows: `target/release/bundle/msi` and `nsis`), with `shade-desk` beside
-the app (`scripts/desk-binary.mjs`). They are not signed, so Windows SmartScreen warns on first open.
+the app (`scripts/desk-binary.mjs`). They are not signed, so Windows SmartScreen warns on first open. Only the release
+workflow (`.github/workflows/release.yml`) makes the signed update files and `latest.json`, with the update key in
+the repository's secrets; a development build never looks for updates.
 
 While it runs from `pnpm app`, the same window also works in a browser at `http://127.0.0.1:4778`, through the app's
 development bridge on 127.0.0.1:4781 (debug builds only), for the browser's dev tools. Checks: `pnpm typecheck` and

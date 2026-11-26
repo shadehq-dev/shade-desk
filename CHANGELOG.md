@@ -34,6 +34,10 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 - A tray icon to open, start and stop sites; closing the window keeps the app in the tray. A command palette
   (Ctrl+K), light and dark, and SHADE's design language.
 - The app starts the daemon when none answers; quitting it leaves the daemon and the sites running.
+- Updates: the app looks for a newer version each time it starts, and Settings can look again. A newer version is
+  offered under the title bar and installed only when you choose to. Installing stops every site and the daemon,
+  replaces the app and the command line together, and starts the app again. Each update is checked against Desk's
+  own update key before it is installed.
 
 ### Agents
 

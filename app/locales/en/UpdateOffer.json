@@ -1,0 +1,6 @@
+{
+  "title": "Shade Desk {version} is out",
+  "what": "Installing it stops every site and the daemon, then Shade Desk starts again. Start your sites again afterwards.",
+  "install": "Install and restart",
+  "later": "Later"
+}

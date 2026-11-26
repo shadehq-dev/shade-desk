@@ -1,6 +1,9 @@
 # Copied from Haunt (plans/d3-plan-2026-11-14.md, section 7): builds the app for Windows, macOS (Apple silicon and
 # Intel) and Linux, with the shade-desk program beside it, and attaches the installers to a draft release. Runs on a
 # version tag (v0.1.0) or by hand. It has not run yet: Windows is built and tried locally (pnpm app:build). The apps are not signed: Windows SmartScreen and macOS Gatekeeper warn on first open.
+# The updates are: each installer gets a .sig from Desk's own update key (crates/desk-app/tauri.release.json), and the
+# release gets latest.json, the feed the app looks at (plugins.updater in crates/desk-app/tauri.conf.json). The private
+# key and its password are the repository secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
 name: Release
 
 on:
@@ -53,6 +56,19 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Fails before minutes are spent building while the update key's public half or its secrets are missing.
+      - name: Update key
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          node -e "const c = require('./crates/desk-app/tauri.conf.json'); if (!c.plugins.updater.pubkey) { console.error('plugins.updater.pubkey in crates/desk-app/tauri.conf.json is empty'); process.exit(1) }"
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
+            echo "The repository secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD are not both set" >&2
+            exit 1
+          fi
+
       # shade-desk beside the app, under Tauri's name for an external binary (scripts/desk-binary.mjs, for the host).
       - name: shade-desk
         shell: bash
@@ -68,9 +84,14 @@ jobs:
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: Shade Desk __VERSION__
           releaseBody: 'Install the file for your system. Shade Desk needs Node 26, pnpm 12, Docker and PostgreSQL 18 for the sites it runs.'
           releaseDraft: true
-          args: --config crates/desk-app/tauri.bundle.json ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+          # latest.json points Windows at the NSIS installer, which installs for the user alone.
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: --config crates/desk-app/tauri.bundle.json --config crates/desk-app/tauri.release.json ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
