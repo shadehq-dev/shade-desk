@@ -12,8 +12,6 @@ fn site(name: &str, state: daemon::State) -> SiteState {
         frontend_url: None,
         processes: Vec::new(),
         services: Vec::new(),
-        share: None,
-        remote: None,
     }
 }
 

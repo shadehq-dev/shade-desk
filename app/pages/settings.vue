@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { Check, Doctor } from '~/bindings'
 
-// Settings: Desk's data folder, the clients (SettingsClients), the editor a site's folder opens in, light or dark, and doctor's checks with what to
-// do about each failed one.
+// Settings: Desk's data folder, the editor a site's folder opens in, light or dark, and doctor's checks with what to do
+// about each failed one.
 definePageMeta({ title: 'pages.settings.title' })
 const folder = ref('')
 const { found, chosen, editor, name } = useEditor()
@@ -65,8 +65,6 @@ const icon = (check: Check) => check.notStarted ? 'i-lucide-circle-dashed' : che
         <UButton color="neutral" variant="outline" icon="i-lucide-folder-open" :label="t('pages.settings.reveal')" @click="reveal" />
       </div>
     </section>
-
-    <SettingsClients />
 
     <section class="grid grid-cols-1 gap-2" aria-labelledby="editor">
       <h2 id="editor" class="text-sm font-semibold text-highlighted">

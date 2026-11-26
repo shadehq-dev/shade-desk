@@ -58,3 +58,16 @@ Order: R1 → R2 → R3 (beside R2) → R3b → R4 → R5 → R6. R1 is one shad
 
 - Anything in SHADE that exists only for local development (ruled out on 14 November): R1's commands are for
   self-hosters and CI too.
+
+**Removed on 26 November 2026**, before Desk goes public: Desk names no hosting product and makes no calls to outside
+services; nothing in it assumes a host, as SHADE's decision 0057 says.
+
+- Clients and Coolify: `client add|list|apps|remove` (`clients.json`, `clients/<name>.token`), `remote` linking a site
+  to a client's application, `push` (a Coolify deploy) and `pull` over SSH from a client's container, with their
+  control API routes, the app's clients in Settings and a site's Client tab. Loading an export someone already has
+  stays, as `shade-desk import <site> <export.tar>` (a snapshot first, the snapshot back on a refused import, the
+  plugins the export lists switched on).
+- Share links: `share on|off` (Cloudflare's quick tunnel, the `cloudflared` download and its SHA-256 check, the
+  password-protected listener on a site's block + 8, the eight-hour timer) and the share section on a site's overview.
+
+R5 goes with them.

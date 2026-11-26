@@ -18,13 +18,13 @@ published. Please give us a reasonable time to fix the issue before you disclose
 
 ## Scope
 
-In scope: Shade Desk's own code in this repository: the daemon and its control API, its proxy and share links, the
+In scope: Shade Desk's own code in this repository: the daemon and its control API, its proxy, the
 `shade-desk` command line and its MCP server, the app, and how they keep the secrets in Desk's data folder and in a
 site's `.env`.
 
 Out of scope:
-- vulnerabilities in third-party dependencies or in the programs Desk runs (PostgreSQL, Valkey, Mailpit, RustFS,
-  cloudflared) that Desk does not make worse (please report those upstream; tell us too if Desk is affected in a way
+- vulnerabilities in third-party dependencies or in the programs Desk runs (PostgreSQL, Valkey, Mailpit, RustFS)
+  that Desk does not make worse (please report those upstream; tell us too if Desk is affected in a way
   that needs a change here);
 - SHADE itself: a hole in SHADE goes to `shadehq-dev/shade`, and SHADE's other repositories have their own;
 - someone who already controls the developer's account on the machine;

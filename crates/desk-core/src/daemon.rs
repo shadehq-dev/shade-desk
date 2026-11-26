@@ -1,18 +1,16 @@
 //! The daemon (plans/d1-plan-2026-11-14.md, section 6): one per user, holding the sites' processes, the proxy and a
 //! control API on 127.0.0.1 that the command line (and later the MCP server and the app) call with a bearer token.
 
-use crate::clients::{self, Client, Clients};
-use crate::coolify::{self, App, Deploy};
 use crate::error::Context;
 use crate::home::Home;
 use crate::postgres::Postgres;
 use crate::process::{self, Running, Spec};
 use crate::proxy::{self, Body, Route, Router, Target};
-use crate::registry::{Registry, Remote, Service, Site};
+use crate::registry::{Registry, Service, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
-use crate::{Error, Result, agent, http, logs, new_site, ports, pull, secrets, services, share, sse};
+use crate::{Error, Result, agent, http, import, logs, new_site, ports, secrets, services, sse};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -71,61 +69,17 @@ pub struct SiteState {
     /// The services switched on for it (plans/d4-plan-2026-11-14.md).
     #[serde(default)]
     pub services: Vec<Service>,
-    /// Its share link while it is on: where, and until when; never its password.
-    #[serde(default)]
-    pub share: Option<ShareLink>,
-    /// The client's application it pulls from and pushes to (plans/d5-plan-2026-11-14.md, section 6).
-    #[serde(default)]
-    pub remote: Option<Remote>,
 }
 
-/// A site's linked application, as Coolify describes it now.
+/// What an import brought.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RemoteInfo {
-    pub client: Client,
-    pub app: App,
-}
-
-/// What a pull brought.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Pulled {
-    /// The export, kept in Desk's data folder.
+pub struct Imported {
+    /// The export loaded.
     pub file: PathBuf,
-    /// The plugins switched on, as they were at the client's.
+    /// The plugins switched on, as they were where it was exported.
     pub switched_on: Vec<String>,
     /// What SHADE's import left as it was, and plugins that would not switch on, with why.
     pub notes: Vec<String>,
-}
-
-/// What a push asked of Coolify.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Pushed {
-    pub app: App,
-    pub deploy: Deploy,
-}
-
-/// A site's share link as everyone may see it (plans/d5-plan-2026-11-14.md, section 3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShareLink {
-    pub url: String,
-    /// `2026-11-14T23:30:12Z`.
-    pub expires_at: String,
-}
-
-/// A share link with its password, for the developer who switched it on (the control API's token only).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ShareInfo {
-    pub url: String,
-    pub expires_at: String,
-    /// What the browser asks for, with the user name `share`.
-    pub password: String,
-}
-
-/// A running share: its tunnel, its listener and its end.
-struct Share {
-    info: ShareInfo,
-    tunnel: tokio::process::Child,
-    tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
 /// The actions an agent's request may be held for in the app (`Daemon::ask`).
@@ -214,8 +168,6 @@ pub struct Daemon {
     confirmations: Mutex<HashMap<String, (Confirmation, tokio::sync::oneshot::Sender<bool>)>>,
     /// This program, which a site's `.mcp.json` starts as its MCP server (`agent::write`).
     exe: PathBuf,
-    /// The share links switched on, by site.
-    shares: tokio::sync::Mutex<HashMap<String, Share>>,
 }
 
 /// Whether a process that answered `status` is up: the API once its health is 200; the admin and the frontend on any
@@ -276,7 +228,6 @@ impl Daemon {
             exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("shade-desk")),
             events: tokio::sync::broadcast::channel(256).0,
             confirmations: Mutex::new(HashMap::new()),
-            shares: tokio::sync::Mutex::new(HashMap::new()),
             home,
         })
     }
@@ -294,8 +245,6 @@ impl Daemon {
                 .map(|_| site::frontend_url(&site.name)),
             processes: Vec::new(),
             services: site.services.clone(),
-            share: None,
-            remote: site.remote.clone(),
         }
     }
 
@@ -388,158 +337,25 @@ impl Daemon {
         self.add(&folder, Some(name))
     }
 
-    /// The clients, without their tokens.
-    pub fn clients(&self) -> Result<Vec<Client>> {
-        Ok(Clients::load(&self.home)?.clients)
-    }
-
-    /// Adds a client, or replaces one of that name, once its Coolify takes the token.
-    pub async fn add_client(&self, request: ClientRequest) -> Result<Client> {
-        clients::check_name(&request.name)?;
-        let client = Client {
-            name: request.name,
-            coolify: clients::check_coolify(&request.coolify)?,
-            ssh: clients::check_ssh(&request.ssh)?,
-        };
-        let token = clients::check_token(&request.token)?;
-        let (checked, key) = (client.clone(), token.clone());
-        blocking(move || coolify::version(&checked, &key)).await?;
-        Clients::load(&self.home)?.put(&self.home, client.clone(), &token)?;
-        Ok(client)
-    }
-
-    /// Forgets a client and its token, refused while a site is linked to it.
-    pub fn remove_client(&self, name: &str) -> Result<()> {
-        let linked = self
-            .registry
-            .lock()
-            .expect("registry")
-            .sites
-            .iter()
-            .find(|site| site.remote.as_ref().is_some_and(|remote| remote.client == name))
-            .map(|site| site.name.clone());
-        if let Some(site) = linked {
-            return Err(Error::new(format!(
-                "{site} is linked to {name}: unlink it first (shade-desk remote {site} --none)"
-            )));
-        }
-        Clients::load(&self.home)?.remove(&self.home, name)
-    }
-
-    /// A client with its stored token.
-    fn client(&self, name: &str) -> Result<(Client, String)> {
-        let client = Clients::load(&self.home)?.get(name)?.clone();
-        let token = clients::token(&self.home, name)?;
-        Ok((client, token))
-    }
-
-    /// The applications a client's token may see.
-    pub async fn client_apps(&self, name: &str) -> Result<Vec<App>> {
-        let (client, token) = self.client(name)?;
-        blocking(move || coolify::apps(&client, &token)).await
-    }
-
-    /// Links a site to a client's application (checked on Coolify), or unlinks it.
-    pub async fn link_remote(&self, name: &str, remote: Option<Remote>) -> Result<SiteState> {
-        self.site(name)?;
-        if let Some(remote) = &remote {
-            let (client, token) = self.client(&remote.client)?;
-            let app = remote.app.clone();
-            blocking(move || coolify::app(&client, &token, &app)).await?;
-        }
-        {
-            let mut registry = self.registry.lock().expect("registry");
-            registry.set_remote(name, remote.clone())?;
-            registry.save(&self.home.sites_file())?;
-        }
-        self.set_state(name, |state| state.remote = remote);
-        Ok(self.state_of(name))
-    }
-
-    /// A site's link, its client and the client's token.
-    fn remote_of(&self, name: &str) -> Result<(Remote, Client, String)> {
-        let remote = self.site(name)?.remote.ok_or_else(|| {
-            Error::new(format!(
-                "{name} is linked to no client's application (shade-desk remote {name} <client> <app>)"
-            ))
-        })?;
-        let (client, token) = self.client(&remote.client)?;
-        Ok((remote, client, token))
-    }
-
-    /// A site's linked application as Coolify describes it now: its name and the branch it builds.
-    pub async fn remote(&self, name: &str) -> Result<RemoteInfo> {
-        let (remote, client, token) = self.remote_of(name)?;
-        let checked = client.clone();
-        let app = blocking(move || coolify::app(&checked, &token, &remote.app)).await?;
-        Ok(RemoteInfo { client, app })
-    }
-
-    /// Push: asks the client's Coolify to deploy the linked application from the branch it builds. Code only, never
-    /// content. Written to the site's `remote` log.
-    pub async fn push(&self, name: &str) -> Result<Pushed> {
-        let (remote, client, token) = self.remote_of(name)?;
-        let what = format!("push: {}'s application {}", client.name, remote.app);
-        let result = blocking(move || {
-            let app = coolify::app(&client, &token, &remote.app)?;
-            let deploy = coolify::deploy(&client, &token, &remote.app)?;
-            Ok(Pushed { app, deploy })
-        })
-        .await;
-        let said = match &result {
-            Ok(pushed) => format!(
-                "{what}: deploy {} of branch {} queued",
-                pushed.deploy.deployment_uuid,
-                pushed.app.git_branch.as_deref().unwrap_or("?")
-            ),
-            Err(error) => format!("{what} failed: {error}"),
-        };
-        self.remote_log(name, &said)?;
-        result
-    }
-
-    /// Pull: the client's content and settings, without people or secrets, into the site (plans/d5-plan-2026-11-14.md,
-    /// section 6). The export is written over SSH first; then a snapshot, the site set up again from empty without the
-    /// sample content, SHADE's import, and the site made local again. A refused import puts the snapshot back.
-    pub async fn pull(self: &Arc<Daemon>, name: &str, from: Option<PathBuf>) -> Result<Pulled> {
+    /// Import: an export of SHADE's content and settings (`export --content`, never people or secrets) already on this
+    /// machine, into the site. A snapshot first; then the site set up again from empty without the sample content,
+    /// SHADE's import, and the site made local again. A refused import puts the snapshot back.
+    pub async fn import(self: &Arc<Daemon>, name: &str, file: PathBuf) -> Result<Imported> {
         let site = self.site(name)?;
         let seconds = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
         let (_, tomorrow) = snapshot::id_and_time(seconds + 86_400);
-        let (file, exported) = match from {
-            // An export already here: one kept from an earlier pull, or one the client sent.
-            Some(file) => {
-                self.remote_log(name, &format!("pull: loading {}", file.display()))?;
-                let checked = file.clone();
-                (file, blocking(move || pull::manifest(&checked)).await)
-            }
-            None => {
-                let (remote, client, _) = self.remote_of(name)?;
-                let (stamp, _) = snapshot::id_and_time(seconds);
-                let file = pull::file(&self.home, name, &stamp);
-                self.remote_log(
-                    name,
-                    &format!("pull: exporting {}'s application {} over SSH", client.name, remote.app),
-                )?;
-                let target = file.clone();
-                let exported = blocking(move || {
-                    let container = pull::container(&client, &remote.app)?;
-                    pull::export(&client, &container, &target)?;
-                    pull::manifest(&target)
-                })
-                .await;
-                (file, exported)
-            }
-        };
-        let manifest = match exported {
+        self.import_log(name, &format!("import: loading {}", file.display()))?;
+        let checked = file.clone();
+        let manifest = match blocking(move || import::manifest(&checked)).await {
             Ok(manifest) => manifest,
             Err(error) => {
-                self.remote_log(name, &format!("pull failed: {error}"))?;
+                self.import_log(name, &format!("import failed: {error}"))?;
                 return Err(error);
             }
         };
-        let snapshot = self.snapshot_first(&site, "before pull").await?;
+        let snapshot = self.snapshot_first(&site, "before import").await?;
         self.down(name).await?;
         {
             let mut stored = Stored::load(&self.home, name)?;
@@ -548,7 +364,7 @@ impl Daemon {
         }
         let loaded = match self.up(name).await {
             Ok(state) if state.state == State::Running => {
-                self.load_pull(&site, &file, &manifest.enabled(), &tomorrow).await
+                self.load_import(&site, &file, &manifest.enabled(), &tomorrow).await
             }
             Ok(state) => Err(Error::new(
                 state.message.unwrap_or_else(|| format!("{name} did not start")),
@@ -557,10 +373,10 @@ impl Daemon {
         };
         match loaded {
             Ok((switched_on, notes)) => {
-                self.remote_log(
+                self.import_log(
                     name,
                     &format!(
-                        "pull: loaded {}; plugins switched on: {}",
+                        "import: loaded {}; plugins switched on: {}",
                         file.display(),
                         switched_on.join(", ")
                     ),
@@ -568,27 +384,27 @@ impl Daemon {
                 // The frontend reads which plugins have site parts when it starts.
                 self.down(name).await?;
                 self.up(name).await?;
-                Ok(Pulled {
+                Ok(Imported {
                     file,
                     switched_on,
                     notes,
                 })
             }
             Err(error) => {
-                let mut said = format!("pull failed: {error}");
+                let mut said = format!("import failed: {error}");
                 if let Some(snapshot) = &snapshot {
                     self.restore(name, &snapshot.id).await?;
                     said.push_str(&format!("\n{name} is back as it was (snapshot {})", snapshot.id));
                 }
-                self.remote_log(name, &said)?;
+                self.import_log(name, &said)?;
                 Err(Error::new(said))
             }
         }
     }
 
-    /// Loads a pulled export into the running, empty site, then makes it local again: its address, its email (when
-    /// Mailpit is on) and the plugins that were on. Returns those plugins and what the developer should read.
-    async fn load_pull(
+    /// Loads an export into the running, empty site, then makes it local again: its address, its email (when Mailpit
+    /// is on) and the plugins that were on. Returns those plugins and what the developer should read.
+    async fn load_import(
         &self,
         site: &Site,
         file: &Path,
@@ -606,14 +422,14 @@ impl Daemon {
             let mut stored = Stored::load(&home, &site_owned.name)?;
             let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
             let said = values.import(&file)?;
-            let token = values.pull_token(&expires)?;
-            // The client's email settings came with it: Mailpit's are set again.
+            let token = values.import_token(&expires)?;
+            // The exported site's email settings came with it: Mailpit's are set again.
             site::forget_mail(&mut stored)?;
             values.point_mail(&mut stored)?;
             Ok((said, token, values.ports.api))
         })
         .await?;
-        let mut notes = pull::import_notes(&said);
+        let mut notes = import::notes(&said);
         let bearer = format!("Bearer {token}");
         let headers = [("authorization", bearer.as_str())];
         let address = serde_json::json!({ "siteUrl": site::frontend_url(&site.name) });
@@ -628,7 +444,7 @@ impl Daemon {
         .await?;
         if !answer.status.is_success() {
             notes.push(format!(
-                "The site's address was left as the client's: SHADE answered {}",
+                "The site's address was left as the export's: SHADE answered {}",
                 answer.status
             ));
         }
@@ -639,7 +455,7 @@ impl Daemon {
             refused.clear();
             let before = left.len();
             for plugin in std::mem::take(&mut left) {
-                let path = format!("/api/plugins/catalog/{}/enabled", pull::plugin_path(&plugin)?);
+                let path = format!("/api/plugins/catalog/{}/enabled", import::plugin_path(&plugin)?);
                 let answer = http::request(
                     Method::PUT,
                     api,
@@ -669,15 +485,15 @@ impl Daemon {
         Ok((switched_on, notes))
     }
 
-    /// Adds a line to the site's `remote` log.
-    fn remote_log(&self, name: &str, line: &str) -> Result<()> {
+    /// Adds a line to the site's `import` log.
+    fn import_log(&self, name: &str, line: &str) -> Result<()> {
         use std::io::Write;
         let dir = self.home.logs_dir(name);
         std::fs::create_dir_all(&dir)?;
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(dir.join("remote.log"))?;
+            .open(dir.join("import.log"))?;
         writeln!(file, "[shade-desk] {line}")?;
         Ok(())
     }
@@ -1254,139 +1070,6 @@ impl Daemon {
         Ok(warning)
     }
 
-    /// The site's share link with its password, while it is on.
-    pub async fn share_info(&self, name: &str) -> Result<Option<ShareInfo>> {
-        self.site(name)?;
-        Ok(self.shares.lock().await.get(name).map(|share| share.info.clone()))
-    }
-
-    /// Switches a site's share link on (it runs, with a frontend) or off (plans/d5-plan-2026-11-14.md, section 3).
-    pub async fn share(self: &Arc<Daemon>, name: &str, on: bool) -> Result<Option<ShareInfo>> {
-        let site = self.site(name)?;
-        if !on {
-            self.unshare(name).await;
-            return Ok(None);
-        }
-        if let Some(share) = self.shares.lock().await.get(name) {
-            return Ok(Some(share.info.clone()));
-        }
-        let state = self.state_of(name);
-        let frontend = state
-            .processes
-            .iter()
-            .find(|process| process.name == "site")
-            .map(|process| process.port);
-        let Some(frontend) = frontend.filter(|_| state.state == State::Running) else {
-            return Err(Error::new(format!(
-                "{name} shares its frontend only while it runs with one: shade-desk up {name}"
-            )));
-        };
-        let home = self.home.clone();
-        let binary = blocking(move || share::ensure_binary(&home)).await?;
-        let password = secrets::random_hex(12)?;
-        let port = Ports::of(&site).share;
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-            .await
-            .map_err(|error| Error::new(format!("Port {port} of {name}'s share is taken: {error}")))?;
-        let server = tokio::spawn({
-            let expected = share::expected_header(&password);
-            async move {
-                let _ = share::serve(listener, frontend, expected).await;
-            }
-        });
-        let mut command = tokio::process::Command::from(crate::command::quiet(&binary));
-        command
-            .args([
-                "tunnel",
-                "--no-autoupdate",
-                "--url",
-                &format!("http://127.0.0.1:{port}"),
-            ])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        let mut tunnel = match command.spawn() {
-            Ok(tunnel) => tunnel,
-            Err(error) => {
-                server.abort();
-                return Err(Error::new(format!("cloudflared did not start: {error}")));
-            }
-        };
-        let stderr = tunnel.stderr.take().expect("piped");
-        let log = self.home.logs_dir(name).join("share.log");
-        let (found_tx, found_rx) = tokio::sync::oneshot::channel();
-        let reader = tokio::spawn(async move {
-            use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-            let _ = tokio::fs::create_dir_all(log.parent().expect("a folder")).await;
-            let mut file = tokio::fs::File::create(&log).await.ok();
-            let mut lines = BufReader::new(stderr).lines();
-            let mut found = Some(found_tx);
-            while let Ok(Some(line)) = lines.next_line().await {
-                if let Some(file) = file.as_mut() {
-                    let _ = file.write_all(line.as_bytes()).await;
-                    let _ = file.write_all(b"\n").await;
-                    let _ = file.flush().await;
-                }
-                if let Some(url) = share::tunnel_url(&line)
-                    && let Some(found) = found.take()
-                {
-                    let _ = found.send(url);
-                }
-            }
-        });
-        let url = match tokio::time::timeout(Duration::from_secs(60), found_rx).await {
-            Ok(Ok(url)) => url,
-            _ => {
-                let _ = tunnel.kill().await;
-                server.abort();
-                reader.abort();
-                return Err(Error::new(format!(
-                    "cloudflared gave no address within a minute (shade-desk logs {name} share)"
-                )));
-            }
-        };
-        let seconds = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs()
-            + share::LIFETIME.as_secs();
-        let expires_at = snapshot::id_and_time(seconds).1;
-        let timer = tokio::spawn({
-            let (daemon, name) = (self.clone(), name.to_string());
-            async move {
-                tokio::time::sleep(share::LIFETIME).await;
-                daemon.unshare(&name).await;
-            }
-        });
-        let info = ShareInfo {
-            url: url.clone(),
-            expires_at: expires_at.clone(),
-            password,
-        };
-        self.shares.lock().await.insert(
-            name.to_string(),
-            Share {
-                info: info.clone(),
-                tunnel,
-                tasks: vec![server, reader, timer],
-            },
-        );
-        self.set_state(name, |state| state.share = Some(ShareLink { url, expires_at }));
-        Ok(Some(info))
-    }
-
-    /// Ends a site's share link, if it has one: the tunnel, the listener and its timer.
-    async fn unshare(&self, name: &str) {
-        let share = self.shares.lock().await.remove(name);
-        if let Some(mut share) = share {
-            let _ = share.tunnel.kill().await;
-            for task in share.tasks {
-                task.abort();
-            }
-            self.set_state(name, |state| state.share = None);
-        }
-    }
-
     /// Stops the site's service containers (`services::stop`).
     async fn stop_services(&self, site: &Site) -> Result<()> {
         let (home, site) = (self.home.clone(), site.clone());
@@ -1526,7 +1209,6 @@ impl Daemon {
 
     pub async fn down(&self, name: &str) -> Result<SiteState> {
         let site = self.site(name)?;
-        self.unshare(name).await;
         let lock = self.run_lock(name);
         let mut run = lock.lock().await;
         stop_all(&mut run).await;
@@ -1705,51 +1387,13 @@ impl Daemon {
                 Ok(request) => self.query(name, &request.sql).await.map(serde_json::Value::String),
                 Err(error) => Err(Error::new(error.to_string())),
             },
-            (&Method::GET, ["sites", name, "share"]) => self
-                .share_info(name)
-                .await
-                .and_then(|info| Ok(serde_json::to_value(info)?)),
-            (&Method::POST, ["sites", name, "share"]) => match serde_json::from_slice::<SwitchRequest>(&body) {
+            (&Method::POST, ["sites", name, "import"]) => match serde_json::from_slice::<ImportRequest>(&body) {
                 Ok(request) => self
-                    .share(name, request.on)
+                    .import(name, request.file)
                     .await
-                    .and_then(|info| Ok(serde_json::to_value(info)?)),
+                    .and_then(|imported| Ok(serde_json::to_value(imported)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
-            (&Method::GET, ["clients"]) => self.clients().and_then(|clients| Ok(serde_json::to_value(clients)?)),
-            (&Method::POST, ["clients"]) => match serde_json::from_slice::<ClientRequest>(&body) {
-                Ok(request) => self
-                    .add_client(request)
-                    .await
-                    .and_then(|client| Ok(serde_json::to_value(client)?)),
-                Err(error) => Err(Error::new(error.to_string())),
-            },
-            (&Method::DELETE, ["clients", name]) => self.remove_client(name).map(|()| serde_json::json!({})),
-            (&Method::GET, ["clients", name, "apps"]) => self
-                .client_apps(name)
-                .await
-                .and_then(|apps| Ok(serde_json::to_value(apps)?)),
-            (&Method::GET, ["sites", name, "remote"]) => {
-                self.remote(name).await.and_then(|info| Ok(serde_json::to_value(info)?))
-            }
-            (&Method::POST, ["sites", name, "remote"]) => match serde_json::from_slice::<Option<Remote>>(&body) {
-                Ok(remote) => self
-                    .link_remote(name, remote)
-                    .await
-                    .and_then(|state| Ok(serde_json::to_value(state)?)),
-                Err(error) => Err(Error::new(error.to_string())),
-            },
-            (&Method::POST, ["sites", name, "pull"]) => match serde_json::from_slice::<PullRequest>(&body) {
-                Ok(request) => self
-                    .pull(name, request.file)
-                    .await
-                    .and_then(|pulled| Ok(serde_json::to_value(pulled)?)),
-                Err(error) => Err(Error::new(error.to_string())),
-            },
-            (&Method::POST, ["sites", name, "push"]) => self
-                .push(name)
-                .await
-                .and_then(|pushed| Ok(serde_json::to_value(pushed)?)),
             (&Method::POST, ["sites", "new"]) => match serde_json::from_slice::<NewRequest>(&body) {
                 Ok(request) => self
                     .new_site(&request.name, request.starter)
@@ -1838,20 +1482,10 @@ pub struct QueryRequest {
     pub sql: String,
 }
 
-/// A pull: from the linked application, or from an export already on this machine.
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct PullRequest {
-    #[serde(default)]
-    pub file: Option<PathBuf>,
-}
-
-/// A client to add, with its Coolify API token (kept, never answered back).
+/// An import: an export already on this machine.
 #[derive(Debug, Serialize, Deserialize)]
-pub struct ClientRequest {
-    pub name: String,
-    pub coolify: String,
-    pub ssh: String,
-    pub token: String,
+pub struct ImportRequest {
+    pub file: PathBuf,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

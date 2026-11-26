@@ -32,12 +32,9 @@ Shade Desk's window (`crates/desk-app`, Tauri with a Nuxt front in `app/`) shows
 the sites with their state and addresses, to start and stop, and each site's overview (why it failed, its processes and
 ports), logs (followed live, searchable), database (one read-only query, as a table), snapshots (take, restore with the
 site's name typed, delete), plugins (its own, and plugin folders linked to it) and services (Mail, Files and Services switched on and off,
-with links to the inbox and RustFS's console). A site's overview switches its share link and shows its address, user
-and password; New site clones SHADE as `shade-desk new` does, with a starter's frontend or none. Settings lists the clients and adds one with its Coolify
-token; a site's Client tab links it to one of a client's applications, pulls and pushes, each after the client's name
-is typed. Sites are added from a folder and
-removed with or without their data; a site's folder opens in the editor found (VS Code, Cursor, Zed…) or the file
-manager. An agent's migrate, restore or reset waits for the site's name typed in the window when its client cannot ask.
+with links to the inbox and RustFS's console). New site clones SHADE as `shade-desk new` does, with a starter's frontend
+or none. Sites are added from a folder and removed with or without their data; a site's folder opens in the editor
+found (VS Code, Cursor, Zed…) or the file manager. An agent's migrate, restore or reset waits for the site's name typed in the window when its client cannot ask.
 A tray icon lists the sites, to open, start and stop them. It starts the daemon itself (`shade-desk`, beside the app)
 when none answers; closing the window keeps the app in the tray, and quitting it leaves the daemon and the sites
 running. Planned in `plans/d3-plan-2026-11-14.md`.
@@ -94,25 +91,12 @@ shade-desk list
   Docker Desktop has no gVisor, so untrusted services run in plain containers (still without capabilities, on a
   read-only root, an internal network and the egress proxy). The host names containers after the service alone, so
   one site at a time has it.
-- `shade-desk share <site> on|off` gives a running site's frontend (never its admin) a public address through a
-  Cloudflare quick tunnel (no account), behind a password Desk generates and prints for you to pass on. It stops when
-  switched off, when the site stops, or after eight hours. `cloudflared` (2026.10.7) is downloaded into Desk's data
-  folder the first time and checked against the release's SHA-256. Pages that load media from the site's admin or
-  `files.` address show them only on this machine.
-- `shade-desk client add <name> --coolify https://coolify.example.org --ssh <host>` adds a client: its Coolify address,
-  its server's SSH host (an alias from your SSH config, or `user@host`) and its Coolify API token, piped in on stdin
-  (`Get-Content token.txt | shade-desk client add ...`) and kept in Desk's data folder, never shown again. Give it a
-  token scoped to that client at deploy level. `client list`, `client apps <name>` and `client remove <name>`.
-- `shade-desk remote <site> <client> <app>` links a site to the client's SHADE API application (its Coolify id, from
-  `client apps`); `--none` unlinks it. `shade-desk push <site>` asks Coolify to deploy that application from the branch
-  it builds, after you type the client's name. It deploys code; content is never pushed from your machine.
-- `shade-desk pull <site>` replaces the site's content and settings with the client's, never its people or secrets:
-  SHADE's `export --content` runs in the linked application's container over SSH, with your own key and SSH settings
-  (`ssh` never asks for a password: use a key or an agent), into `pulls/<site>/` in Desk's data folder. After a
-  snapshot the site is set up again from empty, without the sample content, and SHADE's `import` loads it; a refused
-  import puts the snapshot back. Then the site's address is `<site>.localhost` again, its email goes to Mailpit when
-  mail is on, and the plugins that were on at the client's are switched on. Set the secrets again yourself.
-  `--file <export.tar>` loads an export already on this machine instead (one kept in `pulls/`, or one the client sent).
+- `shade-desk import <site> <export.tar>` replaces the site's content and settings with those of an export SHADE's
+  `export --content` wrote (never people or secrets), after you type the site's name. After a snapshot the site is set
+  up again from empty, without the sample content, and SHADE's `import` loads it; a refused import puts the snapshot
+  back. Then the site's address is `<site>.localhost` again, its email goes to Mailpit when mail is on, and the plugins
+  the export lists as on are switched on. Set the secrets again yourself. `shade-desk logs <site> import` says what
+  each import did.
 - `shade-desk doctor` checks the tools, Desk's parts and every running site; `--dev-check <site>` also runs SHADE's
   `pnpm dev:check` there.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.

@@ -51,116 +51,6 @@ pub struct Site {
     pub processes: Vec<Process>,
     /// The services switched on for it: `mail`, `files`, `services`.
     pub services: Vec<String>,
-    /// Its share link while it is on (never its password: `share_info` gives that).
-    pub share: Option<ShareLink>,
-    /// The client's application it pulls from and pushes to.
-    pub remote: Option<Remote>,
-}
-
-/// A site's link to one of a client's Coolify applications.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Remote {
-    pub client: String,
-    /// The application's Coolify id.
-    pub app: String,
-}
-
-/// A client: its Coolify address and its server's SSH host (never its token).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Client {
-    pub name: String,
-    pub coolify: String,
-    pub ssh: String,
-}
-
-impl From<desk_core::clients::Client> for Client {
-    fn from(client: desk_core::clients::Client) -> Client {
-        Client {
-            name: client.name,
-            coolify: client.coolify,
-            ssh: client.ssh,
-        }
-    }
-}
-
-/// One of a client's Coolify applications.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteApp {
-    pub uuid: String,
-    pub name: String,
-    pub fqdn: Option<String>,
-    pub git_branch: Option<String>,
-    pub status: Option<String>,
-}
-
-impl From<desk_core::coolify::App> for RemoteApp {
-    fn from(app: desk_core::coolify::App) -> RemoteApp {
-        RemoteApp {
-            uuid: app.uuid,
-            name: app.name,
-            fqdn: app.fqdn,
-            git_branch: app.git_branch,
-            status: app.status,
-        }
-    }
-}
-
-/// A site's linked application as Coolify describes it now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteInfo {
-    pub client: Client,
-    pub app: RemoteApp,
-}
-
-/// What a pull brought.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Pulled {
-    pub file: String,
-    pub switched_on: Vec<String>,
-    pub notes: Vec<String>,
-}
-
-/// The deploy a push queued.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Pushed {
-    pub app: RemoteApp,
-    pub deployment: String,
-}
-
-/// A site's public link and when it ends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ShareLink {
-    pub url: String,
-    /// `2026-11-14T23:30:12Z`.
-    pub expires_at: String,
-}
-
-/// A share link with its password, for the developer to pass on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ShareInfo {
-    pub url: String,
-    pub expires_at: String,
-    pub user: String,
-    pub password: String,
-}
-
-impl From<daemon::ShareInfo> for ShareInfo {
-    fn from(info: daemon::ShareInfo) -> ShareInfo {
-        ShareInfo {
-            url: info.url,
-            expires_at: info.expires_at,
-            user: desk_core::share::USER.to_string(),
-            password: info.password,
-        }
-    }
 }
 
 /// An agent's action held until the developer confirms it (the daemon's `Confirmation`).
@@ -237,14 +127,6 @@ impl From<daemon::SiteState> for Site {
                 })
                 .collect(),
             services: site.services.iter().map(|service| service.name().to_string()).collect(),
-            share: site.share.map(|link| ShareLink {
-                url: link.url,
-                expires_at: link.expires_at,
-            }),
-            remote: site.remote.map(|remote| Remote {
-                client: remote.client,
-                app: remote.app,
-            }),
         }
     }
 }

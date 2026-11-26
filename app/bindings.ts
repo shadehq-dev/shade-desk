@@ -65,28 +65,6 @@ export const commands = {
 	 *  frontend, then added. Minutes.
 	 */
 	newSite: (name: string, starter: string | null) => __TAURI_INVOKE<null>("new_site", { name, starter }),
-	/**  Switches a running site's share link on or off; on, with its password to pass on. */
-	share: (site: string, on: boolean) => __TAURI_INVOKE<ShareInfo | null>("share", { site, on }),
-	/**  A site's share link with its password, while it is on. */
-	shareInfo: (site: string) => __TAURI_INVOKE<ShareInfo | null>("share_info", { site }),
-	/**  Opens a site's share link in the developer's browser: only the link Desk made. */
-	openShare: (site: string) => __TAURI_INVOKE<null>("open_share", { site }),
-	/**  The clients Desk pulls from and pushes to (never their tokens). */
-	clients: () => __TAURI_INVOKE<Client[]>("clients"),
-	/**  Adds a client once its Coolify takes the token; the token is kept by the daemon and never given back. */
-	addClient: (name: string, coolify: string, ssh: string, token: string) => __TAURI_INVOKE<null>("add_client", { name, coolify, ssh, token }),
-	/**  Forgets a client and its token (refused while a site is linked to it). */
-	removeClient: (name: string) => __TAURI_INVOKE<null>("remove_client", { name }),
-	/**  A client's Coolify applications. */
-	clientApps: (name: string) => __TAURI_INVOKE<RemoteApp[]>("client_apps", { name }),
-	/**  A site's linked application as Coolify describes it now. */
-	remote: (site: string) => __TAURI_INVOKE<RemoteInfo>("remote", { site }),
-	/**  Links a site to a client's application, or unlinks it (both left out). */
-	linkRemote: (site: string, client: string | null, app: string | null) => __TAURI_INVOKE<null>("link_remote", { site, client, app }),
-	/**  Pull: the client's content and settings into the site, only with the client's name typed. Minutes. */
-	pull: (site: string, typed: string) => __TAURI_INVOKE<Pulled>("pull", { site, typed }),
-	/**  Push: the client's Coolify deploys the linked application, only with the client's name typed. */
-	push: (site: string, typed: string) => __TAURI_INVOKE<Pushed>("push", { site, typed }),
 	/**  The editors found on this machine (Visual Studio Code, Cursor, Zed…), by name. */
 	editors: () => __TAURI_INVOKE<string[]>("editors"),
 	/**  Opens a site's folder in an editor of `editors`. */
@@ -112,13 +90,6 @@ export type Check = {
 	detail: string,
 	/**  What to do about it, when it failed. */
 	fix: string | null,
-};
-
-/**  A client: its Coolify address and its server's SSH host (never its token). */
-export type Client = {
-	name: string,
-	coolify: string,
-	ssh: string,
 };
 
 /**  An agent's action held until the developer confirms it (the daemon's `Confirmation`). */
@@ -167,56 +138,6 @@ export type Process = {
 	log: string,
 };
 
-/**  What a pull brought. */
-export type Pulled = {
-	file: string,
-	switchedOn: string[],
-	notes: string[],
-};
-
-/**  The deploy a push queued. */
-export type Pushed = {
-	app: RemoteApp,
-	deployment: string,
-};
-
-/**  A site's link to one of a client's Coolify applications. */
-export type Remote = {
-	client: string,
-	/**  The application's Coolify id. */
-	app: string,
-};
-
-/**  One of a client's Coolify applications. */
-export type RemoteApp = {
-	uuid: string,
-	name: string,
-	fqdn: string | null,
-	gitBranch: string | null,
-	status: string | null,
-};
-
-/**  A site's linked application as Coolify describes it now. */
-export type RemoteInfo = {
-	client: Client,
-	app: RemoteApp,
-};
-
-/**  A share link with its password, for the developer to pass on. */
-export type ShareInfo = {
-	url: string,
-	expiresAt: string,
-	user: string,
-	password: string,
-};
-
-/**  A site's public link and when it ends. */
-export type ShareLink = {
-	url: string,
-	/**  `2026-11-14T23:30:12Z`. */
-	expiresAt: string,
-};
-
 /**  A site as the window shows it (the daemon's `SiteState`). */
 export type Site = {
 	name: string,
@@ -229,10 +150,6 @@ export type Site = {
 	processes: Process[],
 	/**  The services switched on for it: `mail`, `files`, `services`. */
 	services: string[],
-	/**  Its share link while it is on (never its password: `share_info` gives that). */
-	share: ShareLink | null,
-	/**  The client's application it pulls from and pushes to. */
-	remote: Remote | null,
 };
 
 /**  A site's snapshot (the daemon's `Snapshot`): its id is the time it was taken. */

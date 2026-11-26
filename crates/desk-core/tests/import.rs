@@ -1,28 +1,9 @@
-//! Pull: which container is SHADE's API, and what Desk reads of an export before loading it.
+//! Import: what Desk reads of an export before loading it, and of what SHADE's import said.
 
 mod fixtures;
 
-use desk_core::pull::{import_notes, manifest, pick_container, tar_entry};
+use desk_core::import::{manifest, notes, tar_entry};
 use fixtures::TempDir;
-
-#[test]
-fn the_api_container_is_the_one_named_after_the_application() {
-    // A Dockerfile application: its id, then a time.
-    assert_eq!(pick_container("aa1-120455\n", "aa1").unwrap(), "aa1-120455");
-    // A compose resource: its service `api` among the others.
-    let compose = "postgres-aa1-1\napi-aa1-1\nworker-aa1-1\n";
-    assert_eq!(pick_container(compose, "aa1").unwrap(), "api-aa1-1");
-    assert!(pick_container("", "aa1").unwrap_err().0.contains("is it deployed"));
-    assert!(
-        pick_container("web-aa1\nworker-aa1\n", "aa1")
-            .unwrap_err()
-            .0
-            .contains("Which is")
-    );
-    // Names of other applications do not count, and nothing odd goes into a command.
-    assert!(pick_container("bb2-1\n", "aa1").is_err());
-    assert!(pick_container("aa1-1;reboot\n", "aa1").is_err());
-}
 
 /// A ustar header and its padded contents, as SHADE's `kernel/tar.ts` writes them (size in octal, type `0`).
 fn entry(name: &str, contents: &[u8]) -> Vec<u8> {
@@ -68,7 +49,7 @@ fn the_manifest_is_read_past_the_other_files() {
     assert!(tar_entry(&mut cursor, "settings.json").unwrap().is_none());
 
     let dir = TempDir::new();
-    let file = dir.path().join("pull.tar");
+    let file = dir.path().join("export.tar");
     std::fs::write(&file, &bytes).unwrap();
     assert_eq!(manifest(&file).unwrap().enabled(), ["website"]);
 }
@@ -76,7 +57,7 @@ fn the_manifest_is_read_past_the_other_files() {
 #[test]
 fn an_export_that_is_not_of_content_is_refused() {
     let dir = TempDir::new();
-    let file = dir.path().join("pull.tar");
+    let file = dir.path().join("export.tar");
     let instance = MANIFEST.replace("\"content\"", "\"instance\"");
     std::fs::write(&file, tar(&[("manifest.json", instance.as_bytes())])).unwrap();
     assert!(manifest(&file).unwrap_err().0.contains("not shade-export/1 of content"));
@@ -89,15 +70,12 @@ fn an_export_that_is_not_of_content_is_refused() {
 #[test]
 fn the_import_says_what_it_left() {
     let said = "Loaded 12 entries in 3 collections and 2 media items, with the settings.\nLeft as it was: user accounts: email has no secret\nOn in the export, off here until you switch them on: website.\nSecrets are not in an export: ...";
-    assert_eq!(
-        import_notes(said),
-        ["Left as it was: user accounts: email has no secret"]
-    );
+    assert_eq!(notes(said), ["Left as it was: user accounts: email has no secret"]);
 }
 
 #[test]
 fn a_plugins_name_goes_into_a_path_encoded() {
-    use desk_core::pull::plugin_path;
+    use desk_core::import::plugin_path;
     assert_eq!(plugin_path("website").unwrap(), "website");
     assert_eq!(
         plugin_path("@shadestack/plugin-shop").unwrap(),
