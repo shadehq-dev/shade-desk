@@ -29,7 +29,7 @@ fn a_starter_is_one_of_the_kits() {
         check_starter("gatsby")
             .unwrap_err()
             .0
-            .contains("astro, next, nuxt, sveltekit, content-site")
+            .contains("astro, next, nuxt, sveltekit, content-site, shop-and-booking")
     );
     assert!(check_starter("../astro").is_err());
 }
@@ -61,7 +61,7 @@ fn the_site_keeps_shades_pnpm_settings_and_installs_the_kit_beside_it() {
     use desk_core::new_site::site_workspace;
     let shade = "packages:\n  - apps/*\n  # Template sites\n  - shade\n\nminimumReleaseAge: 10080\n\noverrides:\n  glob@>=9.0.0 <14.0.2: 14.0.3\n\n# pnpm 12 stops on any it is not told about.\nallowBuilds:\n  esbuild: true\n";
     let site = site_workspace(shade);
-    assert!(site.contains("packages:\n  - ../frontend/packages/*\n"));
+    assert!(site.contains("packages:\n  - ../frontend/packages/*\n  - ../plugins/*/client\n"));
     assert!(!site.contains("apps/*") && !site.contains("  - shade\n"));
     assert!(site.contains("minimumReleaseAge: 10080"));
     assert!(site.contains("overrides:\n  \"@shadestack/core\": link:../shade\n  glob@>=9.0.0 <14.0.2: 14.0.3"));
@@ -69,4 +69,39 @@ fn the_site_keeps_shades_pnpm_settings_and_installs_the_kit_beside_it() {
     // Without overrides of SHADE's own, core's link is the only one.
     let plain = site_workspace("packages:\n  - shade\n\nminimumReleaseAge: 10080\n");
     assert!(plain.ends_with("overrides:\n  \"@shadestack/core\": link:../shade\n"));
+}
+
+#[test]
+fn a_starter_names_the_plugins_whose_client_packages_it_uses() {
+    use desk_core::new_site::{plugin_clients, plugin_repository};
+    let shop = r#"{"dependencies": {"@shadestack/client": "workspace:*", "@shadestack/commerce-client": "workspace:*",
+        "@shadestack/appointments-client": "workspace:*", "astro": "^7.4.6"},
+        "devDependencies": {"@shadestack/commerce-client": "workspace:*", "@shadestack/../x-client": "1"}}"#;
+    // Sorted, each once; SHADE's own read client is the kit's, and a name that is no plugin's folder is left out.
+    assert_eq!(plugin_clients(shop).unwrap(), ["appointments", "commerce"]);
+    assert!(
+        plugin_clients(r#"{"dependencies": {"astro": "^7.4.6"}}"#)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(plugin_clients("not json").unwrap_err().0.contains("not JSON"));
+    assert_eq!(
+        plugin_repository("commerce"),
+        "https://github.com/shadehq-dev/shade-plugin-commerce.git"
+    );
+}
+
+#[test]
+fn a_starter_is_refused_until_the_plugins_it_uses_are_beside_it() {
+    use desk_core::new_site::check_plugin_clients;
+    let dir = TempDir::new();
+    let checkout = dir.path().join("shop");
+    let shop = r#"{"dependencies": {"@shadestack/commerce-client": "workspace:*"}}"#;
+    let missing = check_plugin_clients(&checkout, shop).unwrap_err().0;
+    assert!(missing.contains("plugins/commerce/client") && missing.contains("shade-plugin-commerce.git"));
+    let client = checkout.join("plugins/commerce/client");
+    std::fs::create_dir_all(&client).unwrap();
+    std::fs::write(client.join("package.json"), "{}").unwrap();
+    assert!(check_plugin_clients(&checkout, shop).is_ok());
+    assert!(check_plugin_clients(&checkout, "{}").is_ok());
 }

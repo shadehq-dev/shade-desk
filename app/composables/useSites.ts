@@ -44,6 +44,7 @@ export function useSites() {
         { label: 'Nuxt', value: 'nuxt' },
         { label: 'SvelteKit', value: 'sveltekit' },
         { label: t('useSites.contentSite'), value: 'content-site' },
+        { label: t('useSites.shopAndBooking'), value: 'shop-and-booking' },
         { label: t('useSites.noFrontend'), value: 'none' }
       ]
     })
