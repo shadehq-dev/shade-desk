@@ -492,6 +492,23 @@ impl Desk {
     }
 
     #[tool(
+        description = "SHADE's own checks of the site (its doctor): the environment, the database's passwords, Redis, the sealed values against APP_SECRET, the backup key, core's pending migrations and the last upgrade, each ok, warning or failed with why. Read only; nothing secret is in it. The site must be set up."
+    )]
+    async fn site_doctor(&self, Parameters(args): Parameters<SiteArgs>) -> ToolResult {
+        let result = async {
+            let name = self.site_name(args.site)?;
+            let body = serde_json::json!({ "command": "doctor" });
+            let answer: desk_core::console::Answer = serde_json::from_value(
+                client::call(&self.home, Method::POST, &format!("/sites/{name}/console"), Some(&body)).await?,
+            )?;
+            answer
+                .json
+                .ok_or_else(|| Error::new(format!("SHADE's doctor printed no report: {}", answer.said)))
+        };
+        answer(result.await)
+    }
+
+    #[tool(
         description = "Loads a plugin folder of the developer's (one with a plugin.ts) into a site besides its own plugins, or takes it out again with linked false; a running site starts again to load it."
     )]
     async fn link_plugin(&self, Parameters(args): Parameters<LinkArgs>) -> ToolResult {

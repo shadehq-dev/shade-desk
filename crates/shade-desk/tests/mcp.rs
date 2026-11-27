@@ -168,6 +168,7 @@ async fn it_lists_its_tools() {
             "restart",
             "restore",
             "run_tests",
+            "site_doctor",
             "site_git",
             "site_status",
             "snapshot",
@@ -394,4 +395,12 @@ async fn git_is_read_from_the_sites_checkout() {
     let result = call(&setup, "site_git", serde_json::json!({})).await;
     assert!(failed(&result));
     assert!(text(&result).contains("is not a git checkout"), "{}", text(&result));
+}
+
+#[tokio::test]
+async fn shades_doctor_waits_for_a_set_up_site() {
+    let setup = setup().await;
+    let result = call(&setup, "site_doctor", serde_json::json!({})).await;
+    assert!(failed(&result));
+    assert!(text(&result).contains("blog is not set up yet"), "{}", text(&result));
 }
