@@ -28,11 +28,13 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   running its plugins' services.
 - `shade-desk doctor` checks the tools Desk needs, its own parts and every running site, and says what to do about
   each problem.
+- `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on a site and follows their output.
 
 ### The app
 
 - A window for the same daemon: the sites with their state, and each site's overview, logs (followed live and
-  searchable), database (one read-only query), snapshots, plugins and services. New site, adding a folder, removing a
+  searchable), database (one read-only query), snapshots, plugins, services and tests: SHADE's tests run with their output as it
+  comes, the last runs, Playwright's report, and who holds SHADE's test lock and slots. New site, adding a folder, removing a
   site with or without its data, and opening its folder in your editor.
 - A tray icon to open, start and stop sites; closing the window keeps the app in the tray. A command palette
   (Ctrl+K), light and dark, and SHADE's design language.

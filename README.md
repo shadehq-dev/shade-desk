@@ -99,8 +99,9 @@ Outside it, Desk keeps:
 Shade Desk's window (`crates/desk-app`, Tauri with a Nuxt front in `app/`) shows the same daemon as the command line:
 the sites with their state and addresses, to start and stop, and each site's overview (why it failed, its processes and
 ports), logs (followed live, searchable), database (one read-only query, as a table), snapshots (take, restore with the
-site's name typed, delete), plugins (its own, and plugin folders linked to it) and services (Mail, Files and Services switched on and off,
-with links to the inbox and RustFS's console). New site clones SHADE as `shade-desk new` does, with a starter's frontend
+site's name typed, delete), plugins (its own, and plugin folders linked to it), services (Mail, Files and Services switched on and off,
+with links to the inbox and RustFS's console) and tests (SHADE's unit or browser tests, all, what the changes reach or
+chosen files, their output as it comes, the last runs, Playwright's report, and who holds SHADE's test lock and slots). New site clones SHADE as `shade-desk new` does, with a starter's frontend
 or none. Sites are added from a folder and removed with or without their data; a site's folder opens in the editor
 found (VS Code, Cursor, Zed…) or the file manager. An agent's migrate, restore or reset waits for the site's name typed in the window when its client cannot ask.
 A tray icon lists the sites, to open, start and stop them. It starts the daemon itself (`shade-desk`, beside the app)
@@ -157,6 +158,12 @@ shade-desk list
   each import did.
 - `shade-desk doctor` checks the tools, Desk's parts and every running site; `--dev-check <site>` also runs SHADE's
   `pnpm dev:check` there.
+- `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on the site: unit tests (vitest) by
+  default, all of them, the files given, or with `--affected` what the checkout's changes reach (SHADE's
+  `test:affected` and `test:e2e:affected`). The output follows; Ctrl+C stops following and the run goes on. Unit tests
+  run under SHADE's test lock, so they take turns with other sessions' checks and browser tests. A browser run leaves
+  Playwright's HTML report at `http://report.<site>.localhost:4780`. One run at a time per site; the window lists the
+  last twenty.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.
 
 Where all of it is kept: [Where Desk keeps its data](#where-desk-keeps-its-data). Each data folder has its own Valkey
@@ -177,7 +184,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `query_db` | one query, read-only (role `deskread_<site>`, a read-only transaction, 10 seconds), CSV; the columns SHADE marks secret (its `schema --secrets`) are not readable |
 | `snapshot`, `restore` | the database (`pg_dump`) and uploads, in `sites/<site>/snapshots/` |
 | `migrate`, `reset` | core's migrations, then the plugins' as the site starts again; a site set up again from empty |
-| `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), under SHADE's test lock, never beside another session's checks or browser tests |
+| `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), all, some files or what the changes reach, under SHADE's test lock, never beside another session's checks or browser tests; listed in the window with the other runs |
 | `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_PLUGINS`) |
 
 `restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP

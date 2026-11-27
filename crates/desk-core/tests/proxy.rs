@@ -1,4 +1,7 @@
-use desk_core::proxy::{Route, Router, Target, serve, target};
+mod fixtures;
+
+use desk_core::proxy::{Route, Router, Target, file, serve, target};
+use http_body_util::BodyExt;
 use hyper::StatusCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +16,7 @@ fn host_names_pick_the_admin_the_frontend_or_desk() {
     assert_eq!(target("blog.localhost"), Target::Frontend("blog"));
     assert_eq!(target("mail.blog.localhost"), Target::Mail("blog"));
     assert_eq!(target("files.blog.localhost"), Target::Files("blog"));
+    assert_eq!(target("report.blog.localhost"), Target::Report("blog"));
     assert_eq!(target("other.blog.localhost"), Target::Unknown);
     assert_eq!(target("a.b.blog.localhost"), Target::Unknown);
     assert_eq!(target("blog.test"), Target::Unknown);
@@ -166,4 +170,37 @@ async fn the_proxy_listens_on_this_machine_only() {
         }
         None => eprintln!("no network address on this machine: checked the bound addresses only"),
     }
+}
+
+#[tokio::test]
+async fn a_folder_serves_its_own_files_only() {
+    let dir = fixtures::TempDir::new();
+    let report = dir.path().join("playwright-report");
+    fixtures::write(&report, "index.html", "<p>report</p>");
+    fixtures::write(&report, "trace/sw.bundle.js", "self.x = 1");
+    fixtures::write(dir.path(), "secret.txt", "secret");
+
+    let index = file(&report, "/").await;
+    assert_eq!(index.status(), StatusCode::OK);
+    assert_eq!(index.headers()["content-type"], "text/html; charset=utf-8");
+    let body = index.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&body[..], b"<p>report</p>");
+
+    let script = file(&report, "/trace/sw.bundle.js").await;
+    assert_eq!(script.headers()["content-type"], "text/javascript; charset=utf-8");
+    assert_eq!(file(&report, "/trace").await.status(), StatusCode::NOT_FOUND);
+
+    for path in [
+        "/../secret.txt",
+        "/trace/../../secret.txt",
+        "/%2e%2e/secret.txt",
+        "/C:/secret.txt",
+        "/missing.html",
+    ] {
+        assert_eq!(file(&report, path).await.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    assert_eq!(
+        file(&dir.path().join("none"), "/").await.status(),
+        StatusCode::NOT_FOUND
+    );
 }

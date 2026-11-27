@@ -6,7 +6,7 @@ use desk_core::daemon::{AddRequest, Daemon, Imported, SiteState};
 use desk_core::home::Home;
 use desk_core::{Error, Result, doctor};
 use hyper::Method;
-use shade_desk::{browser, client, logs, mcp};
+use shade_desk::{browser, client, logs, mcp, test_runs};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -82,6 +82,16 @@ enum Command {
         follow: bool,
         #[arg(short = 'n', long, default_value_t = 40)]
         lines: usize,
+    },
+    /// Runs SHADE's tests on a site: unit (the default) or browser, all, only the files given, or with --affected only
+    /// what the checkout's changes reach. The output follows; Ctrl+C stops following, the run goes on in Desk.
+    Test {
+        site: String,
+        /// unit or browser, then the test files or names to run only.
+        #[arg(trailing_var_arg = true)]
+        files: Vec<String>,
+        #[arg(long)]
+        affected: bool,
     },
     /// Switches one of a site's services on or off: mail (Mailpit), files (RustFS) or services (shade-programs). A
     /// running site starts again with it.
@@ -315,6 +325,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 logs::print_tails(&files, lines);
             }
         }
+        Command::Test { site, files, affected } => return test_command(&home, &site, files, affected).await,
         Command::Service {
             site,
             service,
@@ -424,6 +435,45 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         },
     }
     Ok(ExitCode::SUCCESS)
+}
+
+async fn test_command(home: &Home, site: &str, mut files: Vec<String>, affected: bool) -> Result<ExitCode> {
+    use desk_core::test_run::{Request, Suite, log_file};
+    let suite = match files.first().map(String::as_str) {
+        Some("browser") => Suite::Browser,
+        Some("unit") => Suite::Unit,
+        _ => {
+            files.insert(0, "unit".into());
+            Suite::Unit
+        }
+    };
+    files.remove(0);
+    let request = Request { suite, files, affected };
+    let started = test_runs::start(home, site, &request).await?;
+    let log = log_file(home, site);
+    let mut offset = 0;
+    let ended = test_runs::wait(home, site, &started.id, || {
+        print!("{}", desk_core::logs::added(&log, &mut offset)?);
+        Ok(())
+    })
+    .await?;
+    let seconds = ended.seconds.unwrap_or_default();
+    if ended.passed == Some(true) {
+        eprintln!("Passed in {seconds} s.");
+    } else {
+        eprintln!("Failed after {seconds} s.");
+    }
+    if ended.report {
+        eprintln!(
+            "Playwright's report: http://report.{site}.localhost:{}",
+            desk_core::ports::PROXY
+        );
+    }
+    Ok(if ended.passed == Some(true) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCode> {

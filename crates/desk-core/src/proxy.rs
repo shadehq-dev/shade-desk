@@ -22,6 +22,8 @@ pub enum Route {
     Port(u16),
     /// An answer of Desk's own: the list of sites, or why the site cannot be reached.
     Page(StatusCode, String),
+    /// Files read from this folder (Playwright's HTML report), never above it.
+    Folder(std::path::PathBuf),
 }
 
 /// Picks the route for a host name (without its port).
@@ -54,6 +56,8 @@ pub enum Target<'a> {
     Mail(&'a str),
     /// `files.<site>.localhost`: the site's RustFS, where visitors read its uploads.
     Files(&'a str),
+    /// `report.<site>.localhost`: Playwright's HTML report of the site's last browser tests.
+    Report(&'a str),
     Unknown,
 }
 
@@ -70,8 +74,59 @@ pub fn target(host: &str) -> Target<'_> {
         Some(("admin", site)) => Target::Admin(site),
         Some(("mail", site)) => Target::Mail(site),
         Some(("files", site)) => Target::Files(site),
+        Some(("report", site)) => Target::Report(site),
         Some(_) => Target::Unknown,
     }
+}
+
+/// What a file of a static folder is served as, by its extension.
+fn content_type(path: &std::path::Path) -> &'static str {
+    match path.extension().and_then(|ext| ext.to_str()).unwrap_or_default() {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webm" => "video/webm",
+        "zip" => "application/zip",
+        "txt" | "md" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+/// The file `path` (a request's path) names in `folder`, `index.html` for a folder: only plain names, so never a file
+/// above it.
+pub async fn file(folder: &std::path::Path, path: &str) -> Response<Body> {
+    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let plain = parts.iter().all(|part| {
+        *part != "." && *part != ".." && !part.contains(['\\', ':', '%']) && !part.chars().any(char::is_control)
+    });
+    let not_found = || {
+        page(
+            StatusCode::NOT_FOUND,
+            "<!doctype html><title>Not found</title><p>No such file in the report. A browser run started from Desk writes it.</p>"
+                .to_string(),
+        )
+    };
+    if !plain {
+        return not_found();
+    }
+    let mut file = folder.to_path_buf();
+    file.extend(&parts);
+    if file.is_dir() {
+        file.push("index.html");
+    }
+    let Ok(bytes) = tokio::fs::read(&file).await else {
+        return not_found();
+    };
+    let mut response = Response::new(Full::new(Bytes::from(bytes)).map_err(|never| match never {}).boxed());
+    response.headers_mut().insert(
+        "content-type",
+        hyper::header::HeaderValue::from_static(content_type(&file)),
+    );
+    response
 }
 
 pub fn page(status: StatusCode, html: String) -> Response<Body> {
@@ -121,6 +176,7 @@ pub async fn forward(
     let port = match router(&host_name(&request)) {
         Route::Port(port) => port,
         Route::Page(status, html) => return Ok(page(status, html)),
+        Route::Folder(folder) => return Ok(file(&folder, request.uri().path()).await),
     };
     let unavailable = |what: String| {
         Ok(page(

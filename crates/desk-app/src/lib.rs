@@ -15,6 +15,7 @@ pub mod logs;
 pub mod plugins;
 pub mod startup;
 pub mod table;
+pub mod tests;
 pub mod tray;
 pub mod update;
 
