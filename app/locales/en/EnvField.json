@@ -1,0 +1,10 @@
+{
+  "notSet": "Not set",
+  "secretSet": "Set: type a new value to replace it",
+  "show": "Show",
+  "showNamed": "Show {name} for a few seconds",
+  "hide": "Hide",
+  "hideNamed": "Hide {name}",
+  "takeOut": "Take out",
+  "takeOutNamed": "Take {name} out of the file"
+}

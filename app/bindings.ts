@@ -108,6 +108,18 @@ export const commands = {
 	 *  name typed, as the window asks for it.
 	 */
 	console: (site: string, command: string, args: string[], input: string | null, typed: string) => __TAURI_INVOKE<ConsoleAnswer>("console", { site, command, args, input, typed }),
+	/**
+	 *  A site's `.env` for the editor: SHADE's variables with their descriptions and the file's others, no secret's
+	 *  value, Desk's block, and what SHADE's `env --check` finds with Desk's values in.
+	 */
+	siteEnv: (site: string) => __TAURI_INVOKE<SiteEnv>("site_env", { site }),
+	/**  One variable's value in a site's `.env`, a secret's too, which the window shows for a few seconds. */
+	envValue: (site: string, name: string) => __TAURI_INVOKE<string>("env_value", { site, name }),
+	/**
+	 *  Changes a site's `.env`: `set` changes or adds variables, `unset` takes them out. Saved once SHADE finds no
+	 *  problem with it, or with `force`; a copy of the file as it was is kept beside the site's snapshots.
+	 */
+	saveEnv: (site: string, set: { [key in string]: string }, unset: string[], force: boolean) => __TAURI_INVOKE<EnvSaved>("save_env", { site, set, unset, force }),
 	/**  Opens a site's folder in the file manager. */
 	revealSite: (site: string) => __TAURI_INVOKE<null>("reveal_site", { site }),
 	/**  The developer's answer to an agent's held action: the site's name typed to confirm it, or null to refuse it. */
@@ -214,6 +226,34 @@ export type Entry = {
 	size: number | null,
 };
 
+export type EnvProblem = {
+	/**  Null for a problem of the whole file. */
+	name: string | null,
+	message: string,
+};
+
+export type EnvSaved = {
+	/**  False when SHADE found problems and saving was not forced. */
+	saved: boolean,
+	problems: EnvProblem[],
+	/**  Where the file as it was is kept. */
+	backup: string | null,
+};
+
+export type EnvVariable = {
+	name: string,
+	/**  SHADE's description; null for a variable SHADE's API does not read. */
+	description: string | null,
+	secret: boolean,
+	required: boolean,
+	/**  The file sets it. */
+	set: boolean,
+	/**  Its value; never a secret's (`env_value` asks for one). */
+	value: string | null,
+	/**  Desk gives the site its own value while it runs under Desk. */
+	desk: boolean,
+};
+
 export type Git = {
 	branch: string | null,
 	commit: string | null,
@@ -288,6 +328,14 @@ export type Site = {
 	processes: Process[],
 	/**  The services switched on for it: `mail`, `files`, `services`. */
 	services: string[],
+};
+
+export type SiteEnv = {
+	path: string,
+	variables: EnvVariable[],
+	/**  Desk's block, its password hidden. */
+	block: string[],
+	problems: EnvProblem[],
 };
 
 /**  A test slot a checkout holds, since how long. */

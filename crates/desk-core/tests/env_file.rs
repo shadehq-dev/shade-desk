@@ -44,3 +44,13 @@ fn the_block_comes_out_again() {
     assert_eq!(without_block(&with_block("", &["# x".to_string()])), "");
     assert_eq!(without_block("B=2\n\n\n"), "B=2\n");
 }
+
+#[test]
+fn desks_block_is_read_alone() {
+    let text = format!("A=1\n{BLOCK_START}\n# one\n# two\n{BLOCK_END}\nB=2\n");
+    assert_eq!(
+        desk_core::env_file::block(&text),
+        Some(vec!["# one".to_string(), "# two".to_string()])
+    );
+    assert_eq!(desk_core::env_file::block("A=1\n"), None);
+}

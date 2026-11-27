@@ -34,16 +34,21 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   `--stop` stops a run, and a run is stopped after an hour.
 - `shade-desk console <site> <command>` runs SHADE's `status`, `doctor`, `migrate`, `create-member`, `create-token` and
   `rotate-secrets` on a site, with their JSON on stdout.
+- `shade-desk env <site>` lists a site's `.env` against SHADE's variables, secrets shown only as set; `--set` and
+  `--unset` change it once SHADE's check finds no problem, after keeping a copy of the old file.
 
 ### The app
 
 - A window for the same daemon: the sites with their state, and each site's overview, logs (followed live and
   searchable, filtered by level, an error line linking to the admin's errors), files, database (one read-only query),
-  snapshots, plugins, services, console (SHADE's doctor as Health, with Apply migrations beside a failed migrations
+  snapshots, plugins, services, `.env`, console (SHADE's doctor as Health, with Apply migrations beside a failed migrations
   check, and its console commands as buttons, a token made there shown once) and tests (SHADE's tests run with their
   output as it comes, the last runs, Playwright's report, and who holds SHADE's test lock and slots); with mail on,
   Mailpit's inbox inside the window, and with files on, the bucket's files to open or delete. New site, adding a
   folder, removing a site with or without its data, and opening its folder in your editor.
+- `.env`: a site's `.env` as a form, SHADE's variables with their descriptions first, then the file's others. Secrets
+  are masked, with Show for a few seconds; Desk's own block is read only. Changes are checked by SHADE before they
+  are saved (Save anyway past its problems), a copy of the old file is kept, and a running site is offered a restart.
 - Files: a site's checkout as a tree, read a folder at a time, with shortcuts to its plugins, frontend, migrations,
   `.env` and `CLAUDE.local.md`; each file opens in your editor, shows in the file manager or has its path copied, and a
   folder also opens in the system's own terminal. The overview says where the checkout stands in git.
@@ -59,6 +64,8 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 
 - `shade-desk mcp` is an MCP server for coding agents: the sites, their status and logs, a read-only database query
   (every column but those SHADE marks secret), snapshots, migrations, tests under SHADE's test lock, SHADE's doctor,
-  linking a plugin folder, where the checkout stands in git, and the file bucket read a folder at a time. Restoring, migrating and resetting ask you to type the site's name first.
+  linking a plugin folder, where the checkout stands in git, the file bucket read a folder at a time, and the site's
+  `.env` against SHADE's variables (no secret's value). Restoring, migrating and resetting ask you to type the site's
+  name first.
 - Each site gets a `.mcp.json` and a section in its `CLAUDE.local.md`, both kept out of git; the tracked `CLAUDE.md` is
   never touched.

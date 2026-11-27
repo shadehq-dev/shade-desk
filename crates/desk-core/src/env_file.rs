@@ -43,6 +43,18 @@ pub fn without_block(existing: &str) -> String {
     text
 }
 
+/// The lines inside Desk's block in `existing`, or none without one.
+pub fn block(existing: &str) -> Option<Vec<String>> {
+    let mut lines = existing.lines().skip_while(|line| line.trim() != BLOCK_START);
+    lines.next()?;
+    Some(
+        lines
+            .take_while(|line| line.trim() != BLOCK_END)
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
 /// `existing` with Desk's block replaced by `lines` (or added at the end), everything else kept as it was.
 pub fn with_block(existing: &str, lines: &[String]) -> String {
     let mut text = without_block(existing);

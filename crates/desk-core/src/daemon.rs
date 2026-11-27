@@ -11,7 +11,8 @@ use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
 use crate::{
-    Error, Result, agent, console, e2e_lock, http, import, logs, new_site, ports, secrets, services, sse, test_run,
+    Error, Result, agent, console, e2e_lock, env_editor, http, import, logs, new_site, ports, secrets, services, sse,
+    test_run,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
@@ -214,6 +215,23 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + '
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|error| Error::new(error.to_string()))?
+}
+
+/// A site's `.env`, empty when there is none yet.
+fn read_env(path: &Path) -> Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(Error::new(format!("reading {}: {error}", path.display()))),
+    }
+}
+
+/// Where a `.env` SHADE's `env --check` reads is written for a moment: Desk's data folder, since it holds secrets, under
+/// a name of its own, so two checks at once never share one.
+fn env_check_file(home: &Home, site: &str) -> Result<PathBuf> {
+    Ok(home
+        .site_dir(site)
+        .join(format!("env-check-{}.env", secrets::random_hex(8)?)))
 }
 
 fn escape(text: &str) -> String {
@@ -1027,6 +1045,70 @@ impl Daemon {
         .await
     }
 
+    /// A site's `.env` as the editor shows it: SHADE's variables and the file's others (no secret's value), Desk's
+    /// block, and what SHADE's `env --check` finds with Desk's values in it.
+    pub async fn env(&self, name: &str) -> Result<env_editor::Env> {
+        let site = self.site(name)?;
+        let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+        blocking(move || {
+            let path = site::env_path(&site);
+            let text = read_env(&path)?;
+            let mut stored = Stored::load(&home, &site.name)?;
+            let values = Values::new(&home, &site, &postgres, &valkey, &mut stored)?;
+            let desks = values.shade_env().into_iter().map(|(name, _)| name).collect();
+            Ok(env_editor::Env {
+                path: path.display().to_string(),
+                variables: env_editor::variables(&text, &values.env_variables()?, &desks),
+                block: site::shown_block(&text),
+                problems: values.check_env(&text, &env_check_file(&home, &site.name)?)?,
+            })
+        })
+        .await
+    }
+
+    /// One variable's value in a site's `.env`, a secret's too: the window shows it for a few seconds when asked.
+    pub fn env_value(&self, name: &str, variable: &str) -> Result<String> {
+        env_editor::check_name(variable)?;
+        let path = site::env_path(&self.site(name)?);
+        env_editor::values(&read_env(&path)?)
+            .into_iter()
+            .find(|(each, _)| each == variable)
+            .map(|(_, value)| value)
+            .ok_or_else(|| Error::new(format!("{} does not set {variable}", path.display())))
+    }
+
+    /// Changes a site's `.env`, once SHADE's `env --check` finds no problem with it (or `force`), after keeping a
+    /// copy of the file as it was beside the site's snapshots. A running site keeps its values until it starts again.
+    pub async fn save_env(&self, name: &str, change: env_editor::Change) -> Result<env_editor::Saved> {
+        let site = self.site(name)?;
+        let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+        blocking(move || {
+            let path = site::env_path(&site);
+            let before = read_env(&path)?;
+            let after = env_editor::apply(&before, &change)?;
+            let mut stored = Stored::load(&home, &site.name)?;
+            let values = Values::new(&home, &site, &postgres, &valkey, &mut stored)?;
+            let problems = values.check_env(&after, &env_check_file(&home, &site.name)?)?;
+            if !problems.is_empty() && !change.force {
+                return Ok(env_editor::Saved {
+                    saved: false,
+                    problems,
+                    backup: None,
+                });
+            }
+            let backup = (!before.is_empty())
+                .then(|| snapshot::back_up_env(&home, &site.name, &before, env_editor::BACKUPS_KEPT))
+                .transpose()?;
+            secrets::write_private(&path, &after).context(format!("writing {}", path.display()))?;
+            Ok(env_editor::Saved {
+                saved: true,
+                problems,
+                backup: backup.map(|path| path.display().to_string()),
+            })
+        })
+        .await
+    }
+
     /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_PLUGINS`, or takes it out; a running site is
     /// started again to load it.
     pub async fn link_plugin(self: &Arc<Daemon>, name: &str, folder: &Path, linked: bool) -> Result<SiteState> {
@@ -1672,6 +1754,24 @@ impl Daemon {
                     .and_then(|answer| Ok(serde_json::to_value(answer)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::GET, ["sites", name, "env"]) => {
+                self.env(name).await.and_then(|env| Ok(serde_json::to_value(env)?))
+            }
+            (&Method::POST, ["sites", name, "env"]) => match serde_json::from_slice::<env_editor::Change>(&body) {
+                Ok(change) => self
+                    .save_env(name, change)
+                    .await
+                    .and_then(|saved| Ok(serde_json::to_value(saved)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::POST, ["sites", name, "env", "value"]) => {
+                match serde_json::from_slice::<EnvValueRequest>(&body) {
+                    Ok(request) => self
+                        .env_value(name, &request.name)
+                        .map(|value| serde_json::json!({ "value": value })),
+                    Err(error) => Err(Error::new(error.to_string())),
+                }
+            }
             (&Method::POST, ["sites", name, "import"]) => match serde_json::from_slice::<ImportRequest>(&body) {
                 Ok(request) => self
                     .import(name, request.file)
@@ -1788,6 +1888,12 @@ pub struct BucketRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DeleteObjectRequest {
     pub key: String,
+}
+
+/// One variable of a site's `.env` whose value the window shows.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EnvValueRequest {
+    pub name: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

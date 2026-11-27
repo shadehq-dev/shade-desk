@@ -11,6 +11,7 @@ pub mod console;
 mod devbridge;
 pub mod doctor;
 pub mod editor;
+pub mod env;
 pub mod events;
 pub mod link;
 pub mod live;
