@@ -878,9 +878,20 @@ impl Daemon {
         if running {
             self.down(name).await?;
         }
+        let answer = self.rotate_stopped(site).await;
+        // Started again on every path that stopped it, a failed rotation too.
+        if running {
+            let started = self.up(name).await;
+            return answer.and_then(|answer| started.map(|_| answer));
+        }
+        answer
+    }
+
+    /// The rotation itself, the site stopped.
+    async fn rotate_stopped(&self, site: Site) -> Result<console::Answer> {
         self.services_up().await?;
         let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
-        let answer = blocking(move || {
+        blocking(move || {
             let mut stored = Stored::load(&home, &site.name)?;
             stored.begin_rotation()?;
             let values = Values::new(&home, &site, &postgres, &valkey, &mut stored)?;
@@ -893,11 +904,7 @@ impl Daemon {
             }
             Ok(answer)
         })
-        .await;
-        if running {
-            self.up(name).await?;
-        }
-        answer
+        .await
     }
 
     /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_PLUGINS`, or takes it out; a running site is

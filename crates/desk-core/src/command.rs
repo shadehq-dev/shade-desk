@@ -39,6 +39,69 @@ pub fn output_with_input(command: &mut Command, input: &str, what: &str) -> Resu
     finish(child.wait_with_output(), what)
 }
 
+/// Runs `command` with `input` written to its stdin while its stdout and stderr are read, each on its own thread, so
+/// neither side waits on a full pipe; a program still running after `limit` is killed and the answer is an error.
+/// Its output comes back whatever its exit status.
+pub fn output_within(
+    command: &mut Command,
+    input: Vec<u8>,
+    limit: std::time::Duration,
+    what: &str,
+) -> Result<std::process::Output> {
+    use std::io::Read;
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => Error::new(format!("{what}: the program is not installed or not on PATH")),
+            _ => Error::new(format!("{what}: {error}")),
+        })?;
+    let stdin = child.stdin.take();
+    // A program that stops reading (or exits) makes the write fail; that is its answer, not the writer's.
+    let writer = std::thread::spawn(move || {
+        if let Some(mut stdin) = stdin {
+            let _ = stdin.write_all(&input);
+        }
+    });
+    let read = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout = read(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
+    let stderr = read(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
+    let started = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|error| Error::new(format!("{what}: {error}")))?
+        {
+            break status;
+        }
+        if started.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Error::new(format!(
+                "{what} did not finish within {} s and was stopped",
+                limit.as_secs()
+            )));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let _ = writer.join();
+    Ok(std::process::Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
+}
+
 fn finish(result: std::io::Result<std::process::Output>, what: &str) -> Result<String> {
     let out = result.map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => Error::new(format!("{what}: the program is not installed or not on PATH")),

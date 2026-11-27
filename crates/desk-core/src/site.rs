@@ -430,24 +430,26 @@ impl Values {
     pub fn run_console(&self, request: &crate::console::Request) -> Result<crate::console::Answer> {
         crate::console::check(request)?;
         let mut command = self.console(&request.command)?;
-        command
-            .args(crate::console::args(request))
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped());
-        let what = format!("SHADE's {}", request.command);
-        let mut child = command
-            .spawn()
-            .map_err(|error| Error::new(format!("{what}: {error}")))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            use std::io::Write;
-            if let Some(input) = &request.input {
-                writeln!(stdin, "{input}").map_err(|error| Error::new(format!("{what}: {error}")))?;
-            }
-        }
-        let out = child
-            .wait_with_output()
-            .map_err(|error| Error::new(format!("{what}: {error}")))?;
+        command.args(crate::console::args(request));
+        let input = request
+            .input
+            .as_ref()
+            .map(|input| {
+                format!(
+                    "{input}
+"
+                )
+                .into_bytes()
+            })
+            .unwrap_or_default();
+        // rotate-secrets seals every secret again; the others answer in seconds, and one hanging (Valkey down) is
+        // stopped rather than holding the request.
+        let limit = if request.command == "rotate-secrets" {
+            std::time::Duration::from_secs(15 * 60)
+        } else {
+            std::time::Duration::from_secs(2 * 60)
+        };
+        let out = crate::command::output_within(&mut command, input, limit, &format!("SHADE's {}", request.command))?;
         Ok(crate::console::answer(
             &request.command,
             out.status.success(),
