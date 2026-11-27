@@ -1,4 +1,5 @@
 {
+  "day": "Last day",
   "days": "Last {count} days",
   "daysLabel": "How far back finished jobs count",
   "since": "Finished jobs since {since}",
@@ -18,6 +19,8 @@
   "noError": "No error recorded.",
   "runAgain": "Run again",
   "runAgainJob": "Run the failed {queue} job {id} again",
+  "runAgainTitle": "Run the failed {queue} job again?",
+  "runAgainDescription": "Job {id} delivers an event: {site} sends it to its subscriber once more, which may repeat what that subscriber does with it.",
   "cannotRunAgain": "Cannot run again",
   "ranAgain": "The {queue} job is queued again",
   "runAgainFailed": "The job could not run again"

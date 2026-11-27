@@ -14,18 +14,22 @@ const report = ref<QueueReport | null>(null)
 const failed = ref<string | null>(null)
 const loading = ref(false)
 const running = ref<string | null>(null)
-const dayItems = computed(() => DAYS.map(value => ({ label: t('pages.site.queue.days', { count: value }), value })))
+const dayItems = computed(() => DAYS.map(value => ({ label: value === 1 ? t('pages.site.queue.day') : t('pages.site.queue.days', { count: value }), value })))
 
+// Each load is counted: only the last one asked fills the page, so an answer for a site or days left behind is dropped.
+let asked = 0
 async function load(): Promise<void> {
-  if (loading.value) return
+  const mine = ++asked
   loading.value = true
   try {
-    report.value = await desk.queue(props.site.name, days.value)
+    const answer = await desk.queue(props.site.name, days.value)
+    if (mine !== asked) return
+    report.value = answer
     failed.value = null
   } catch (error) {
-    failed.value = failure(error)
+    if (mine === asked) failed.value = failure(error)
   } finally {
-    loading.value = false
+    if (mine === asked) loading.value = false
   }
 }
 watch([() => props.site.name, days], () => {
@@ -35,12 +39,19 @@ watch([() => props.site.name, days], () => {
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   timer = setInterval(() => {
-    if (props.site.state === 'running') void load()
+    if (props.site.state === 'running' && !loading.value) void load()
   }, 15000)
 })
 onBeforeUnmount(() => clearInterval(timer))
 
+const dialog = useDialog()
 async function runAgain(job: FailedJob): Promise<void> {
+  const yes = await dialog.confirm({
+    title: t('pages.site.queue.runAgainTitle', { queue: job.queue }),
+    description: t('pages.site.queue.runAgainDescription', { id: job.id, site: props.site.name }),
+    confirm: t('pages.site.queue.runAgain')
+  })
+  if (!yes) return
   running.value = job.id
   try {
     await desk.runJobAgain(props.site.name, job.id)
