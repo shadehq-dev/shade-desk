@@ -36,6 +36,8 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   `rotate-secrets` on a site, with their JSON on stdout.
 - `shade-desk env <site>` lists a site's `.env` against SHADE's variables, secrets shown only as set; `--set` and
   `--unset` change it once SHADE's check finds no problem, after keeping a copy of the old file.
+- `shade-desk queue <site>` lists a site's queue and its failed jobs from SHADE's `queue`; `--run-again` sends a
+  failed event delivery again.
 - `shade-desk plugins <site>` lists a site's plugins with SHADE's check of the linked ones and the API's last start for
   a change in each; `link`, `unlink`, and `new` for a plugin from the plugin SDK's template, linked to the site.
 
@@ -43,7 +45,7 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 
 - A window for the same daemon: the sites with their state, and each site's overview, logs (followed live and
   searchable, filtered by level, an error line linking to the admin's errors), files, database (one read-only query),
-  snapshots, plugins, services, `.env`, console (SHADE's doctor as Health, with Apply migrations beside a failed migrations
+  snapshots, plugins, services, `.env`, queue, console (SHADE's doctor as Health, with Apply migrations beside a failed migrations
   check, and its console commands as buttons, a token made there shown once) and tests (SHADE's tests run with their
   output as it comes, the last runs, Playwright's report, and who holds SHADE's test lock and slots); with mail on,
   Mailpit's inbox inside the window, and with files on, the bucket's files to open or delete. New site, adding a
@@ -51,6 +53,9 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 - `.env`: a site's `.env` as a form, SHADE's variables with their descriptions first, then the file's others. Secrets
   are masked, with Show for a few seconds; Desk's own block is read only. Changes are checked by SHADE before they
   are saved (Save anyway past its problems), a copy of the old file is kept, and a running site is offered a restart.
+- Queue: each queue's jobs waiting, in flight, failed and finished in the last 1, 7 or 30 days, and the newest failed
+  jobs with their error, from SHADE's queue command, looked at again every 15 seconds while the site runs; *Run again*
+  for a failed event delivery. A job's data never shows.
 - Plugins: *New plugin* from the plugin SDK's template, in a folder you choose, with the site's SDK, installed and
   linked; linking and unlinking folders; each plugin with whether SHADE loaded it, the problems SHADE's plugin check
   finds in a linked one, and when the API last started again for a change in it, a failed start with what the API
@@ -70,7 +75,7 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 
 - `shade-desk mcp` is an MCP server for coding agents: the sites, their status and logs, a read-only database query
   (every column but those SHADE marks secret), snapshots, migrations, tests under SHADE's test lock, SHADE's doctor,
-  linking a plugin folder and the site's plugins checked, where the checkout stands in git, the file bucket read a
+  linking a plugin folder and the site's plugins checked, the site's queue, where the checkout stands in git, the file bucket read a
   folder at a time, and the site's `.env` against SHADE's variables (no secret's value). Restoring, migrating and resetting ask you to type the site's
   name first.
 - Each site gets a `.mcp.json` and a section in its `CLAUDE.local.md`, both kept out of git; the tracked `CLAUDE.md` is

@@ -134,6 +134,10 @@ export const commands = {
 	 *  problem with it, or with `force`; a copy of the file as it was is kept beside the site's snapshots.
 	 */
 	saveEnv: (site: string, set: { [key in string]: string }, unset: string[], force: boolean) => __TAURI_INVOKE<EnvSaved>("save_env", { site, set, unset, force }),
+	/**  A site's queue going `days` back (1 to 30): each queue's jobs and the newest that failed, from SHADE's `queue`. */
+	queue: (site: string, days: number) => __TAURI_INVOKE<QueueReport>("queue", { site, days }),
+	/**  Sends a failed job that delivers an event to its subscriber again (SHADE's `queue --run-again`). */
+	runJobAgain: (site: string, id: string) => __TAURI_INVOKE<null>("run_job_again", { site, id }),
 	/**  Opens a site's folder in the file manager. */
 	revealSite: (site: string) => __TAURI_INVOKE<null>("reveal_site", { site }),
 	/**  The developer's answer to an agent's held action: the site's name typed to confirm it, or null to refuse it. */
@@ -270,6 +274,17 @@ export type EnvVariable = {
 	desk: boolean,
 };
 
+export type FailedJob = {
+	id: string,
+	queue: string,
+	attempts: number,
+	/**  As the job recorded it, this environment's secrets hidden by SHADE. */
+	error: string | null,
+	failedAt: string,
+	/**  It delivers an event, which can be sent again. */
+	runAgain: boolean,
+};
+
 export type Git = {
 	branch: string | null,
 	commit: string | null,
@@ -352,6 +367,20 @@ export type Process = {
 	pid: number,
 	port: number,
 	log: string,
+};
+
+export type QueueCounts = {
+	queue: string,
+	waiting: number,
+	inFlight: number,
+	failed: number,
+	finished: number,
+};
+
+export type QueueReport = {
+	since: string,
+	queues: QueueCounts[],
+	failed: FailedJob[],
 };
 
 export type Shortcut = {

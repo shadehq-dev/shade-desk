@@ -173,6 +173,7 @@ async fn it_lists_its_tools() {
             "site_env",
             "site_git",
             "site_plugins",
+            "site_queue",
             "site_status",
             "snapshot",
             "start",
@@ -461,6 +462,14 @@ async fn the_plugins_are_listed() {
     let result = call(&setup, "site_plugins", serde_json::json!({})).await;
     assert!(!failed(&result), "{}", text(&result));
     assert!(text(&result).contains("\"linked\": []"), "{}", text(&result));
+}
+
+#[tokio::test]
+async fn the_queue_waits_for_a_set_up_site() {
+    let setup = setup().await;
+    let result = call(&setup, "site_queue", serde_json::json!({})).await;
+    assert!(failed(&result));
+    assert!(text(&result).contains("blog is not set up yet"), "{}", text(&result));
 }
 
 #[tokio::test]

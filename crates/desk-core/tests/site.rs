@@ -528,3 +528,33 @@ fn a_rotation_keeps_the_previous_secret_until_it_ends() {
     assert_eq!(after.app_secret, during.app_secret);
     assert!(!after.api().env.iter().any(|(key, _)| key == "APP_SECRET_PREVIOUS"));
 }
+
+/// SHADE's `queue`, as far as Desk reads it: its arguments echoed as the report's `since`, and a run again refused for
+/// any job but `ok-job`.
+const FAKE_QUEUE: &str = r#"const args = process.argv.slice(2)
+const at = args.indexOf('--run-again')
+if (at < 0) {
+  console.log(JSON.stringify({ since: args.join(' '), queues: [], failed: [] }))
+} else {
+  const ok = args[at + 1] === 'ok-job'
+  console.log(JSON.stringify(ok ? { ok, id: args[at + 1] } : { ok, message: 'This delivery did not give up' }))
+  process.exitCode = ok ? 0 : 1
+}
+"#;
+
+#[test]
+fn the_queue_is_read_and_a_job_run_again_through_shades_command() {
+    let dir = TempDir::new();
+    let (home, site) = workspace_site(dir.path());
+    fixtures::write(&site.folder, "shade/apps/api/src/console/queue.ts", FAKE_QUEUE);
+    let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
+    let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    assert_eq!(values.queue_report(30).unwrap().since, "--days 30 --json");
+    assert!(values.queue_report(31).is_err(), "refused before SHADE is asked");
+    values.run_job_again("ok-job").unwrap();
+    let refused = values.run_job_again("other-job").unwrap_err();
+    assert!(refused.0.contains("did not give up"), "{}", refused.0);
+    assert!(values.run_job_again("--days").is_err(), "no option for an id");
+}

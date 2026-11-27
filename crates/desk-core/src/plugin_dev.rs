@@ -80,10 +80,13 @@ pub struct Plugins {
     pub check_error: Option<String>,
 }
 
-/// What SHADE's check said of a site's linked folders, kept until the site starts again or its folders change.
+/// What SHADE's check said of a site's linked folders, kept until the site starts again, its folders change, or the API
+/// starts again for a change in one of them.
 #[derive(Debug, Clone)]
 pub struct Checks {
     pub folders: Vec<PathBuf>,
+    /// When the API last started again for a change in each folder (`last_build`), as the check was made.
+    pub builds: Vec<Option<String>>,
     pub answer: std::result::Result<Vec<Checked>, String>,
 }
 
@@ -111,41 +114,32 @@ pub fn check_name(name: &str) -> Result<()> {
     })
 }
 
-/// The folder `shade-plugin init` writes a new plugin to, in the folder the developer chose.
+/// The folder a new plugin goes in, in the folder the developer chose.
 pub fn new_folder(parent: &Path, name: &str) -> PathBuf {
     parent.join(format!("shade-plugin-{name}"))
 }
 
-/// The SDK a new plugin's `package.json` depends on.
-const SDK_PACKAGE: &str = "\"@shadestack/plugin-sdk\": \"";
+/// Beside a new plugin's `folder`, one of this call's own for SHADE's template to write in (`.shade-plugin-<name>.<hex>`).
+pub fn scratch_folder(folder: &Path) -> Result<PathBuf> {
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    Ok(folder.with_file_name(format!(".{name}.{}", crate::secrets::random_hex(4)?)))
+}
 
 /// `package_json` (a new plugin's) with its SDK taken from `sdk`, the plugin SDK of the site's SHADE checkout
 /// (`link:`): the SDK is not on npm yet, and SHADE gives its own SDK only to installed packages, so a plugin in a folder
-/// of its own needs it in its `node_modules`.
+/// of its own needs it in its `node_modules`. Written back as JSON with two spaces, its keys in their order.
 pub fn with_sdk(package_json: &str, sdk: &Path) -> Result<String> {
-    // Read as JSON first, so the SDK changed is the one under `dependencies`; then changed in the text, so the file
-    // keeps its order and layout (serde_json would sort its keys).
-    let parsed: serde_json::Value = serde_json::from_str(package_json)
+    let mut package: serde_json::Value = serde_json::from_str(package_json)
         .map_err(|error| Error::new(format!("The new plugin's package.json is no JSON: {error}")))?;
-    if parsed["dependencies"]["@shadestack/plugin-sdk"].as_str().is_none() {
-        return Err(Error::new(
-            "The new plugin's package.json names no @shadestack/plugin-sdk in its dependencies",
-        ));
-    }
-    let after = package_json
-        .find("\"dependencies\"")
-        .ok_or_else(|| Error::new("The new plugin's package.json has no dependencies"))?;
-    let start = after
-        + package_json[after..]
-            .find(SDK_PACKAGE)
-            .map(|at| at + SDK_PACKAGE.len())
-            .ok_or_else(|| Error::new("The new plugin's package.json names no @shadestack/plugin-sdk"))?;
-    let end = start
-        + package_json[start..]
-            .find('"')
-            .ok_or_else(|| Error::new("The new plugin's package.json is cut short"))?;
-    let sdk = sdk.to_string_lossy().replace('\\', "/");
-    Ok(format!("{}link:{sdk}{}", &package_json[..start], &package_json[end..]))
+    let dependency = package
+        .get_mut("dependencies")
+        .and_then(|dependencies| dependencies.get_mut("@shadestack/plugin-sdk"))
+        .filter(|version| version.is_string())
+        .ok_or_else(|| {
+            Error::new("The new plugin's package.json names no @shadestack/plugin-sdk in its dependencies")
+        })?;
+    *dependency = format!("link:{}", sdk.to_string_lossy().replace('\\', "/")).into();
+    Ok(format!("{}\n", serde_json::to_string_pretty(&package)?))
 }
 
 /// A path as two ways of writing it compare: `/` between its parts, none at its end, no `file:///`.

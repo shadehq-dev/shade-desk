@@ -53,9 +53,11 @@ fn a_failing_program_still_answers_with_what_it_said() {
 fn a_program_past_its_limit_is_stopped_with_what_it_started() {
     let dir = std::env::temp_dir().join(format!("desk-command-tree-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let mark = dir.join("still-ran");
+    let (started, mark) = (dir.join("started"), dir.join("still-ran"));
+    // It says it runs at once, and would write its mark well after the limit.
     let grandchild = format!(
-        "setTimeout(() => require('fs').writeFileSync({:?}, 'x'), 3000)",
+        "require('fs').writeFileSync({:?}, 'x'); setTimeout(() => require('fs').writeFileSync({:?}, 'x'), 5000)",
+        started.display().to_string(),
         mark.display().to_string()
     );
     let script = format!(
@@ -65,12 +67,13 @@ fn a_program_past_its_limit_is_stopped_with_what_it_started() {
     let error = output_within(
         quiet("node").args(["-e", &script]),
         Vec::new(),
-        Duration::from_secs(1),
+        Duration::from_secs(3),
         "waiting",
     )
     .unwrap_err();
     assert!(error.0.contains("did not finish"), "{}", error.0);
-    std::thread::sleep(Duration::from_secs(5));
+    assert!(started.exists(), "the grandchild ran before the program was stopped");
+    std::thread::sleep(Duration::from_secs(6));
     assert!(!mark.exists(), "the program's own child was stopped too");
     std::fs::remove_dir_all(&dir).unwrap();
 }

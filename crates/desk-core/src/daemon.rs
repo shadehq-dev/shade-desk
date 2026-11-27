@@ -11,8 +11,8 @@ use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
 use crate::{
-    Error, Result, agent, console, e2e_lock, env_editor, http, import, logs, new_site, plugin_dev, ports, secrets,
-    services, sse, test_run,
+    Error, Result, agent, console, e2e_lock, env_editor, http, import, logs, new_site, plugin_dev, ports, queue,
+    secrets, services, sse, test_run,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
@@ -1166,6 +1166,48 @@ impl Daemon {
         .await
     }
 
+    /// A site's queue, from SHADE's `queue --json` going `days` back: each queue's jobs and the newest that failed.
+    /// The site must be set up; it need not run.
+    pub async fn queue(&self, name: &str, days: u32) -> Result<queue::Report> {
+        queue::check_days(days)?;
+        let site = self.set_up_site(name)?;
+        self.services_up().await?;
+        let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+        blocking(move || {
+            let mut stored = Stored::load(&home, &site.name)?;
+            Values::new(&home, &site, &postgres, &valkey, &mut stored)?.queue_report(days)
+        })
+        .await
+    }
+
+    /// Sends a failed job of a site's queue that delivers an event to its subscriber again (SHADE's
+    /// `queue --run-again`); any other job cannot run again, as SHADE keeps no job's data once it finished.
+    pub async fn run_job_again(&self, name: &str, id: &str) -> Result<()> {
+        queue::check_id(id)?;
+        let site = self.set_up_site(name)?;
+        self.services_up().await?;
+        let (home, postgres, valkey, id) = (
+            self.home.clone(),
+            self.postgres.clone(),
+            self.valkey.clone(),
+            id.to_string(),
+        );
+        blocking(move || {
+            let mut stored = Stored::load(&home, &site.name)?;
+            Values::new(&home, &site, &postgres, &valkey, &mut stored)?.run_job_again(&id)
+        })
+        .await
+    }
+
+    /// A site that is set up: SHADE's console commands that read its database need one.
+    fn set_up_site(&self, name: &str) -> Result<Site> {
+        let site = self.site(name)?;
+        if !Stored::load(&self.home, name)?.is_set_up() {
+            return Err(Error::new(format!("{name} is not set up yet: start it first")));
+        }
+        Ok(site)
+    }
+
     /// A site's plugins: its own and the folders linked to it, each with whether SHADE loaded it when the site last
     /// started and when the API last started again for a change in it; the linked ones checked by SHADE's
     /// `plugin check --json`.
@@ -1175,12 +1217,26 @@ impl Daemon {
     pub async fn plugins(&self, name: &str, fresh: bool) -> Result<plugin_dev::Plugins> {
         let site = self.site(name)?;
         let loaded = self.plugins_loaded.lock().expect("plugins loaded").get(name).cloned();
+        let log_file = self.home.logs_dir(name).join("api.log");
+        // A log written by programs may hold bytes that are no UTF-8; what is readable still counts.
+        let log = blocking(move || {
+            Ok(std::fs::read(log_file)
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default())
+        })
+        .await?;
+        // A change in a plugin that the API started again for may have mended or broken it: the check is asked again.
+        let builds: Vec<Option<String>> = site
+            .plugins
+            .iter()
+            .map(|folder| plugin_dev::last_build(&log, folder).map(|build| build.at))
+            .collect();
         let kept = self
             .plugin_checks
             .lock()
             .expect("plugin checks")
             .get(name)
-            .filter(|checks| !fresh && checks.folders == site.plugins)
+            .filter(|checks| !fresh && checks.folders == site.plugins && checks.builds == builds)
             .cloned();
         let (home, postgres, valkey, folders) = (
             self.home.clone(),
@@ -1198,7 +1254,11 @@ impl Daemon {
                 })
                 .await
                 .map_err(|error| error.0);
-                let checks = plugin_dev::Checks { folders, answer };
+                let checks = plugin_dev::Checks {
+                    folders,
+                    builds,
+                    answer,
+                };
                 self.plugin_checks
                     .lock()
                     .expect("plugin checks")
@@ -1207,10 +1267,6 @@ impl Daemon {
             }
         };
         blocking(move || {
-            // A log written by programs may hold bytes that are no UTF-8; what is readable still counts.
-            let log = std::fs::read(home.logs_dir(&site.name).join("api.log"))
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                .unwrap_or_default();
             let checked = checks.answer.as_ref().ok();
             // Whether SHADE loaded it is known only by its manifest's name, which a plugin that cannot be imported lacks.
             let plugin = |name: String, known: bool, folder: &Path, problems: Option<Vec<plugin_dev::Problem>>| {
@@ -1271,8 +1327,13 @@ impl Daemon {
         }
         let site = self.site(name)?;
         let folder = plugin_dev::new_folder(parent, plugin);
-        if folder.exists() {
-            return Err(Error::new(format!("{} exists already", folder.display())));
+        // Made exclusively: of two calls for one name, only the one that made it goes on, and only it ever removes it.
+        match std::fs::create_dir(&folder) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(Error::new(format!("{} exists already", folder.display())));
+            }
+            Err(error) => return Err(Error::new(format!("making {}: {error}", folder.display()))),
         }
         let (home, postgres, valkey, plugin, target) = (
             self.home.clone(),
@@ -1289,10 +1350,11 @@ impl Daemon {
         let install_error = match made {
             Ok(install_error) => install_error,
             Err(error) => {
-                if folder.exists() {
-                    std::fs::remove_dir_all(&folder).context(format!("removing {}", folder.display()))?;
-                }
-                return Err(error);
+                // This call made the folder, so it takes it away again; the template's answer is what is said.
+                return Err(match std::fs::remove_dir_all(&folder) {
+                    Ok(()) => error,
+                    Err(left) => Error::new(format!("{error} ({} is left: {left})", folder.display())),
+                });
             }
         };
         self.link_plugin(name, &folder, true).await?;
@@ -1982,6 +2044,31 @@ impl Daemon {
                     .and_then(|state| Ok(serde_json::to_value(state)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::GET, ["sites", name, "queue"]) => {
+                let days = request_query
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix("days="))
+                    .map_or(Ok(queue::DAYS), |days| {
+                        days.parse::<u32>()
+                            .map_err(|_| Error::new(format!("\"{days}\" is not a number of days")))
+                    });
+                match days {
+                    Ok(days) => self
+                        .queue(name, days)
+                        .await
+                        .and_then(|report| Ok(serde_json::to_value(report)?)),
+                    Err(error) => Err(error),
+                }
+            }
+            (&Method::POST, ["sites", name, "queue", "run-again"]) => {
+                match serde_json::from_slice::<RunAgainRequest>(&body) {
+                    Ok(request) => self
+                        .run_job_again(name, &request.id)
+                        .await
+                        .map(|()| serde_json::json!({})),
+                    Err(error) => Err(Error::new(error.to_string())),
+                }
+            }
             (&Method::GET, ["sites", name, "plugins"]) => self
                 .plugins(name, request_query.split('&').any(|pair| pair == "fresh=true"))
                 .await
@@ -2148,6 +2235,12 @@ pub struct LinkRequest {
     pub folder: PathBuf,
     /// False takes the folder out again.
     pub linked: bool,
+}
+
+/// A failed job of a site's queue to run again, by its id.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RunAgainRequest {
+    pub id: String,
 }
 
 /// A new plugin: its name (kebab-case) and the folder its own folder goes in.

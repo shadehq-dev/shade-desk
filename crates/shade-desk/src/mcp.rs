@@ -72,6 +72,15 @@ pub struct BucketArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
+pub struct QueueArgs {
+    /// The site's name; left out, the site this server was started for.
+    pub site: Option<String>,
+    /// How many days back finished jobs count, 1 to 30; 7 when left out.
+    pub days: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 pub struct OpenArgs {
     /// The site's name; left out, the site this server was started for.
     pub site: Option<String>,
@@ -510,6 +519,24 @@ impl Desk {
             let name = self.site_name(args.site)?;
             let body = serde_json::json!({ "prefix": args.folder.unwrap_or_default() });
             client::call(&self.home, Method::POST, &format!("/sites/{name}/bucket"), Some(&body)).await
+        };
+        answer(result.await)
+    }
+
+    #[tool(
+        description = "The site's queue from SHADE's queue command, read only: per queue the jobs waiting, in flight, failed and finished in the last days (7 unless days says otherwise), and the newest failed jobs with their attempts, their error (secrets hidden by SHADE) and whether they can run again. A job's data never comes: SHADE keeps none once it finished. Running a job again is for the developer, in the window or with shade-desk queue --run-again. The site must be set up."
+    )]
+    async fn site_queue(&self, Parameters(args): Parameters<QueueArgs>) -> ToolResult {
+        let result = async {
+            let name = self.site_name(args.site)?;
+            let days = args.days.unwrap_or(desk_core::queue::DAYS);
+            client::call(
+                &self.home,
+                Method::GET,
+                &format!("/sites/{name}/queue?days={days}"),
+                None,
+            )
+            .await
         };
         answer(result.await)
     }
