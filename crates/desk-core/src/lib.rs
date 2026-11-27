@@ -3,6 +3,7 @@
 
 pub mod agent;
 pub mod command;
+pub mod console;
 pub mod container;
 pub mod daemon;
 pub mod doctor;

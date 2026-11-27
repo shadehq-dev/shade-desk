@@ -1,0 +1,10 @@
+{
+  "status": {
+    "ok": "OK",
+    "warning": "Warning",
+    "failed": "Failed"
+  },
+  "ok": "OK",
+  "notOk": "Not OK",
+  "raw": "Raw JSON"
+}

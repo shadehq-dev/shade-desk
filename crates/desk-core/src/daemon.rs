@@ -10,7 +10,7 @@ use crate::registry::{Registry, Service, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
-use crate::{Error, Result, agent, http, import, logs, new_site, ports, secrets, services, sse};
+use crate::{Error, Result, agent, console, http, import, logs, new_site, ports, secrets, services, sse};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -829,6 +829,84 @@ impl Daemon {
         .await
     }
 
+    /// One of SHADE's console commands Desk runs on a set-up site (`console::COMMANDS`), as the developer asked in the
+    /// window or with `shade-desk console`; `migrate` and `rotate-secrets` go through Desk's own steps.
+    pub async fn console(self: &Arc<Daemon>, name: &str, request: console::Request) -> Result<console::Answer> {
+        console::check(&request)?;
+        let site = self.site(name)?;
+        if !Stored::load(&self.home, name)?.is_set_up() {
+            return Err(Error::new(format!("{name} is not set up yet: start it first")));
+        }
+        if request.command != "create-token" && request.command != "create-member" && !request.args.is_empty() {
+            return Err(Error::new(format!("Desk runs {} without arguments", request.command)));
+        }
+        match request.command.as_str() {
+            "migrate" => {
+                let running = self.is_running(name);
+                self.migrate(name).await?;
+                Ok(console::Answer {
+                    command: request.command,
+                    ok: true,
+                    json: None,
+                    said: if running {
+                        "Core's migrations are applied, after a snapshot; the plugins' ran as the site started again."
+                    } else {
+                        "Core's migrations are applied, after a snapshot; the plugins' run when the site starts."
+                    }
+                    .to_string(),
+                })
+            }
+            "rotate-secrets" => self.rotate_secrets(name).await,
+            _ => {
+                self.services_up().await?;
+                let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+                blocking(move || {
+                    let mut stored = Stored::load(&home, &site.name)?;
+                    Values::new(&home, &site, &postgres, &valkey, &mut stored)?.run_console(&request)
+                })
+                .await
+            }
+        }
+    }
+
+    /// A new `APP_SECRET` for a site, and SHADE's `rotate-secrets` sealing everything again with it; the previous one
+    /// is dropped only once SHADE says nothing is left, else kept beside it. A running site stops for it and starts
+    /// again with the new one.
+    pub async fn rotate_secrets(self: &Arc<Daemon>, name: &str) -> Result<console::Answer> {
+        let site = self.site(name)?;
+        let running = self.is_running(name);
+        if running {
+            self.down(name).await?;
+        }
+        let answer = self.rotate_stopped(site).await;
+        // Started again on every path that stopped it, a failed rotation too.
+        if running {
+            let started = self.up(name).await;
+            return answer.and_then(|answer| started.map(|_| answer));
+        }
+        answer
+    }
+
+    /// The rotation itself, the site stopped.
+    async fn rotate_stopped(&self, site: Site) -> Result<console::Answer> {
+        self.services_up().await?;
+        let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+        blocking(move || {
+            let mut stored = Stored::load(&home, &site.name)?;
+            stored.begin_rotation()?;
+            let values = Values::new(&home, &site, &postgres, &valkey, &mut stored)?;
+            let answer = values.run_console(&console::Request {
+                command: "rotate-secrets".into(),
+                ..console::Request::default()
+            })?;
+            if answer.ok {
+                stored.end_rotation()?;
+            }
+            Ok(answer)
+        })
+        .await
+    }
+
     /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_PLUGINS`, or takes it out; a running site is
     /// started again to load it.
     pub async fn link_plugin(self: &Arc<Daemon>, name: &str, folder: &Path, linked: bool) -> Result<SiteState> {
@@ -1405,6 +1483,13 @@ impl Daemon {
                 .and_then(|state| Ok(serde_json::to_value(state)?)),
             (&Method::POST, ["sites", name, "query"]) => match serde_json::from_slice::<QueryRequest>(&body) {
                 Ok(request) => self.query(name, &request.sql).await.map(serde_json::Value::String),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::POST, ["sites", name, "console"]) => match serde_json::from_slice::<console::Request>(&body) {
+                Ok(request) => self
+                    .console(name, request)
+                    .await
+                    .and_then(|answer| Ok(serde_json::to_value(answer)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
             (&Method::POST, ["sites", name, "import"]) => match serde_json::from_slice::<ImportRequest>(&body) {

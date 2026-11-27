@@ -69,6 +69,13 @@ export const commands = {
 	editors: () => __TAURI_INVOKE<string[]>("editors"),
 	/**  Opens a site's folder in an editor of `editors`. */
 	openInEditor: (site: string, editor: string) => __TAURI_INVOKE<null>("open_in_editor", { site, editor }),
+	/**
+	 *  One of SHADE's console commands on a site (`status`, `doctor`, `migrate`, `create-member`, `create-token`,
+	 *  `rotate-secrets`), with its arguments and, for `create-member`, the new member's password as `input`. A token
+	 *  it makes is in its answer only: shown once by the window, never kept. Rotating the secrets only with the site's
+	 *  name typed, as the window asks for it.
+	 */
+	console: (site: string, command: string, args: string[], input: string | null, typed: string) => __TAURI_INVOKE<ConsoleAnswer>("console", { site, command, args, input, typed }),
 	/**  Opens a site's folder in the file manager. */
 	revealSite: (site: string) => __TAURI_INVOKE<null>("reveal_site", { site }),
 	/**  The developer's answer to an agent's held action: the site's name typed to confirm it, or null to refuse it. */
@@ -113,6 +120,16 @@ export type Confirmation = {
 	site: string,
 	action: string,
 	what: string,
+};
+
+export type ConsoleAnswer = {
+	command: string,
+	/**  It exited 0 (`status` and `doctor` exit 1 with their report all the same). */
+	ok: boolean,
+	/**  The JSON it printed, as text; null when it printed none. */
+	json: string | null,
+	/**  What else it said. */
+	said: string,
 };
 
 /**  The daemon, as the app last found it. */

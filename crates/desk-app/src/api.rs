@@ -265,6 +265,20 @@ commands! {
         let site = self::site(&desk, &site)?;
         crate::editor::open_folder(&editor, std::path::Path::new(&site.folder))
     }
+    /// One of SHADE's console commands on a site (`status`, `doctor`, `migrate`, `create-member`, `create-token`,
+    /// `rotate-secrets`), with its arguments and, for `create-member`, the new member's password as `input`. A token
+    /// it makes is in its answer only: shown once by the window, never kept. Rotating the secrets only with the site's
+    /// name typed, as the window asks for it.
+    fn console(desk, site: String, command: String, args: Vec<String>, input: Option<String>, typed: String) -> crate::console::ConsoleAnswer {
+        let site = self::site(&desk, &site)?;
+        if command == "rotate-secrets" && typed.trim() != site.name {
+            return Err("The name typed is not the site's.".into());
+        }
+        let request = desk_core::console::Request { command, args, input };
+        desk_core::console::check(&request).map_err(|error| error.to_string())?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/console", site.name), Some(&serde_json::to_value(request).map_err(|error| error.to_string())?)).await?;
+        serde_json::from_value::<desk_core::console::Answer>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
     /// Opens a site's folder in the file manager.
     fn reveal_site(desk, site: String) -> () {
         let site = self::site(&desk, &site)?;

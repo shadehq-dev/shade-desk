@@ -168,6 +168,7 @@ async fn it_lists_its_tools() {
             "restart",
             "restore",
             "run_tests",
+            "site_doctor",
             "site_status",
             "snapshot",
             "start",
@@ -384,4 +385,12 @@ async fn when_the_client_cannot_ask_the_open_app_asks_instead() {
     let result = call(&setup, "migrate", serde_json::json!({})).await;
     assert!(text(&result).contains(GOT_PAST_THE_QUESTION), "{}", text(&result));
     assert_eq!(app.await.unwrap(), "An agent runs the migrations.");
+}
+
+#[tokio::test]
+async fn shades_doctor_waits_for_a_set_up_site() {
+    let setup = setup().await;
+    let result = call(&setup, "site_doctor", serde_json::json!({})).await;
+    assert!(failed(&result));
+    assert!(text(&result).contains("blog is not set up yet"), "{}", text(&result));
 }
