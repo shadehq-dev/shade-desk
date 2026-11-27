@@ -59,8 +59,21 @@ export const commands = {
 	 *  the site's name typed.
 	 */
 	removeSite: (site: string, data: boolean, typed: string) => __TAURI_INVOKE<null>("remove_site", { site, data, typed }),
-	/**  A site's own plugins and the folders linked to it. */
+	/**
+	 *  A site's own plugins and the folders linked to it, each with whether SHADE loaded it and when the API last
+	 *  started again for a change in it; the linked ones checked by SHADE's `plugin check`.
+	 */
 	plugins: (site: string) => __TAURI_INVOKE<Plugins>("plugins", { site }),
+	/**
+	 *  A new plugin named `name` (kebab-case) from the plugin SDK's template, in `shade-plugin-<name>` inside the
+	 *  folder `parent`, linked to the site. Returns its folder.
+	 */
+	newPlugin: (site: string, name: string, parent: string) => __TAURI_INVOKE<string>("new_plugin", { site, name, parent }),
+	/**
+	 *  Opens a file of a plugin folder linked to a site in an editor of `editors`, at a line when one is given (the
+	 *  folder itself as a project for an empty `file`). Only a folder the site has linked, and only inside it.
+	 */
+	openPluginFile: (site: string, folder: string, file: string, editor: string, line: number | null) => __TAURI_INVOKE<null>("open_plugin_file", { site, folder, file, editor, line }),
 	/**  Links a plugin folder of the developer's to a site, or unlinks it; a running site starts again to load it. */
 	linkPlugin: (site: string, folder: string, linked: boolean) => __TAURI_INVOKE<null>("link_plugin", { site, folder, linked }),
 	/**
@@ -293,6 +306,29 @@ export type Live = {
 export type Plugin = {
 	name: string,
 	folder: string,
+	/**  Whether SHADE loaded it when the site last started; null before it has started since Desk did. */
+	loaded: boolean | null,
+	/**  What SHADE's check found; null for the site's own plugins. */
+	problems: PluginProblem[] | null,
+	build: PluginBuild | null,
+};
+
+/**  When the API last started again for a change in the plugin. */
+export type PluginBuild = {
+	at: string,
+	file: string,
+	failed: boolean,
+	said: string[],
+	/**  The file of the plugin's folder (and its line) the failure names. */
+	errorFile: string | null,
+	errorLine: number | null,
+};
+
+/**  A problem SHADE found, with the place in the plugin's folder its message names. */
+export type PluginProblem = {
+	message: string,
+	file: string | null,
+	line: number | null,
 };
 
 export type Plugins = {

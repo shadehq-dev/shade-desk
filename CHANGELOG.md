@@ -36,6 +36,8 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   `rotate-secrets` on a site, with their JSON on stdout.
 - `shade-desk env <site>` lists a site's `.env` against SHADE's variables, secrets shown only as set; `--set` and
   `--unset` change it once SHADE's check finds no problem, after keeping a copy of the old file.
+- `shade-desk plugins <site>` lists a site's plugins with SHADE's check of the linked ones and the API's last start for
+  a change in each; `link`, `unlink`, and `new` for a plugin from the plugin SDK's template, linked to the site.
 
 ### The app
 
@@ -49,6 +51,10 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 - `.env`: a site's `.env` as a form, SHADE's variables with their descriptions first, then the file's others. Secrets
   are masked, with Show for a few seconds; Desk's own block is read only. Changes are checked by SHADE before they
   are saved (Save anyway past its problems), a copy of the old file is kept, and a running site is offered a restart.
+- Plugins: *New plugin* from the plugin SDK's template, in a folder you choose, with the site's SDK, installed and
+  linked; linking and unlinking folders; each plugin with whether SHADE loaded it, the problems SHADE's plugin check
+  finds in a linked one, and when the API last started again for a change in it, a failed start with what the API
+  said. A problem or failure that names a file opens it in your editor at its line.
 - Files: a site's checkout as a tree, read a folder at a time, with shortcuts to its plugins, frontend, migrations,
   `.env` and `CLAUDE.local.md`; each file opens in your editor, shows in the file manager or has its path copied, and a
   folder also opens in the system's own terminal. The overview says where the checkout stands in git.
@@ -64,8 +70,8 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 
 - `shade-desk mcp` is an MCP server for coding agents: the sites, their status and logs, a read-only database query
   (every column but those SHADE marks secret), snapshots, migrations, tests under SHADE's test lock, SHADE's doctor,
-  linking a plugin folder, where the checkout stands in git, the file bucket read a folder at a time, and the site's
-  `.env` against SHADE's variables (no secret's value). Restoring, migrating and resetting ask you to type the site's
+  linking a plugin folder and the site's plugins checked, where the checkout stands in git, the file bucket read a
+  folder at a time, and the site's `.env` against SHADE's variables (no secret's value). Restoring, migrating and resetting ask you to type the site's
   name first.
 - Each site gets a `.mcp.json` and a section in its `CLAUDE.local.md`, both kept out of git; the tracked `CLAUDE.md` is
   never touched.

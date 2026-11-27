@@ -17,6 +17,17 @@ pub fn quiet(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// `pnpm`, as `doctor` runs it: on Windows pnpm is a script that only `cmd` starts.
+pub fn pnpm() -> Command {
+    if cfg!(windows) {
+        let mut command = quiet("cmd");
+        command.args(["/c", "pnpm"]);
+        command
+    } else {
+        quiet("pnpm")
+    }
+}
+
 /// Runs `command` and returns its stdout, trimmed; fails with what it printed when it does not succeed. `what` names
 /// it in the error ("creating the database").
 pub fn output(command: &mut Command, what: &str) -> Result<String> {

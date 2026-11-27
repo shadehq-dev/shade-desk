@@ -181,6 +181,13 @@ shade-desk list
   change it, keeping comments, order and Desk's block, once SHADE finds no problem with the result (`--force` saves
   anyway); a copy of the file as it was is kept in `sites/<site>/snapshots/env/` (the last 20). A running site gets
   the new values when it starts again.
+- `shade-desk plugins <site>` lists the site's plugins: its own and the folders linked to it, whether SHADE loaded
+  each when the site last started, the problems SHADE's `plugin check` finds in each linked one (with the file and line
+  when its message names one), and when the API last started again for a change in a plugin and whether that failed.
+  `link <folder>` and `unlink <folder>` load a plugin folder of yours into the site or take it out (a running site
+  starts again); `new <name> <folder>` makes a plugin with the plugin SDK's template (`shade-plugin init`) in
+  `<folder>/shade-plugin-<name>`, points its SDK at the site's SHADE checkout (`link:`, since the SDK is not on npm and
+  SHADE gives its own only to installed packages), runs `pnpm install` there and links it.
 - `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on the site: unit tests (vitest) by
   default, all of them, the files given, or with `--affected` what the checkout's changes reach (SHADE's
   `test:affected` and `test:e2e:affected`). The output follows; Ctrl+C stops following and the run goes on, until
@@ -214,6 +221,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `site_bucket` | one folder of the site's file bucket (with files on), as `shade-desk bucket` (read only) |
 | `site_git` | where the site's checkout stands in git, as `shade-desk git` (read only) |
 | `site_env` | the site's `.env` against SHADE's variables, and the problems SHADE finds, as `shade-desk env` (read only, no secret's value) |
+| `site_plugins` | the site's plugins, SHADE's check of the linked ones and the API's last start for a change in each, as `shade-desk plugins` (read only) |
 
 `restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP
 elicitation); a client that cannot ask is refused. A site's content goes through SHADE's own MCP at

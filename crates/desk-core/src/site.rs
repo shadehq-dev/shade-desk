@@ -458,6 +458,65 @@ impl Values {
         ))
     }
 
+    /// SHADE's `plugin check --json` on plugin folders: each one's manifest checked as the loader checks it. Blocking.
+    pub fn check_plugins(&self, folders: &[PathBuf]) -> Result<Vec<crate::plugin_dev::Checked>> {
+        if folders.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut command = self.console("plugin")?;
+        command.arg("check").args(folders).arg("--json");
+        let limit = std::time::Duration::from_secs(2 * 60);
+        let out = crate::command::output_within(&mut command, Vec::new(), limit, "SHADE's plugin check")?;
+        // It exits 1 when a plugin has a problem, its answer printed all the same.
+        crate::plugin_dev::checked(&String::from_utf8_lossy(&out.stdout))
+            .map_err(|error| Error::new(format!("{error} ({})", String::from_utf8_lossy(&out.stderr).trim())))
+    }
+
+    /// A new plugin named `name` written to `folder` (which must not exist yet) by the template of the plugin SDK in
+    /// the site's SHADE checkout (`shade-plugin init`), with that SDK as its own (`plugin_dev::with_sdk`) and its
+    /// dependencies installed. Blocking.
+    pub fn new_plugin(&self, name: &str, folder: &Path) -> Result<()> {
+        crate::plugin_dev::check_name(name)?;
+        let sdk = self.shade_dir.join("shade/plugin-sdk");
+        let script = sdk.join("bin/shade-plugin.mjs");
+        if !script.is_file() {
+            return Err(Error::new(format!(
+                "{} has no plugin SDK command (shade/plugin-sdk/bin/shade-plugin.mjs): update its SHADE checkout",
+                self.shade_dir.display()
+            )));
+        }
+        let mut command = quiet("node");
+        command
+            .arg(script)
+            .args(["init", name, "--out"])
+            .arg(folder)
+            .current_dir(&self.shade_dir);
+        let limit = std::time::Duration::from_secs(60);
+        let out = crate::command::output_within(&mut command, Vec::new(), limit, "SHADE's shade-plugin init")?;
+        if !out.status.success() {
+            return Err(Error::new(format!(
+                "SHADE's shade-plugin init failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        let package = folder.join("package.json");
+        let text = std::fs::read_to_string(&package).context(format!("reading {}", package.display()))?;
+        std::fs::write(&package, crate::plugin_dev::with_sdk(&text, &sdk)?)
+            .context(format!("writing {}", package.display()))?;
+        let mut install = crate::command::pnpm();
+        install.arg("install").current_dir(folder);
+        let limit = std::time::Duration::from_secs(5 * 60);
+        let out = crate::command::output_within(&mut install, Vec::new(), limit, "pnpm install in the new plugin")?;
+        if !out.status.success() {
+            return Err(Error::new(format!(
+                "{} is made, but pnpm install failed there: {}",
+                folder.display(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        Ok(())
+    }
+
     /// The variables SHADE's API reads, from its `env --json` (it prints no value). Blocking.
     pub fn env_variables(&self) -> Result<Vec<crate::env_editor::Known>> {
         let mut command = self.console("env")?;
@@ -621,7 +680,8 @@ impl Values {
 /// Node, running `argv[1]` and starting it again when a file under `argv[2..]` changes: what `node --watch` does, but a
 /// change is a new modification time or size. Windows also reports a read as a change when the drive keeps last-access
 /// times (on by default on many), so with `node --watch` every process reading SHADE's sources (the admin's and the
-/// frontend's dev servers, the API itself, a virus scanner) restarted the API, a request in between failing.
+/// frontend's dev servers, the API itself, a virus scanner) restarted the API, a request in between failing. Each change
+/// is logged with its time, which the plugins page reads (`plugin_dev::last_build`).
 pub const API_WATCH: &str = r"
 const { spawn } = require('node:child_process'), { watch, statSync, readdirSync } = require('node:fs'), { join } = require('node:path')
 const [entry, ...paths] = process.argv.slice(1)
@@ -636,7 +696,7 @@ const start = () => {
   started.on('exit', code => { if (child === started) console.log(`Failed running '${entry}' (exit ${code}). Waiting for file changes before restarting...`) })
 }
 const restart = file => {
-  console.log(`Change detected in '${file}'`)
+  console.log(`Change detected in '${file}' at ${new Date().toISOString()}`)
   clearTimeout(timer)
   timer = setTimeout(() => {
     console.log(`Restarting '${entry}'`)
@@ -765,6 +825,9 @@ pub struct StatusPart {
     /// Plugins: those that could not be loaded.
     #[serde(default)]
     pub left_out: Vec<String>,
+    /// Plugins: those loaded.
+    #[serde(default)]
+    pub loaded: Vec<String>,
 }
 
 /// What is not well in a status, one part after another (`migrations: 1 pending (shop: 0002_stock)`), or nothing.

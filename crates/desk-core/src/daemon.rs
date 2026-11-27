@@ -11,8 +11,8 @@ use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
 use crate::{
-    Error, Result, agent, console, e2e_lock, env_editor, http, import, logs, new_site, ports, secrets, services, sse,
-    test_run,
+    Error, Result, agent, console, e2e_lock, env_editor, http, import, logs, new_site, plugin_dev, ports, secrets,
+    services, sse, test_run,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
@@ -193,6 +193,8 @@ pub struct Daemon {
     exe: PathBuf,
     /// Held while a site's `.env` is read, checked and written, so two saves never lose one another's change.
     env_saves: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The plugins SHADE loaded when each site last started (its `status`), by site.
+    plugins_loaded: Mutex<HashMap<String, Vec<String>>>,
 }
 
 /// Whether a process that answered `status` is up: the API once its health is 200; the admin and the frontend on any
@@ -305,6 +307,7 @@ impl Daemon {
             events: tokio::sync::broadcast::channel(256).0,
             confirmations: Mutex::new(HashMap::new()),
             env_saves: Mutex::new(HashMap::new()),
+            plugins_loaded: Mutex::new(HashMap::new()),
             home,
         })
     }
@@ -1160,6 +1163,89 @@ impl Daemon {
         .await
     }
 
+    /// A site's plugins: its own and the folders linked to it, each with whether SHADE loaded it when the site last
+    /// started and when the API last started again for a change in it; the linked ones checked by SHADE's
+    /// `plugin check --json`.
+    pub async fn plugins(&self, name: &str) -> Result<plugin_dev::Plugins> {
+        let site = self.site(name)?;
+        let loaded = self.plugins_loaded.lock().expect("plugins loaded").get(name).cloned();
+        let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+        blocking(move || {
+            let log = std::fs::read_to_string(home.logs_dir(&site.name).join("api.log")).unwrap_or_default();
+            let mut stored = Stored::load(&home, &site.name)?;
+            let checked = Values::new(&home, &site, &postgres, &valkey, &mut stored)?.check_plugins(&site.plugins)?;
+            // Whether SHADE loaded it is known only by its manifest's name, which a plugin that cannot be imported lacks.
+            let plugin = |name: String, known: bool, folder: &Path, problems: Option<Vec<plugin_dev::Problem>>| {
+                plugin_dev::Plugin {
+                    loaded: loaded.as_ref().filter(|_| known).map(|loaded| loaded.contains(&name)),
+                    name,
+                    folder: folder.display().to_string(),
+                    problems,
+                    build: plugin_dev::last_build(&log, folder),
+                }
+            };
+            let own = site
+                .kind
+                .dev_plugins(&site.folder)?
+                .iter()
+                .filter_map(|relative| relative.strip_prefix("../plugins/"))
+                .map(|own| plugin(own.to_string(), true, &site.folder.join("plugins").join(own), None))
+                .collect();
+            let linked = site
+                .plugins
+                .iter()
+                .enumerate()
+                .map(|(index, folder)| {
+                    // SHADE answers for the folders in the order they were given.
+                    let found = checked.get(index);
+                    let known = found.and_then(|each| each.name.clone());
+                    let name = known
+                        .clone()
+                        .unwrap_or_else(|| folder.file_name().unwrap_or_default().to_string_lossy().into_owned());
+                    let problems = found
+                        .map(|each| {
+                            each.problems
+                                .iter()
+                                .map(|message| plugin_dev::problem(message, folder))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    plugin(name, known.is_some(), folder, Some(problems))
+                })
+                .collect();
+            Ok(plugin_dev::Plugins { own, linked })
+        })
+        .await
+    }
+
+    /// A new plugin named `plugin` from the plugin SDK's template in the site's SHADE checkout, written to
+    /// `shade-plugin-<plugin>` in `parent` and linked to the site (a running site starts again to load it).
+    pub async fn new_plugin(self: &Arc<Daemon>, name: &str, plugin: &str, parent: &Path) -> Result<PathBuf> {
+        plugin_dev::check_name(plugin)?;
+        if !parent.is_absolute() || !parent.is_dir() {
+            return Err(Error::new(format!("{} is not a folder", parent.display())));
+        }
+        let site = self.site(name)?;
+        let folder = plugin_dev::new_folder(parent, plugin);
+        if folder.exists() {
+            return Err(Error::new(format!("{} exists already", folder.display())));
+        }
+        let (home, postgres, valkey, plugin, target) = (
+            self.home.clone(),
+            self.postgres.clone(),
+            self.valkey.clone(),
+            plugin.to_string(),
+            folder.clone(),
+        );
+        blocking(move || {
+            let mut stored = Stored::load(&home, &site.name)?;
+            Values::new(&home, &site, &postgres, &valkey, &mut stored)?.new_plugin(&plugin, &target)
+        })
+        .await?;
+        self.link_plugin(name, &folder, true).await?;
+        Ok(folder)
+    }
+
     /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_PLUGINS`, or takes it out; a running site is
     /// started again to load it.
     pub async fn link_plugin(self: &Arc<Daemon>, name: &str, folder: &Path, linked: bool) -> Result<SiteState> {
@@ -1400,6 +1486,10 @@ impl Daemon {
         self.message(&site.name, "asking SHADE how it is");
         let status_values = values.clone();
         let status = blocking(move || status_values.status()).await?;
+        self.plugins_loaded
+            .lock()
+            .expect("plugins loaded")
+            .insert(site.name.clone(), status.plugins.loaded.clone());
         let mut warnings: Vec<String> = site::status_problems(&status)
             .map(|problems| {
                 format!(
@@ -1837,6 +1927,19 @@ impl Daemon {
                     .and_then(|state| Ok(serde_json::to_value(state)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::GET, ["sites", name, "plugins"]) => self
+                .plugins(name)
+                .await
+                .and_then(|plugins| Ok(serde_json::to_value(plugins)?)),
+            (&Method::POST, ["sites", name, "plugins", "new"]) => {
+                match serde_json::from_slice::<NewPluginRequest>(&body) {
+                    Ok(request) => self
+                        .new_plugin(name, &request.name, &request.parent)
+                        .await
+                        .map(|folder| serde_json::json!({ "folder": folder })),
+                    Err(error) => Err(Error::new(error.to_string())),
+                }
+            }
             (&Method::POST, ["sites", name, "plugins"]) => match serde_json::from_slice::<LinkRequest>(&body) {
                 Ok(request) => self
                     .link_plugin(name, &request.folder, request.linked)
@@ -1990,6 +2093,13 @@ pub struct LinkRequest {
     pub folder: PathBuf,
     /// False takes the folder out again.
     pub linked: bool,
+}
+
+/// A new plugin: its name (kebab-case) and the folder its own folder goes in.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct NewPluginRequest {
+    pub name: String,
+    pub parent: PathBuf,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

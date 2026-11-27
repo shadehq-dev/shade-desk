@@ -179,6 +179,14 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// A site's plugins: its own and the folders linked to it, whether SHADE loaded each, what SHADE's plugin check
+    /// finds in a linked one and when the API last started again for a change in it. Fails when a linked plugin has a
+    /// problem.
+    Plugins {
+        site: String,
+        #[command(subcommand)]
+        action: Option<PluginAction>,
+    },
     /// Checks what Desk needs and whether its parts and sites answer.
     Doctor {
         /// Also runs SHADE's own `pnpm dev:check` in this site's SHADE folder (it uses ports 3000 and 4000 and the
@@ -205,6 +213,20 @@ enum Command {
     Daemon {
         #[command(subcommand)]
         action: DaemonAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum PluginAction {
+    /// Loads a plugin folder of yours (one with a plugin.ts) into the site; a running site starts again.
+    Link { folder: PathBuf },
+    /// Takes a linked folder out again.
+    Unlink { folder: PathBuf },
+    /// A new plugin from the plugin SDK's template, in shade-plugin-<name> inside <folder>, linked to the site.
+    New {
+        /// Lowercase words with dashes (opening-times).
+        name: String,
+        folder: PathBuf,
     },
 }
 
@@ -553,6 +575,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             unset,
             force,
         } => return env_command(&home, &site, set, unset, force).await,
+        Command::Plugins { site, action } => return plugins_command(&home, &site, action).await,
         Command::Doctor { dev_check } => return doctor_command(&home, dev_check).await,
         Command::Psql { site, url, args } => return psql(&home, &site, url, &args),
         Command::Mcp { site } => mcp::serve(home, site).await?,
@@ -710,6 +733,69 @@ fn env_line(variable: &desk_core::env_editor::Variable) -> String {
     } else {
         format!("{}={value}  # {}", variable.name, notes.join(", "))
     }
+}
+
+/// `shade-desk plugins`: links, unlinks or makes a plugin, then lists the site's plugins.
+async fn plugins_command(home: &Home, site: &str, action: Option<PluginAction>) -> Result<ExitCode> {
+    // A folder as the daemon gets it: whole, wherever the command runs.
+    let whole = |folder: PathBuf| {
+        std::path::absolute(&folder).map_err(|error| Error::new(format!("{}: {error}", folder.display())))
+    };
+    match action {
+        Some(PluginAction::Link { folder }) => {
+            let body = serde_json::json!({ "folder": whole(folder)?, "linked": true });
+            client::call(home, Method::POST, &format!("/sites/{site}/plugins"), Some(&body)).await?;
+        }
+        Some(PluginAction::Unlink { folder }) => {
+            let body = serde_json::json!({ "folder": whole(folder)?, "linked": false });
+            client::call(home, Method::POST, &format!("/sites/{site}/plugins"), Some(&body)).await?;
+        }
+        Some(PluginAction::New { name, folder }) => {
+            let body = serde_json::json!({ "name": name, "parent": whole(folder)? });
+            let made = client::call(home, Method::POST, &format!("/sites/{site}/plugins/new"), Some(&body)).await?;
+            println!(
+                "Made {} and linked it to {site}.",
+                made["folder"].as_str().unwrap_or_default()
+            );
+        }
+        None => {}
+    }
+    let value = client::call(home, Method::GET, &format!("/sites/{site}/plugins"), None).await?;
+    let plugins: desk_core::plugin_dev::Plugins = serde_json::from_value(value)?;
+    let mut ok = true;
+    for (title, list) in [("Own", &plugins.own), ("Linked", &plugins.linked)] {
+        if list.is_empty() {
+            continue;
+        }
+        println!("{title}:");
+        for plugin in list {
+            let loaded = match plugin.loaded {
+                Some(true) => "loaded",
+                Some(false) => "not loaded",
+                None => "not started yet",
+            };
+            println!("  {:<24} {loaded:<16} {}", plugin.name, plugin.folder);
+            if let Some(build) = &plugin.build {
+                let how = if build.failed {
+                    "failed after"
+                } else {
+                    "started again after"
+                };
+                println!("    the API {how} {} changed, at {}", build.file, build.at);
+                if let (Some(file), Some(line)) = (&build.error_file, build.error_line) {
+                    eprintln!("    at {file}:{line}");
+                }
+            }
+            for problem in plugin.problems.iter().flatten() {
+                ok = false;
+                match (&problem.file, problem.line) {
+                    (Some(file), Some(line)) => eprintln!("    {file}:{line}: {}", problem.message),
+                    _ => eprintln!("    {}", problem.message),
+                }
+            }
+        }
+    }
+    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCode> {

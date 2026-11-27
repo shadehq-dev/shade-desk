@@ -612,3 +612,121 @@ async fn a_sites_env_is_listed_without_secrets_checked_and_saved_with_a_copy() {
     assert!(!folder.join(".env.0a1b2c3d.partial").exists() && !folder.join(".env.partial").exists());
     assert!(folder.join(".env.local.partial").exists());
 }
+
+/// SHADE's `plugin check`, as far as Desk reads it: a folder whose plugin.ts says `broken` has a problem at its line 2.
+const FAKE_PLUGIN_CHECK: &str = r#"import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+const folders = process.argv.slice(3).filter(arg => arg !== '--json')
+const plugins = folders.map(folder => {
+  const text = readFileSync(join(folder, 'plugin.ts'), 'utf8')
+  return text.includes('broken')
+    ? { folder, name: null, problems: [`Expression expected at ${join(folder, 'plugin.ts')}:2`] }
+    : { folder, name: 'notes', problems: [] }
+})
+console.log(JSON.stringify({ ok: plugins.every(each => !each.problems.length), plugins }))
+"#;
+
+/// The plugin SDK's `shade-plugin init`, as far as Desk uses it: a package.json naming the SDK, and a plugin.ts.
+const FAKE_PLUGIN_INIT: &str = r#"import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const [command, name, , out] = process.argv.slice(2)
+if (command !== 'init') process.exit(1)
+mkdirSync(out)
+writeFileSync(join(out, 'package.json'), `{\n  "name": "shade-plugin-${name}",\n  "private": true,\n  "dependencies": {\n    "@shadestack/plugin-sdk": "^0.1.0"\n  }\n}\n`)
+writeFileSync(join(out, 'plugin.ts'), 'export default {}\n')
+"#;
+
+#[tokio::test]
+async fn a_sites_plugins_are_checked_and_a_new_one_made_and_linked() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let folder = dir.path().join("blog");
+    fixtures::write(&folder, "apps/api/src/console/plugin.ts", FAKE_PLUGIN_CHECK);
+    fixtures::write(&folder, "shade/plugin-sdk/bin/shade-plugin.mjs", FAKE_PLUGIN_INIT);
+    fixtures::write(
+        &folder,
+        "shade/plugin-sdk/package.json",
+        r#"{ "name": "@shadestack/plugin-sdk", "version": "0.1.0" }"#,
+    );
+    let mine = dir.path().join("mine");
+    fixtures::write(&mine, "plugin.ts", "broken\n");
+    let (port, token) = control(&daemon).await;
+    let auth = [("authorization", token.as_str())];
+    let wait = Duration::from_secs(120);
+    let call = |method: Method, path: &'static str, body: Option<serde_json::Value>| async move {
+        let answer = http::request(method, port, path, &auth, body.as_ref(), wait)
+            .await
+            .unwrap();
+        (answer.status, String::from_utf8_lossy(&answer.body).into_owned())
+    };
+
+    let (status, body) = call(Method::GET, "/sites/blog/plugins", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let none: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        none,
+        serde_json::json!({ "own": [], "linked": [] }),
+        "nothing linked: SHADE is not asked"
+    );
+
+    let link = serde_json::json!({ "folder": mine, "linked": true });
+    assert_eq!(
+        call(Method::POST, "/sites/blog/plugins", Some(link)).await.0,
+        StatusCode::OK
+    );
+    // The API restarted for a change in it, and stopped.
+    let log = Home::at(dir.path().join("home")).logs_dir("blog").join("api.log");
+    let changed = mine.join("plugin.ts");
+    fixtures::write(
+        log.parent().unwrap(),
+        "api.log",
+        &format!(
+            "Change detected in '{}' at 2026-11-27T10:00:00.000Z\nFailed running 'src/server.ts' (exit 1).\n",
+            changed.display()
+        ),
+    );
+    let (_, body) = call(Method::GET, "/sites/blog/plugins", None).await;
+    let plugins: desk_core::plugin_dev::Plugins = serde_json::from_str(&body).unwrap();
+    let linked = &plugins.linked[0];
+    assert_eq!(
+        linked.name, "mine",
+        "a plugin that cannot be imported goes by its folder's name"
+    );
+    assert_eq!(linked.loaded, None, "the site has not started since the daemon did");
+    let problem = &linked.problems.as_ref().unwrap()[0];
+    assert_eq!(
+        (problem.file.as_deref(), problem.line),
+        (Some("plugin.ts"), Some(2)),
+        "{body}"
+    );
+    let build = linked.build.as_ref().unwrap();
+    assert!(build.failed && build.file == "plugin.ts", "{body}");
+
+    // A new one: from the SDK's template, with the site's SDK as its own, installed and linked.
+    let request = serde_json::json!({ "name": "opening-times", "parent": dir.path() });
+    let (status, body) = call(Method::POST, "/sites/blog/plugins/new", Some(request.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let made = dir.path().join("shade-plugin-opening-times");
+    let package = std::fs::read_to_string(made.join("package.json")).unwrap();
+    assert!(package.contains("\"@shadestack/plugin-sdk\": \"link:"), "{package}");
+    assert!(
+        made.join("node_modules/@shadestack/plugin-sdk/package.json").exists(),
+        "installed"
+    );
+    let (_, body) = call(Method::GET, "/sites/blog/plugins", None).await;
+    let plugins: desk_core::plugin_dev::Plugins = serde_json::from_str(&body).unwrap();
+    assert_eq!(plugins.linked.len(), 2);
+    assert_eq!(plugins.linked[1].name, "notes");
+    assert_eq!(plugins.linked[1].problems.as_deref(), Some(&[][..]));
+
+    let (status, body) = call(Method::POST, "/sites/blog/plugins/new", Some(request)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.contains("exists already"), "{body}");
+    let bad = serde_json::json!({ "name": "../x", "parent": dir.path() });
+    assert!(
+        call(Method::POST, "/sites/blog/plugins/new", Some(bad))
+            .await
+            .1
+            .contains("is not a plugin's name")
+    );
+}
