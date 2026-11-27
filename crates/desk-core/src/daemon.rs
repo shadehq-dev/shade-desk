@@ -829,6 +829,18 @@ impl Daemon {
         .await
     }
 
+    /// One folder of a site's checkout (empty: its root), with its shortcuts; with `all`, what git ignores too.
+    pub async fn files(&self, name: &str, path: &str, all: bool) -> Result<crate::files::Listing> {
+        let (site, path) = (self.site(name)?, path.to_string());
+        blocking(move || crate::files::listing(&site, &path, all)).await
+    }
+
+    /// Where a site's checkout stands in git (read only).
+    pub async fn git(&self, name: &str) -> Result<crate::git::Git> {
+        let site = self.site(name)?;
+        blocking(move || crate::git::status(&site.folder)).await
+    }
+
     /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_PLUGINS`, or takes it out; a running site is
     /// started again to load it.
     pub async fn link_plugin(self: &Arc<Daemon>, name: &str, folder: &Path, linked: bool) -> Result<SiteState> {
@@ -1407,6 +1419,16 @@ impl Daemon {
                 Ok(request) => self.query(name, &request.sql).await.map(serde_json::Value::String),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::POST, ["sites", name, "files"]) => match serde_json::from_slice::<FilesRequest>(&body) {
+                Ok(request) => self
+                    .files(name, &request.path, request.all)
+                    .await
+                    .and_then(|listing| Ok(serde_json::to_value(listing)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::GET, ["sites", name, "git"]) => {
+                self.git(name).await.and_then(|git| Ok(serde_json::to_value(git)?))
+            }
             (&Method::POST, ["sites", name, "import"]) => match serde_json::from_slice::<ImportRequest>(&body) {
                 Ok(request) => self
                     .import(name, request.file)
@@ -1500,6 +1522,16 @@ pub struct AnswerRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct QueryRequest {
     pub sql: String,
+}
+
+/// One folder of a site's checkout: its path from the site's folder (empty for the root).
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct FilesRequest {
+    #[serde(default)]
+    pub path: String,
+    /// Also what git ignores, `.git` and `node_modules`.
+    #[serde(default)]
+    pub all: bool,
 }
 
 /// An import: an export already on this machine.

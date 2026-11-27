@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 
-// A site's own screen: its state and buttons above its screens (overview, logs, database, snapshots, plugins, services), or that no
+// A site's own screen: its state and buttons above its screens (overview, logs, files, database, snapshots, plugins, services), or that no
 // site has that name.
 const route = useRoute()
 const name = computed(() => String(route.params.name))
@@ -14,6 +14,7 @@ watch(() => route.path, () => {
 const tabs = computed<NavigationMenuItem[]>(() => [
   { label: t('pages.site.overviewTab'), icon: 'i-lucide-gauge', to: `/sites/${name.value}`, exact: true },
   { label: t('pages.site.logsTab'), icon: 'i-lucide-scroll-text', to: `/sites/${name.value}/logs` },
+  { label: t('pages.site.filesTab'), icon: 'i-lucide-folder-tree', to: `/sites/${name.value}/files` },
   { label: t('pages.site.databaseTab'), icon: 'i-lucide-database', to: `/sites/${name.value}/database` },
   { label: t('pages.site.snapshotsTab'), icon: 'i-lucide-history', to: `/sites/${name.value}/snapshots` },
   { label: t('pages.site.pluginsTab'), icon: 'i-lucide-puzzle', to: `/sites/${name.value}/plugins` },

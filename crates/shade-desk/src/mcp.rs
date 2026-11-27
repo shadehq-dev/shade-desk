@@ -28,7 +28,7 @@ const MAX_LINES: usize = 500;
 
 const INSTRUCTIONS: &str = "Shade Desk runs SHADE sites on this machine, each at http://<site>.localhost:4780 with its \
 admin at http://admin.<site>.localhost:4780. These tools start and stop sites, read their logs and database, take and \
-restore snapshots and run SHADE's tests. A site's content (pages, entries, settings) goes through SHADE's own MCP at \
+restore snapshots, run SHADE's tests and say where its checkout stands in git. A site's content (pages, entries, settings) goes through SHADE's own MCP at \
 <admin address>/api/mcp, not through Desk.";
 
 type ToolResult = std::result::Result<CallToolResult, ErrorData>;
@@ -476,6 +476,17 @@ impl Desk {
             let files = args.files.unwrap_or_default();
             let outcome = test_run::run(&self.home, &site, suite, &files, &e2e_lock::lock_file()).await?;
             Ok(serde_json::to_value(outcome)?)
+        };
+        answer(result.await)
+    }
+
+    #[tool(
+        description = "Where the site's checkout stands in git, read only: its branch and commit, how far ahead of and behind its upstream, the uncommitted paths (git's two status letters each), and for SHADE's workspace each submodule whose checkout is not the commit pinned."
+    )]
+    async fn site_git(&self, Parameters(args): Parameters<SiteArgs>) -> ToolResult {
+        let result = async {
+            let name = self.site_name(args.site)?;
+            client::call(&self.home, Method::GET, &format!("/sites/{name}/git"), None).await
         };
         answer(result.await)
     }

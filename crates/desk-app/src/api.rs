@@ -38,6 +38,11 @@ fn site(desk: &Desk, name: &str) -> Result<Site, String> {
         .ok_or_else(|| format!("No site is called \"{name}\"."))
 }
 
+/// A path inside a site's folder, as the window names it (from the site's folder); refused outside it.
+fn site_path(site: &Site, relative: &str) -> Result<std::path::PathBuf, String> {
+    desk_core::files::resolve(std::path::Path::new(&site.folder), relative).map_err(|error| error.to_string())
+}
+
 /// An argument from the development bridge's JSON, by its name as the window sends it (camelCase, as Tauri expects).
 fn argument<T: serde::de::DeserializeOwned>(args: &Value, name: &str) -> Result<T, String> {
     let mut camel = String::new();
@@ -264,6 +269,39 @@ commands! {
     fn open_in_editor(desk, site: String, editor: String) -> () {
         let site = self::site(&desk, &site)?;
         crate::editor::open_folder(&editor, std::path::Path::new(&site.folder))
+    }
+    /// One folder of a site's checkout (empty: its root) with the site's shortcuts; with `all`, what git ignores too.
+    fn files(desk, site: String, path: String, all: bool) -> crate::checkout::Listing {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/files", site.name), Some(&serde_json::json!({ "path": path, "all": all }))).await?;
+        serde_json::from_value::<desk_core::files::Listing>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
+    /// Where a site's checkout stands in git: its branch, ahead and behind, what is not committed, the submodules not
+    /// as pinned.
+    fn git(desk, site: String) -> crate::checkout::Git {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::GET, &format!("/sites/{}/git", site.name), None).await?;
+        serde_json::from_value::<desk_core::git::Git>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
+    /// Opens a file of a site's folder in an editor of `editors`, at a line when one is given; a folder as a project.
+    fn open_file(desk, site: String, path: String, editor: String, line: Option<u32>) -> () {
+        let site = self::site(&desk, &site)?;
+        let path = site_path(&site, &path)?;
+        if path.is_dir() {
+            crate::editor::open_folder(&editor, &path)
+        } else {
+            crate::editor::open_file(&editor, &path, line)
+        }
+    }
+    /// Shows a file or folder of a site's folder in the file manager.
+    fn reveal_path(desk, site: String, path: String) -> () {
+        let site = self::site(&desk, &site)?;
+        crate::editor::reveal_file(&site_path(&site, &path)?)
+    }
+    /// Opens the system's own terminal in a folder of a site's folder.
+    fn open_terminal(desk, site: String, path: String) -> () {
+        let site = self::site(&desk, &site)?;
+        crate::editor::open_terminal(&site_path(&site, &path)?)
     }
     /// Opens a site's folder in the file manager.
     fn reveal_site(desk, site: String) -> () {
