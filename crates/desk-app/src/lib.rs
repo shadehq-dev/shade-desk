@@ -5,6 +5,8 @@
 
 pub mod api;
 pub mod bucket;
+pub mod checkout;
+pub mod console;
 #[cfg(debug_assertions)]
 mod devbridge;
 pub mod doctor;

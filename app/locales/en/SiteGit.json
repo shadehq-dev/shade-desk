@@ -1,0 +1,18 @@
+{
+  "title": "Git",
+  "refresh": "Read git again",
+  "detached": "No branch (a detached commit)",
+  "ahead": { "one": "{count} ahead", "other": "{count} ahead" },
+  "behind": { "one": "{count} behind", "other": "{count} behind" },
+  "noUpstream": "Follows no upstream branch",
+  "uncommitted": { "one": "{count} uncommitted change", "other": "{count} uncommitted changes" },
+  "more": "and {count} more",
+  "clean": "Nothing uncommitted.",
+  "submodules": "Submodules not as pinned",
+  "state": {
+    "differs": "Other commit",
+    "missing": "Not checked out",
+    "conflict": "In conflict"
+  },
+  "commits": "checked out {checkedOut}, pinned {pinned}"
+}

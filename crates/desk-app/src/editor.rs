@@ -1,8 +1,8 @@
-//! Opening a site's folder in the developer's editor, through the editor's own command line tool, or in the system's
-//! file manager. Copied from Haunt's editor.rs (the plan's section 7), cut to what Desk needs: a folder, never a file
-//! at a line, and the editors Haunt knows; the folder must be a known site's (api.rs checks), so the window cannot
-//! make this open anything else. Everything started runs on its own and is waited for aside, so it never stays behind
-//! as a zombie.
+//! Opening a site's folder, or a file of it at a line, in the developer's editor, through the editor's own command line
+//! tool; showing either in the system's file manager; and the system's own terminal in a folder. Copied from Haunt's
+//! editor.rs (the plan's section 7), cut to the editors Haunt knows; the path must be inside a known site's folder
+//! (api.rs checks), so the window cannot make this open anything else. Everything started runs on its own and is
+//! waited for aside, so it never stays behind as a zombie.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -82,11 +82,20 @@ pub fn cmd_quoted(all: &[String]) -> Result<String, String> {
     Ok(all.iter().map(|arg| format!("\"{arg}\"")).collect::<Vec<_>>().join(" "))
 }
 
-/// Opens `folder` in `editor` (a name of `EDITORS`).
-pub fn open_folder(editor: &str, folder: &Path) -> Result<(), String> {
-    if !folder.is_dir() {
-        return Err(format!("{} is not there.", folder.display()));
+/// What `editor` is given to open `file` at `line` (from 1); the file alone without a line.
+pub fn file_args(editor: &str, file: &str, line: Option<u32>) -> Vec<String> {
+    let Some(line) = line else {
+        return vec![file.to_string()];
+    };
+    match editor {
+        "vscode" | "vscodium" | "cursor" | "windsurf" => vec!["-g".into(), format!("{file}:{line}")],
+        "webstorm" | "kate" => vec!["--line".into(), line.to_string(), file.to_string()],
+        _ => vec![format!("{file}:{line}")],
     }
+}
+
+/// Starts `editor` (a name of `EDITORS`) with `args`.
+fn launch(editor: &str, args: Vec<String>) -> Result<(), String> {
     let (_, commands) = EDITORS
         .iter()
         .find(|(name, _)| *name == editor)
@@ -100,24 +109,39 @@ pub fn open_folder(editor: &str, folder: &Path) -> Result<(), String> {
                 commands[0]
             )
         })?;
-    let folder = folder.to_string_lossy().into_owned();
     // Windows runs the editors' .cmd launchers through cmd.exe, so every argument is quoted and checked first.
     let through_shell = cfg!(windows)
         && found
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
     let process = if through_shell {
+        let mut all = vec![found.to_string_lossy().into_owned()];
+        all.extend(args);
         let mut shell = quiet("cmd");
-        shell
-            .arg("/C")
-            .arg(cmd_quoted(&[found.to_string_lossy().into_owned(), folder])?);
+        shell.arg("/C").arg(cmd_quoted(&all)?);
         shell
     } else {
         let mut direct = quiet(&found);
-        direct.arg(folder);
+        direct.args(args);
         direct
     };
     detached(process).map_err(|error| format!("Could not start {command}: {error}"))
+}
+
+/// Opens `folder` in `editor` (a name of `EDITORS`) as a project.
+pub fn open_folder(editor: &str, folder: &Path) -> Result<(), String> {
+    if !folder.is_dir() {
+        return Err(format!("{} is not there.", folder.display()));
+    }
+    launch(editor, vec![folder.to_string_lossy().into_owned()])
+}
+
+/// Opens `file` in `editor`, at `line` when one is given.
+pub fn open_file(editor: &str, file: &Path, line: Option<u32>) -> Result<(), String> {
+    if !file.is_file() {
+        return Err(format!("{} is not a file.", file.display()));
+    }
+    launch(editor, file_args(editor, &file.to_string_lossy(), line))
 }
 
 /// Opens a folder in the system's file manager (Explorer, Finder, or what xdg-open picks).
@@ -135,4 +159,72 @@ pub fn reveal(folder: &Path) -> Result<(), String> {
     let mut command = Command::new(program);
     command.arg(folder);
     detached(command).map_err(|error| format!("The file manager could not start: {error}"))
+}
+
+/// Shows a file in the system's file manager, selected (Explorer, Finder; elsewhere its folder opens).
+pub fn reveal_file(file: &Path) -> Result<(), String> {
+    if file.is_dir() {
+        return reveal(file);
+    }
+    if !file.is_file() {
+        return Err(format!("{} is not there.", file.display()));
+    }
+    let mut command = if cfg!(windows) {
+        let mut explorer = Command::new("explorer");
+        let mut select = std::ffi::OsString::from("/select,");
+        select.push(file);
+        explorer.arg(select);
+        explorer
+    } else if cfg!(target_os = "macos") {
+        let mut open = Command::new("open");
+        open.arg("-R").arg(file);
+        open
+    } else {
+        let mut open = Command::new("xdg-open");
+        open.arg(file.parent().unwrap_or(file));
+        open
+    };
+    command.current_dir(file.parent().unwrap_or(file));
+    detached(command).map_err(|error| format!("The file manager could not start: {error}"))
+}
+
+/// The system's own terminal in `folder`: Windows Terminal when it is there, else a Command Prompt; Terminal on macOS;
+/// the desktop's default terminal elsewhere.
+pub fn open_terminal(folder: &Path) -> Result<(), String> {
+    if !folder.is_dir() {
+        return Err(format!("{} is not there.", folder.display()));
+    }
+    let mut command = if cfg!(windows) {
+        match locate("wt") {
+            Some(terminal) => {
+                let mut wt = Command::new(terminal);
+                wt.arg("-d").arg(folder);
+                wt
+            }
+            None => {
+                let mut prompt = Command::new("cmd");
+                #[cfg(windows)]
+                {
+                    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+                    std::os::windows::process::CommandExt::creation_flags(&mut prompt, CREATE_NEW_CONSOLE);
+                }
+                prompt
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        let mut open = Command::new("open");
+        open.args(["-a", "Terminal"]).arg(folder);
+        open
+    } else {
+        Command::new("x-terminal-emulator")
+    };
+    command.current_dir(folder);
+    // Its own console keeps its own input and output: a Command Prompt given none would end at once.
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("The terminal could not start: {error}"))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }

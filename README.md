@@ -97,12 +97,16 @@ Outside it, Desk keeps:
 ## The app
 
 Shade Desk's window (`crates/desk-app`, Tauri with a Nuxt front in `app/`) shows the same daemon as the command line:
-the sites with their state and addresses, to start and stop, and each site's overview (why it failed, its processes and
-ports), logs (followed live, filtered by level, searchable; an error line of the API or admin opens the admin's
-errors page), database (one read-only query, as a table), snapshots (take, restore with the
-site's name typed, delete), plugins (its own, and plugin folders linked to it) and services (Mail, Files and Services switched on and off,
-with links to the inbox and RustFS's console). With mail on, the Mail tab shows Mailpit's inbox in the window; with
-files on, the Bucket tab lists the bucket a folder at a time, to open a file or delete one (asked first). New site clones SHADE as `shade-desk new` does, with a starter's frontend
+the sites with their state and addresses, to start and stop, and each site's overview (why it failed, where its checkout
+stands in git, its processes and ports), logs (followed live, filtered by level, searchable; an error line of the API
+or admin opens the admin's errors page), files (the checkout as a tree, each file or
+folder opened in the editor at a line, shown in the file manager, its path copied, a folder in the system's terminal),
+database (one read-only query, as a table), snapshots (take, restore with the
+site's name typed, delete), plugins (its own, and plugin folders linked to it), services (Mail, Files and Services switched on and off,
+with links to the inbox and RustFS's console) and console (SHADE's doctor as Health, run again each time the site
+starts, and its console commands as buttons, a token made there shown once). With mail on, the Mail tab shows
+Mailpit's inbox in the window; with files on, the Bucket tab lists the bucket a folder at a time, to open a file or
+delete one (asked first). New site clones SHADE as `shade-desk new` does, with a starter's frontend
 or none. Sites are added from a folder and removed with or without their data; a site's folder opens in the editor
 found (VS Code, Cursor, Zed…) or the file manager. An agent's migrate, restore or reset waits for the site's name typed in the window when its client cannot ask.
 A tray icon lists the sites, to open, start and stop them. It starts the daemon itself (`shade-desk`, beside the app)
@@ -138,6 +142,9 @@ shade-desk list
   A workspace also gets the sample site Voorbeeld (`scripts/screenshots/sample.mjs`: the website and analytics plugins
   switched on, pages in Dutch and English), so its frontend has something to show.
 - `shade-desk logs <site> [api|admin|site|setup|tests] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
+- `shade-desk files <site> [path] [--all]` lists one folder of the site's checkout, without what git ignores, `.git`
+  and `node_modules` unless `--all`; `shade-desk git <site>` says its branch, how far ahead of and behind its
+  upstream, what is not committed and, in the workspace, each submodule not checked out at the commit pinned.
 - `shade-desk service <site> mail on|off` gives the site a Mailpit that catches everything it sends (SMTP on the
   site's port block + 3, the inbox at `http://mail.<site>.localhost:4780`); its email settings are pointed there once, with SHADE's `settings` console
   command. Switching it off leaves the settings, so SHADE then fails to send.
@@ -160,6 +167,12 @@ shade-desk list
   each import did.
 - `shade-desk doctor` checks the tools, Desk's parts and every running site; `--dev-check <site>` also runs SHADE's
   `pnpm dev:check` there.
+- `shade-desk console <site> status|doctor|migrate|create-member|create-token|rotate-secrets [args]` runs one of SHADE's
+  console commands on the site, with `--json` where it has it: the JSON on stdout, the rest on stderr, failing when the
+  command did. `migrate` takes a snapshot first, as `shade-desk migrate` does. `create-member --password-stdin` reads
+  the password from the first line of stdin; `create-token` prints the token in its JSON only. `rotate-secrets` gives
+  the site a new `APP_SECRET`, keeping the old one as `APP_SECRET_PREVIOUS` while SHADE seals its values again, with
+  the site stopped meanwhile.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.
 
 Where all of it is kept: [Where Desk keeps its data](#where-desk-keeps-its-data). Each data folder has its own Valkey
@@ -180,8 +193,10 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `query_db` | one query, read-only (role `deskread_<site>`, a read-only transaction, 10 seconds), CSV; the columns SHADE marks secret (its `schema --secrets`) are not readable |
 | `snapshot`, `restore` | the database (`pg_dump`) and uploads, in `sites/<site>/snapshots/` |
 | `migrate`, `reset` | core's migrations, then the plugins' as the site starts again; a site set up again from empty |
+| `site_doctor` | SHADE's doctor on a site: its checks (env, secrets, Redis, migrations, last upgrade) as JSON |
 | `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), under SHADE's test lock, never beside another session's checks or browser tests |
 | `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_PLUGINS`) |
+| `site_git` | where the site's checkout stands in git, as `shade-desk git` (read only) |
 
 `restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP
 elicitation); a client that cannot ask is refused. A site's content goes through SHADE's own MCP at

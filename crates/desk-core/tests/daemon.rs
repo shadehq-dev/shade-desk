@@ -300,3 +300,58 @@ async fn the_bucket_is_reached_only_with_files_on_and_the_site_running() {
     assert!(stopped.0.contains("not running"), "{}", stopped.0);
     assert!(daemon.bucket("nosuch", String::new()).await.is_err());
 }
+
+#[tokio::test]
+async fn the_control_api_lists_a_sites_files_and_reads_its_git() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let (port, token) = control(&daemon).await;
+    let auth = [("authorization", token.as_str())];
+    let wait = Duration::from_secs(10);
+    let files = |body: serde_json::Value| async move {
+        http::request(Method::POST, port, "/sites/blog/files", &auth, Some(&body), wait)
+            .await
+            .unwrap()
+    };
+
+    let root = files(serde_json::json!({})).await;
+    assert_eq!(root.status, StatusCode::OK);
+    let root: serde_json::Value = serde_json::from_slice(&root.body).unwrap();
+    assert_eq!(root["path"], "");
+    let entries = root["entries"].as_array().unwrap();
+    assert!(entries.iter().any(|entry| entry["name"] == "apps"));
+    let shortcuts = root["shortcuts"].as_array().unwrap();
+    assert!(shortcuts.iter().any(|shortcut| shortcut["name"] == "claude"));
+    let api = files(serde_json::json!({ "path": "apps/api" })).await;
+    assert!(String::from_utf8_lossy(&api.body).contains("apps/api/package.json"));
+    let outside = files(serde_json::json!({ "path": "../home" })).await;
+    assert_eq!(outside.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The fixture's folder is no git checkout.
+    let git = http::request(Method::GET, port, "/sites/blog/git", &auth, None, wait)
+        .await
+        .unwrap();
+    assert_eq!(git.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(String::from_utf8_lossy(&git.body).contains("is not a git checkout"));
+}
+
+#[tokio::test]
+async fn console_commands_wait_for_a_set_up_site_and_the_list() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let (port, token) = control(&daemon).await;
+    let auth = [("authorization", token.as_str())];
+    let wait = Duration::from_secs(10);
+    let run = |body: serde_json::Value| async move {
+        let answer = http::request(Method::POST, port, "/sites/blog/console", &auth, Some(&body), wait)
+            .await
+            .unwrap();
+        (answer.status, String::from_utf8_lossy(&answer.body).into_owned())
+    };
+    let (status, body) = run(serde_json::json!({ "command": "install" })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.contains("not a console command Desk runs"), "{body}");
+    let (status, body) = run(serde_json::json!({ "command": "doctor" })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.contains("blog is not set up yet"), "{body}");
+}
