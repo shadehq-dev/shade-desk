@@ -6,5 +6,6 @@
   "hide": "Hide",
   "hideNamed": "Hide {name}",
   "takeOut": "Take out",
-  "takeOutNamed": "Take {name} out of the file"
+  "takeOutNamed": "Take {name} out of the file",
+  "multiline": "This value spans several lines: change it in your editor, so its line ends are kept."
 }

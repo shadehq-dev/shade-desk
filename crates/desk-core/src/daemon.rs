@@ -191,6 +191,8 @@ pub struct Daemon {
     confirmations: Mutex<HashMap<String, (Confirmation, tokio::sync::oneshot::Sender<bool>)>>,
     /// This program, which a site's `.mcp.json` starts as its MCP server (`agent::write`).
     exe: PathBuf,
+    /// Held while a site's `.env` is read, checked and written, so two saves never lose one another's change.
+    env_saves: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 /// Whether a process that answered `status` is up: the API once its health is 200; the admin and the frontend on any
@@ -226,6 +228,38 @@ fn read_env(path: &Path) -> Result<String> {
     }
 }
 
+/// What an earlier daemon may have left of a site's `.env` work when it stopped half way: the files `env --check`
+/// read, which hold secrets, and a `.env` written half.
+fn sweep_env_leftovers(home: &Home, site: &Site) -> Result<()> {
+    // Only the names Desk makes: `env-check-<hex>.env`, and `.env.<hex>.partial` (`.env.partial` before that).
+    fn hex_between(name: &str, start: &str, end: &str) -> bool {
+        name.strip_prefix(start)
+            .and_then(|rest| rest.strip_suffix(end))
+            .is_some_and(|middle| !middle.is_empty() && middle.chars().all(|c| c.is_ascii_hexdigit()))
+    }
+    /// Removes the files of `dir` (when it exists) whose name `leftover` says is one.
+    fn sweep(dir: &Path, leftover: impl Fn(&str) -> bool) -> Result<()> {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Ok(());
+        };
+        for entry in entries.flatten() {
+            if leftover(&entry.file_name().to_string_lossy()) {
+                std::fs::remove_file(entry.path()).context(format!("removing {}", entry.path().display()))?;
+            }
+        }
+        Ok(())
+    }
+    sweep(&home.site_dir(&site.name), |name| {
+        hex_between(name, "env-check-", ".env")
+    })?;
+    if let Some(env_dir) = site::env_path(site).parent() {
+        sweep(env_dir, |name| {
+            name == ".env.partial" || hex_between(name, ".env.", ".partial")
+        })?;
+    }
+    Ok(())
+}
+
 /// Where a `.env` SHADE's `env --check` reads is written for a moment: Desk's data folder, since it holds secrets, under
 /// a name of its own, so two checks at once never share one.
 fn env_check_file(home: &Home, site: &str) -> Result<PathBuf> {
@@ -255,6 +289,7 @@ impl Daemon {
         let mut states = HashMap::new();
         for site in &registry.sites {
             states.insert(site.name.clone(), Daemon::stopped(site));
+            sweep_env_leftovers(&home, site)?;
         }
         Ok(Daemon {
             postgres,
@@ -269,6 +304,7 @@ impl Daemon {
             exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("shade-desk")),
             events: tokio::sync::broadcast::channel(256).0,
             confirmations: Mutex::new(HashMap::new()),
+            env_saves: Mutex::new(HashMap::new()),
             home,
         })
     }
@@ -1081,6 +1117,14 @@ impl Daemon {
     /// copy of the file as it was beside the site's snapshots. A running site keeps its values until it starts again.
     pub async fn save_env(&self, name: &str, change: env_editor::Change) -> Result<env_editor::Saved> {
         let site = self.site(name)?;
+        let lock = self
+            .env_saves
+            .lock()
+            .expect("env saves")
+            .entry(name.to_string())
+            .or_default()
+            .clone();
+        let _saving = lock.lock().await;
         let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
         blocking(move || {
             let path = site::env_path(&site);
@@ -1095,6 +1139,13 @@ impl Daemon {
                     problems,
                     backup: None,
                 });
+            }
+            // Changed in an editor while SHADE checked it: writing now would lose that change.
+            if read_env(&path)? != before {
+                return Err(Error::new(format!(
+                    "{} changed while Desk checked it: reload it and make the change again",
+                    path.display()
+                )));
             }
             let backup = (!before.is_empty())
                 .then(|| snapshot::back_up_env(&home, &site.name, &before, env_editor::BACKUPS_KEPT))

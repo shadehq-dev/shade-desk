@@ -154,7 +154,11 @@ fn copies_of_the_env_are_kept_beside_the_snapshots_not_as_ones() {
     let dir = TempDir::new();
     let home = Home::at(dir.path());
     let paths: Vec<_> = (0..4)
-        .map(|n| snapshot::back_up_env(&home, "blog", &format!("A={n}\n"), 3).unwrap())
+        .map(|n| {
+            // A millisecond apart at least: copies made in one millisecond keep no order among themselves.
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            snapshot::back_up_env(&home, "blog", &format!("A={n}\n"), 3).unwrap()
+        })
         .collect();
     assert!(paths[0].starts_with(snapshot::env_backups_dir(&home, "blog")));
     assert!(!paths[0].exists(), "the oldest past three is dropped");

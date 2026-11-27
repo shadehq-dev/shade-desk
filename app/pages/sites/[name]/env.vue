@@ -27,6 +27,9 @@ const changed = computed(() => Object.keys(edits.value).length + removed.value.l
 const problems = computed(() => refused.value ?? env.value?.problems ?? [])
 const problemOf = (name: string) => problems.value.filter(problem => problem.name === name).map(problem => problem.message).join(' ')
 const fileProblems = computed(() => problems.value.filter(problem => !problem.name))
+// A name that says it holds a secret, as SHADE's API decides it for its own (and the daemon for a variable SHADE does
+// not list): what is added by hand is masked as a listed one is.
+const SECRET_NAME = /SECRET|KEY|TOKEN|PASSWORD|DSN|HEADERS|DATABASE_URL$|REDIS_URL$/
 const matches = (variable: EnvVariable) => {
   const text = filter.value.trim().toLowerCase()
   return !text || variable.name.toLowerCase().includes(text) || (variable.description ?? '').toLowerCase().includes(text)
@@ -36,7 +39,7 @@ const others = computed(() => [
   ...(env.value?.variables ?? []).filter(variable => variable.description === null),
   ...Object.keys(edits.value)
     .filter(name => !env.value?.variables.some(variable => variable.name === name))
-    .map(name => ({ name, description: null, secret: false, required: false, set: false, value: null, desk: false }))
+    .map(name => ({ name, description: null, secret: SECRET_NAME.test(name), required: false, set: false, value: null, multiline: false, desk: false }))
 ].filter(matches))
 
 async function load(): Promise<void> {
@@ -47,11 +50,18 @@ async function load(): Promise<void> {
     failed.value = failure(error)
   }
 }
+function hideAll(): void {
+  timers.forEach(timer => clearTimeout(timer))
+  timers.clear()
+  shown.value = {}
+}
 watch(() => props.site.name, () => {
   discard()
+  hideAll()
+  env.value = null
   void load()
 }, { immediate: true })
-onBeforeUnmount(() => timers.forEach(timer => clearTimeout(timer)))
+onBeforeUnmount(hideAll)
 
 function discard(): void {
   edits.value = {}
@@ -66,6 +76,7 @@ function valueOf(variable: EnvVariable): string {
 function edit(variable: EnvVariable, value: string): void {
   // A field reports its own value as it mounts (a password field does): that is no change.
   if (value === valueOf(variable)) return
+  refused.value = null
   removed.value = removed.value.filter(name => name !== variable.name)
   if (!variable.secret && variable.set && value === variable.value) {
     const { [variable.name]: _, ...rest } = edits.value
@@ -75,6 +86,7 @@ function edit(variable: EnvVariable, value: string): void {
   }
 }
 function takeOut(variable: EnvVariable): void {
+  refused.value = null
   const { [variable.name]: _, ...rest } = edits.value
   edits.value = rest
   if (variable.set) removed.value = [...removed.value, variable.name]
@@ -110,6 +122,7 @@ const addProblem = computed(() => {
 function add(): void {
   const name = adding.name.trim()
   if (!name || addProblem.value) return
+  refused.value = null
   removed.value = removed.value.filter(each => each !== name)
   edits.value = { ...edits.value, [name]: adding.value }
   adding.name = ''
@@ -265,7 +278,7 @@ async function save(force = false): Promise<void> {
             <UInput v-model="adding.name" autocomplete="off" spellcheck="false" class="font-mono" />
           </UFormField>
           <UFormField :label="t('pages.site.env.value')">
-            <UInput v-model="adding.value" autocomplete="off" spellcheck="false" class="font-mono" />
+            <UInput v-model="adding.value" :type="SECRET_NAME.test(adding.name.trim()) ? 'password' : 'text'" autocomplete="off" spellcheck="false" class="font-mono" />
           </UFormField>
           <UButton type="submit" size="sm" color="neutral" variant="outline" icon="i-lucide-plus" :label="t('pages.site.env.add')" :disabled="!adding.name.trim() || !!addProblem" />
         </form>

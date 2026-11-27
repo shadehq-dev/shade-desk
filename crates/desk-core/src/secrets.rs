@@ -17,7 +17,12 @@ pub fn write_private(path: &Path, contents: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let partial = path.with_extension("partial");
+    // A name of its own, so two writers of one file never share a partial one.
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let partial = path.with_file_name(format!("{name}.{}.partial", random_hex(4)?));
     {
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);

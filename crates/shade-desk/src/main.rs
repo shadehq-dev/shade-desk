@@ -688,14 +688,16 @@ async fn env_command(home: &Home, site: &str, set: Vec<String>, unset: Vec<Strin
     Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-/// One variable as `shade-desk env` lists it: a secret's value never printed.
+/// One variable as `shade-desk env` lists it: a secret's value never printed, a value on several lines shown on one,
+/// its line ends as `\n`.
 fn env_line(variable: &desk_core::env_editor::Variable) -> String {
     let value = match (&variable.value, variable.set) {
-        (Some(value), _) => value.as_str(),
-        (None, true) => "(secret, set)",
-        (None, false) => "(not set)",
+        (Some(value), _) => value.replace('\n', "\\n"),
+        (None, true) => "(secret, set)".to_string(),
+        (None, false) => "(not set)".to_string(),
     };
     let notes: Vec<&str> = [
+        (variable.multiline, "several lines"),
         (variable.required, "required"),
         (variable.desk, "set by Desk"),
         (variable.description.is_none(), "not SHADE's"),

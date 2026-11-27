@@ -37,6 +37,8 @@ pub struct Variable {
     pub set: bool,
     /// Its value in the file; never a secret's.
     pub value: Option<String>,
+    /// Its value spans several lines (a PEM key): the window shows it but leaves changing it to the editor.
+    pub multiline: bool,
     /// Desk gives the site its own value while it runs under Desk, whatever the file says.
     pub desk: bool,
 }
@@ -124,55 +126,139 @@ pub fn check_name(name: &str) -> Result<()> {
         .ok_or_else(|| Error::new(format!("\"{name}\" is not a variable's name: letters, digits and _")))
 }
 
-/// A value as a `.env` line has it, read as Node's `parseEnv` (which SHADE uses) reads it: inside its quotes, or up to
-/// a `#`, trimmed.
-pub fn read_value(raw: &str) -> String {
-    let raw = raw.trim();
-    if let Some(quote) = raw.chars().next().filter(|c| ['"', '\'', '`'].contains(c))
-        && let Some(end) = raw[1..].find(quote)
-    {
-        return raw[1..=end].to_string();
-    }
-    raw.split('#').next().unwrap_or_default().trim().to_string()
+/// One part of a `.env`, as `parse` cuts it, with the lines it was written on (without their line ends).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    /// Lines that set nothing: blank lines, comments, lines without a name and a `=`.
+    Kept(Vec<String>),
+    /// Desk's block, from its first line to its last.
+    Block(Vec<String>),
+    /// A variable, with its value as Node's `parseEnv` (which SHADE uses) reads it.
+    Variable {
+        name: String,
+        value: String,
+        /// Written as `export NAME=…`.
+        export: bool,
+        /// A `# comment` after its value, kept when the value changes.
+        comment: Option<String>,
+        lines: Vec<String>,
+    },
 }
 
-/// A value written so `read_value` reads it back the same: quoted when it holds a `#`, starts with a quote or has
-/// spaces at its ends. One line only.
-pub fn write_value(value: &str) -> Result<String> {
-    if value.contains(['\n', '\r']) {
-        return Err(Error::new("A value is one line"));
+const QUOTES: [char; 3] = ['"', '\'', '`'];
+
+/// The name a line sets, whether it has `export ` before it, and what follows its `=`.
+fn variable_start(line: &str) -> Option<(bool, &str, &str)> {
+    let line = line.trim_start();
+    if line.starts_with('#') {
+        return None;
     }
-    let plain = !value.contains('#') && !value.starts_with(['"', '\'', '`']) && value.trim() == value;
+    let (export, line) = match line.strip_prefix("export ") {
+        Some(rest) => (true, rest),
+        None => (false, line),
+    };
+    let (name, rest) = line.split_once('=')?;
+    let name = name.trim();
+    (!name.is_empty()).then_some((export, name, rest))
+}
+
+/// What follows a closing quote, kept when it is a comment (Node ignores the rest of that line).
+fn comment_of(tail: &str) -> Option<String> {
+    let tail = tail.trim();
+    tail.starts_with('#').then(|| tail.to_string())
+}
+
+/// A `.env` cut into its parts, read as Node's `parseEnv` reads it: a quoted value runs to its closing quote, on a
+/// later line too (else it is read as unquoted); `\n` inside double quotes is a line end, every other backslash is
+/// kept; an unquoted value ends at a `#`. Desk's block is one part of its own. CRLF and LF are both read.
+pub fn parse(text: &str) -> Vec<Part> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut parts = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at];
+        if line.trim() == env_file::BLOCK_START {
+            let end = (at + 1..lines.len())
+                .find(|each| lines[*each].trim() == env_file::BLOCK_END)
+                .unwrap_or(lines.len() - 1);
+            parts.push(Part::Block(
+                lines[at..=end].iter().map(|each| each.to_string()).collect(),
+            ));
+            at = end + 1;
+            continue;
+        }
+        let Some((export, name, rest)) = variable_start(line) else {
+            parts.push(Part::Kept(vec![line.to_string()]));
+            at += 1;
+            continue;
+        };
+        let raw = rest.trim_start();
+        let quoted = raw
+            .chars()
+            .next()
+            .filter(|first| QUOTES.contains(first))
+            .and_then(|quote| {
+                let after = &raw[1..];
+                if let Some(end) = after.find(quote) {
+                    return Some((quote, after[..end].to_string(), comment_of(&after[end + 1..]), at));
+                }
+                (at + 1..lines.len()).find_map(|last| {
+                    lines[last].find(quote).map(|end| {
+                        let mut value = vec![after];
+                        value.extend(&lines[at + 1..last]);
+                        value.push(&lines[last][..end]);
+                        (quote, value.join("\n"), comment_of(&lines[last][end + 1..]), last)
+                    })
+                })
+            });
+        let (value, comment, last) = match quoted {
+            Some(('"', value, comment, last)) => (value.replace("\\n", "\n"), comment, last),
+            Some((_, value, comment, last)) => (value, comment, last),
+            None => match raw.split_once('#') {
+                Some((value, comment)) => (value.trim().to_string(), Some(format!("#{comment}")), at),
+                None => (raw.trim().to_string(), None, at),
+            },
+        };
+        parts.push(Part::Variable {
+            name: name.to_string(),
+            value,
+            export,
+            comment,
+            lines: lines[at..=last].iter().map(|each| each.to_string()).collect(),
+        });
+        at = last + 1;
+    }
+    parts
+}
+
+/// A value written so `parse` (and Node) read it back the same: as it is when it can be, else in the first quotes
+/// that keep it whole (single quotes and backticks keep everything; double quotes would turn a `\n` into a line end).
+pub fn write_value(value: &str) -> Result<String> {
+    if value.contains('\r') {
+        return Err(Error::new("A value cannot hold a carriage return"));
+    }
+    let plain = !value.contains(['#', '\n']) && !value.starts_with(QUOTES) && value.trim() == value;
     if plain {
         return Ok(value.to_string());
     }
     ['\'', '`', '"']
         .into_iter()
-        .find(|quote| !value.contains(*quote))
+        .find(|quote| !value.contains(*quote) && (*quote != '"' || !value.contains("\\n")))
         .map(|quote| format!("{quote}{value}{quote}"))
-        .ok_or_else(|| Error::new("A value holding all three kinds of quote cannot be written to a .env"))
+        .ok_or_else(|| Error::new("This value holds every kind of quote, so a .env cannot hold it"))
 }
 
-/// The variable a line sets, when it sets one.
-fn line_name(line: &str) -> Option<&str> {
-    let line = line.trim_start();
-    if line.starts_with('#') {
-        return None;
-    }
-    let line = line.strip_prefix("export ").unwrap_or(line);
-    line.split_once('=').map(|(name, _)| name.trim())
-}
-
-/// The variables the file sets outside Desk's block, in order, each with its value read (the last line wins, as with
+/// The variables the file sets outside Desk's block, in order, each with its value (the last line wins, as with
 /// `parseEnv`).
 pub fn values(text: &str) -> Vec<(String, String)> {
     let mut pairs: Vec<(String, String)> = Vec::new();
-    for line in env_file::without_block(text).lines() {
-        let Some(name) = line_name(line) else { continue };
-        let value = read_value(line.split_once('=').map(|(_, value)| value).unwrap_or_default());
-        match pairs.iter_mut().find(|(known, _)| known == name) {
+    for part in parse(text) {
+        let Part::Variable { name, value, .. } = part else {
+            continue;
+        };
+        match pairs.iter_mut().find(|(known, _)| *known == name) {
             Some(pair) => pair.1 = value,
-            None => pairs.push((name.to_string(), value)),
+            None => pairs.push((name, value)),
         }
     }
     pairs
@@ -181,44 +267,42 @@ pub fn values(text: &str) -> Vec<(String, String)> {
 /// The editor's variables: SHADE's, then the file's others; `desks` are the names Desk gives its own value.
 pub fn variables(text: &str, known: &[Known], desks: &BTreeSet<String>) -> Vec<Variable> {
     let values = values(text);
-    let value_of = |name: &str| {
-        values
+    let variable = |name: &str, description: Option<String>, secret: bool, required: bool| {
+        let value = values
             .iter()
             .find(|(known, _)| known == name)
-            .map(|(_, value)| value.clone())
-    };
-    let shades = known.iter().map(|each| {
-        let value = value_of(&each.name);
+            .map(|(_, value)| value.clone());
         Variable {
-            name: each.name.clone(),
-            description: Some(each.description.clone()),
-            secret: each.secret,
-            required: each.required,
+            name: name.to_string(),
+            description,
+            secret,
+            required,
             set: value.is_some(),
-            value: value.filter(|_| !each.secret),
-            desk: desks.contains(&each.name),
+            multiline: value.as_ref().is_some_and(|value| value.contains('\n')),
+            value: value.filter(|_| !secret),
+            desk: desks.contains(name),
         }
-    });
+    };
+    let shades = known
+        .iter()
+        .map(|each| variable(&each.name, Some(each.description.clone()), each.secret, each.required));
     let others = values
         .iter()
         .filter(|(name, _)| !known.iter().any(|each| &each.name == name))
-        .map(|(name, value)| {
-            let secret = looks_secret(name);
-            Variable {
-                name: name.clone(),
-                description: None,
-                secret,
-                required: false,
-                set: true,
-                value: (!secret).then(|| value.clone()),
-                desk: desks.contains(name),
-            }
-        });
+        .map(|(name, _)| variable(name, None, looks_secret(name), false));
     shades.chain(others).collect()
 }
 
-/// `text` with `change` applied: a variable set is changed on its line (its other lines dropped) or added before
-/// Desk's block; one taken out loses its lines. Comments, blank lines and Desk's block stay.
+/// A variable's line as Desk writes it, keeping its `export` and its comment.
+fn variable_line(name: &str, value: &str, export: bool, comment: Option<&str>) -> Result<String> {
+    let export = if export { "export " } else { "" };
+    let comment = comment.map(|comment| format!(" {comment}")).unwrap_or_default();
+    Ok(format!("{export}{name}={}{comment}", write_value(value)?))
+}
+
+/// `text` with `change` applied: a variable set is changed where it is (its later lines dropped), keeping its `export`
+/// and comment; a new one goes after the file's last variable, or before Desk's block in a file with none; one taken
+/// out loses its lines. Everything else, Desk's block too, stays where it is, with the file's own line ends.
 pub fn apply(text: &str, change: &Change) -> Result<String> {
     for name in change.set.keys().chain(&change.unset) {
         check_name(name)?;
@@ -226,31 +310,49 @@ pub fn apply(text: &str, change: &Change) -> Result<String> {
     if let Some(name) = change.set.keys().find(|name| change.unset.contains(name)) {
         return Err(Error::new(format!("{name} is both set and taken out")));
     }
-    let block = env_file::block(text);
     let mut written = BTreeSet::new();
-    let mut lines = Vec::new();
-    for line in env_file::without_block(text).lines() {
-        match line_name(line) {
-            Some(name) if change.unset.iter().any(|unset| unset == name) => {}
-            Some(name) if change.set.contains_key(name) => {
-                if written.insert(name.to_string()) {
-                    lines.push(format!("{name}={}", write_value(&change.set[name])?));
+    let mut lines: Vec<String> = Vec::new();
+    let (mut after_variables, mut block) = (None, None);
+    for part in parse(text) {
+        match part {
+            Part::Kept(kept) => lines.extend(kept),
+            Part::Block(kept) => {
+                block.get_or_insert(lines.len());
+                lines.extend(kept);
+            }
+            Part::Variable { name, .. } if change.unset.contains(&name) => {}
+            Part::Variable {
+                name, export, comment, ..
+            } if change.set.contains_key(&name) => {
+                if written.insert(name.clone()) {
+                    lines.push(variable_line(&name, &change.set[&name], export, comment.as_deref())?);
+                    after_variables = Some(lines.len());
                 }
             }
-            _ => lines.push(line.to_string()),
+            Part::Variable { lines: kept, .. } => {
+                lines.extend(kept);
+                after_variables = Some(lines.len());
+            }
         }
     }
-    for (name, value) in change.set.iter().filter(|(name, _)| !written.contains(*name)) {
-        lines.push(format!("{name}={}", write_value(value)?));
-    }
-    let mut rest = lines.join("\n");
-    if !rest.is_empty() {
-        rest.push('\n');
-    }
-    Ok(match block {
-        Some(block) => env_file::with_block(&rest, &block),
-        None => rest,
-    })
+    let mut added = change
+        .set
+        .iter()
+        .filter(|(name, _)| !written.contains(*name))
+        .map(|(name, value)| variable_line(name, value, false, None))
+        .collect::<Result<Vec<_>>>()?;
+    let at = match (after_variables, block) {
+        (Some(at), _) => at,
+        (None, Some(at)) => {
+            if !added.is_empty() {
+                added.push(String::new());
+            }
+            at
+        }
+        (None, None) => lines.len(),
+    };
+    lines.splice(at..at, added);
+    Ok(env_file::with_line_ends(text, &lines))
 }
 
 /// The file's text with Desk's values in place of its own, for `env --check`: SHADE's API reads its environment

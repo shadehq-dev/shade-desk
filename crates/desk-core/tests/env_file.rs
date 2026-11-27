@@ -54,3 +54,13 @@ fn desks_block_is_read_alone() {
     );
     assert_eq!(desk_core::env_file::block("A=1\n"), None);
 }
+
+#[test]
+fn the_block_is_replaced_where_it_is_with_the_files_line_ends() {
+    let middle = format!("A=1\r\n{BLOCK_START}\r\n# old\r\n{BLOCK_END}\r\nB=2\r\n");
+    assert_eq!(
+        with_block(&middle, &["# new".to_string()]),
+        format!("A=1\r\n{BLOCK_START}\r\n# new\r\n{BLOCK_END}\r\nB=2\r\n")
+    );
+    assert_eq!(desk_core::env_file::without_block(&middle), "A=1\r\nB=2\r\n");
+}

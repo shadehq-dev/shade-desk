@@ -17,6 +17,8 @@ pub struct EnvVariable {
     pub set: bool,
     /// Its value; never a secret's (`env_value` asks for one).
     pub value: Option<String>,
+    /// Its value spans several lines (a PEM key): shown, but changed in the developer's editor.
+    pub multiline: bool,
     /// Desk gives the site its own value while it runs under Desk.
     pub desk: bool,
 }
@@ -73,6 +75,7 @@ impl From<env_editor::Env> for SiteEnv {
                     required: variable.required,
                     set: variable.set,
                     value: variable.value,
+                    multiline: variable.multiline,
                     desk: variable.desk,
                 })
                 .collect(),

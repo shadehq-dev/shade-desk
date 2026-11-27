@@ -250,6 +250,8 @@ export type EnvVariable = {
 	set: boolean,
 	/**  Its value; never a secret's (`env_value` asks for one). */
 	value: string | null,
+	/**  Its value spans several lines (a PEM key): shown, but changed in the developer's editor. */
+	multiline: boolean,
 	/**  Desk gives the site its own value while it runs under Desk. */
 	desk: boolean,
 };

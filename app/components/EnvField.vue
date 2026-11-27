@@ -2,7 +2,8 @@
 import type { EnvVariable } from '~/bindings'
 
 // One variable's field in the .env editor: its value to edit, a secret's as a password field with Show (its value from
-// the daemon, hidden again after a few seconds), and Take out for a variable the file sets.
+// the daemon, hidden again after a few seconds), and Take out for a variable the file sets. A value on several lines (a
+// PEM key) is shown as it is, with a note to change it in an editor: one line of input would lose its line ends.
 const props = defineProps<{
   id: string
   variable: EnvVariable
@@ -18,12 +19,20 @@ const placeholder = computed(() => {
   if (!props.isSet) return t('EnvField.notSet')
   return props.variable.secret && !props.edited ? t('EnvField.secretSet') : ''
 })
+const readOnly = computed(() => props.variable.multiline && props.isSet && !props.edited)
 </script>
 
 <template>
   <div class="flex flex-wrap items-center gap-2">
+    <pre
+      v-if="readOnly"
+      :id="id"
+      tabindex="0"
+      class="min-w-0 flex-1 overflow-x-auto rounded-sm border border-default px-2 py-1 font-mono text-label"
+      aria-live="polite"
+    >{{ variable.secret ? (shown ?? '••••••••') : value }}</pre>
     <code
-      v-if="shown !== null && !edited"
+      v-else-if="shown !== null && !edited"
       :id="id"
       class="min-w-0 flex-1 overflow-x-auto rounded-sm border border-default px-2 py-1 font-mono text-label"
       aria-live="polite"
@@ -59,5 +68,8 @@ const placeholder = computed(() => {
       :aria-label="t('EnvField.takeOutNamed', { name: variable.name })"
       @click="emit('takeOut')"
     />
+    <p v-if="readOnly" class="w-full text-ui text-muted">
+      {{ t('EnvField.multiline') }}
+    </p>
   </div>
 </template>
