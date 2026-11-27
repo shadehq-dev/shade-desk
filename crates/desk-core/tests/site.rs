@@ -486,3 +486,45 @@ fn shades_status_says_what_is_not_well() {
          worker: no heartbeat since 2026-11-26T11:57:00.000Z; plugins: Not read: the database did not answer."
     );
 }
+
+#[test]
+fn a_rotation_keeps_the_previous_secret_until_it_ends() {
+    let dir = TempDir::new();
+    let (home, site) = workspace_site(dir.path());
+    let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
+    let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    let before = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    assert!(!env(&before.api(), "APP_SECRET").is_empty());
+    assert!(!before.api().env.iter().any(|(key, _)| key == "APP_SECRET_PREVIOUS"));
+
+    stored.begin_rotation().unwrap();
+    assert!(stored.rotating());
+    let during = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    assert_ne!(during.app_secret, before.app_secret);
+    assert_eq!(env(&during.api(), "APP_SECRET_PREVIOUS"), before.app_secret);
+
+    // Unfinished, it is tried again with the same two.
+    stored.begin_rotation().unwrap();
+    let again = Values::new(
+        &home,
+        &site,
+        &postgres,
+        &valkey,
+        &mut Stored::load(&home, &site.name).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(again.app_secret, during.app_secret);
+
+    stored.end_rotation().unwrap();
+    let after = Values::new(
+        &home,
+        &site,
+        &postgres,
+        &valkey,
+        &mut Stored::load(&home, &site.name).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(after.app_secret, during.app_secret);
+    assert!(!after.api().env.iter().any(|(key, _)| key == "APP_SECRET_PREVIOUS"));
+}

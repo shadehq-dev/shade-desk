@@ -28,11 +28,14 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   running its plugins' services.
 - `shade-desk doctor` checks the tools Desk needs, its own parts and every running site, and says what to do about
   each problem.
+- `shade-desk console <site> <command>` runs SHADE's `status`, `doctor`, `migrate`, `create-member`, `create-token` and
+  `rotate-secrets` on a site, with their JSON on stdout.
 
 ### The app
 
 - A window for the same daemon: the sites with their state, and each site's overview, logs (followed live and
-  searchable), database (one read-only query), snapshots, plugins and services. New site, adding a folder, removing a
+  searchable), database (one read-only query), snapshots, plugins, services and console: SHADE's doctor as Health (with Apply
+  migrations beside a failed migrations check) and its console commands as buttons, a token made there shown once. New site, adding a folder, removing a
   site with or without its data, and opening its folder in your editor.
 - A tray icon to open, start and stop sites; closing the window keeps the app in the tray. A command palette
   (Ctrl+K), light and dark, and SHADE's design language.
@@ -45,7 +48,7 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 ### Agents
 
 - `shade-desk mcp` is an MCP server for coding agents: the sites, their status and logs, a read-only database query
-  (every column but those SHADE marks secret), snapshots, migrations, tests under SHADE's test lock, and linking a
-  plugin folder. Restoring, migrating and resetting ask you to type the site's name first.
+  (every column but those SHADE marks secret), snapshots, migrations, tests under SHADE's test lock, SHADE's doctor
+  and linking a plugin folder. Restoring, migrating and resetting ask you to type the site's name first.
 - Each site gets a `.mcp.json` and a section in its `CLAUDE.local.md`, both kept out of git; the tracked `CLAUDE.md` is
   never touched.

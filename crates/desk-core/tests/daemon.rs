@@ -285,3 +285,24 @@ async fn an_agents_action_waits_for_the_app_and_its_typed_name() {
     assert!(late.0.contains("no one confirmed"), "{late}");
     assert!(daemon.answer("nope", Some("blog")).is_err());
 }
+
+#[tokio::test]
+async fn console_commands_wait_for_a_set_up_site_and_the_list() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let (port, token) = control(&daemon).await;
+    let auth = [("authorization", token.as_str())];
+    let wait = Duration::from_secs(10);
+    let run = |body: serde_json::Value| async move {
+        let answer = http::request(Method::POST, port, "/sites/blog/console", &auth, Some(&body), wait)
+            .await
+            .unwrap();
+        (answer.status, String::from_utf8_lossy(&answer.body).into_owned())
+    };
+    let (status, body) = run(serde_json::json!({ "command": "install" })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.contains("not a console command Desk runs"), "{body}");
+    let (status, body) = run(serde_json::json!({ "command": "doctor" })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.contains("blog is not set up yet"), "{body}");
+}

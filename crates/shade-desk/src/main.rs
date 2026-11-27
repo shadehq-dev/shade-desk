@@ -114,6 +114,17 @@ enum Command {
         #[arg(value_parser = ["admin"])]
         part: Option<String>,
     },
+    /// One of SHADE's console commands on a site, with --json where it has it: status, doctor, migrate (after a
+    /// snapshot), create-member, create-token or rotate-secrets (a new APP_SECRET, everything sealed again with it).
+    /// With --password-stdin, create-member's password is read from the first line of stdin.
+    Console {
+        site: String,
+        #[arg(value_parser = desk_core::console::COMMANDS)]
+        command: String,
+        /// The command's own arguments (create-token --email … --kind … --name …).
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Checks what Desk needs and whether its parts and sites answer.
     Doctor {
         /// Also runs SHADE's own `pnpm dev:check` in this site's SHADE folder (it uses ports 3000 and 4000 and the
@@ -391,6 +402,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             browser::open(&url)?;
             println!("{url}");
         }
+        Command::Console { site, command, args } => return console_command(&home, &site, command, args).await,
         Command::Doctor { dev_check } => return doctor_command(&home, dev_check).await,
         Command::Psql { site, url, args } => return psql(&home, &site, url, &args),
         Command::Mcp { site } => mcp::serve(home, site).await?,
@@ -424,6 +436,35 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         },
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `shade-desk console`: the command's JSON on stdout, what else it said on stderr; it fails when the command did.
+async fn console_command(home: &Home, site: &str, command: String, mut args: Vec<String>) -> Result<ExitCode> {
+    let input = if let Some(at) = args.iter().position(|arg| arg == "--password-stdin") {
+        args.remove(at);
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        Some(line.trim_end_matches(['\r', '\n']).to_string())
+    } else {
+        None
+    };
+    if command == "rotate-secrets" {
+        println!("Rotating {site}'s APP_SECRET (a running site stops for it and starts again)…");
+    }
+    let body = serde_json::to_value(desk_core::console::Request { command, args, input })?;
+    let value = client::call(home, Method::POST, &format!("/sites/{site}/console"), Some(&body)).await?;
+    let answer: desk_core::console::Answer = serde_json::from_value(value)?;
+    if !answer.said.is_empty() {
+        eprintln!("{}", answer.said);
+    }
+    if let Some(json) = &answer.json {
+        println!("{}", serde_json::to_string_pretty(json)?);
+    }
+    Ok(if answer.ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCode> {

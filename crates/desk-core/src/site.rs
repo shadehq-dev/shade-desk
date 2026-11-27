@@ -26,6 +26,8 @@ const PASSWORD_LINE: &str = "# Admin password: ";
 /// The keys of `site.env`.
 const DATABASE_PASSWORD: &str = "DATABASE_PASSWORD";
 const APP_SECRET: &str = "APP_SECRET";
+/// The `APP_SECRET` before a rotation, kept until SHADE has sealed everything again with the new one.
+const APP_SECRET_PREVIOUS: &str = "APP_SECRET_PREVIOUS";
 const SETUP: &str = "SETUP";
 const BUILD_TOKEN: &str = "SHADE_API_TOKEN";
 const SEEDED: &str = "SEEDED";
@@ -160,6 +162,27 @@ impl Stored {
     pub fn build_token(&self) -> Option<&str> {
         self.get(BUILD_TOKEN)
     }
+
+    /// A new `APP_SECRET`, the one it replaces kept as `APP_SECRET_PREVIOUS`; when a rotation is still unfinished, the
+    /// secrets stay as they are, so it is tried again with the same two.
+    pub fn begin_rotation(&mut self) -> Result<()> {
+        if self.get(APP_SECRET_PREVIOUS).is_some() {
+            return Ok(());
+        }
+        let current = self.get_or_generate(APP_SECRET, 48)?;
+        self.set(APP_SECRET_PREVIOUS, &current)?;
+        self.set(APP_SECRET, &secrets::random_hex(48)?)
+    }
+
+    /// SHADE sealed everything again with the new `APP_SECRET`: the previous one goes.
+    pub fn end_rotation(&mut self) -> Result<()> {
+        self.unset(APP_SECRET_PREVIOUS)
+    }
+
+    /// Whether a rotation is unfinished.
+    pub fn rotating(&self) -> bool {
+        self.get(APP_SECRET_PREVIOUS).is_some()
+    }
 }
 
 /// Everything a site's processes and setup need to know.
@@ -171,6 +194,8 @@ pub struct Values {
     pub database_url: String,
     pub redis_url: String,
     pub app_secret: String,
+    /// The `APP_SECRET` before a rotation, while one is unfinished.
+    app_secret_previous: Option<String>,
     pub dev_plugins: String,
     /// What the site's services add to SHADE's environment (`services_env`).
     services_env: Vec<(String, String)>,
@@ -191,6 +216,7 @@ impl Values {
             database_url: postgres.url(&database_name(&site.name), &database_password),
             redis_url: valkey.url(site.slot)?,
             app_secret,
+            app_secret_previous: stored.get(APP_SECRET_PREVIOUS).map(str::to_string),
             dev_plugins: dev_plugins(site)?,
             services_env: services_env(home, site, stored)?,
             uploads: uploads_dir(home, &site.name),
@@ -228,6 +254,9 @@ impl Values {
                 ]
                 .map(|(name, value)| (name.to_string(), value)),
             );
+        }
+        if let Some(previous) = &self.app_secret_previous {
+            env.push(("APP_SECRET_PREVIOUS".to_string(), previous.clone()));
         }
         env.extend(self.services_env.iter().cloned());
         env
@@ -394,6 +423,37 @@ impl Values {
             .args(["--email", ADMIN_EMAIL, "--kind", "build"])
             .args(["--name", "Shade Desk frontend", "--json"]);
         self.run_secret_step("the frontend's build token (create-token)", &mut command)
+    }
+
+    /// One of the console commands Desk runs for the developer (`console::COMMANDS`), with `input` on its stdin; what
+    /// it said is read, never logged (a token may be in it). Blocking.
+    pub fn run_console(&self, request: &crate::console::Request) -> Result<crate::console::Answer> {
+        crate::console::check(request)?;
+        let mut command = self.console(&request.command)?;
+        command
+            .args(crate::console::args(request))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let what = format!("SHADE's {}", request.command);
+        let mut child = command
+            .spawn()
+            .map_err(|error| Error::new(format!("{what}: {error}")))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            if let Some(input) = &request.input {
+                writeln!(stdin, "{input}").map_err(|error| Error::new(format!("{what}: {error}")))?;
+            }
+        }
+        let out = child
+            .wait_with_output()
+            .map_err(|error| Error::new(format!("{what}: {error}")))?;
+        Ok(crate::console::answer(
+            &request.command,
+            out.status.success(),
+            &String::from_utf8_lossy(&out.stdout),
+            &String::from_utf8_lossy(&out.stderr),
+        ))
     }
 
     /// The site's admin, made with SHADE's `create-admin --json`, the password on stdin.
