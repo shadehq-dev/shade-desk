@@ -5,6 +5,7 @@
 use crate::{Error, Result, command};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::time::Duration;
 
 /// At most this many uncommitted paths in one answer; `uncommitted` counts them all.
 pub const MAX_CHANGES: usize = 200;
@@ -45,8 +46,14 @@ pub struct Submodule {
     pub pinned: Option<String>,
 }
 
+/// How long one git command may take before it is stopped: a status of a large checkout on a slow disk is seconds,
+/// one waiting on a lock or a network file system is stopped rather than holding the request.
+pub const LIMIT: Duration = Duration::from_secs(30);
+
 fn git(folder: &Path, args: &[&str], what: &str) -> Result<String> {
-    command::output(command::quiet("git").arg("-C").arg(folder).args(args), what)
+    let mut command = command::quiet("git");
+    command.arg("-C").arg(folder).args(args);
+    command::finish(Ok(command::output_within(&mut command, Vec::new(), LIMIT, what)?), what)
 }
 
 fn short(commit: &str) -> String {

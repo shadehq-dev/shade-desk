@@ -70,6 +70,37 @@ fn lists_one_folder_folders_first_without_what_git_ignores() {
 }
 
 #[test]
+fn a_folder_of_thousands_of_ignored_entries_lists() {
+    // git answers each ignored path while it is still being sent the rest: with thousands, both pipes fill up unless
+    // the answer is read meanwhile.
+    let dir = TempDir::new();
+    let root = dir.path();
+    git(root, &["init", "-q"]);
+    std::fs::write(
+        root.join(".gitignore"),
+        "*.log
+",
+    )
+    .unwrap();
+    let logs = root.join("logs");
+    std::fs::create_dir(&logs).unwrap();
+    for index in 0..6000 {
+        std::fs::write(
+            logs.join(format!("a-rather-long-name-for-an-ignored-file-{index:05}.log")),
+            "",
+        )
+        .unwrap();
+    }
+    let started = std::time::Instant::now();
+    let (entries, cut) = list(root, "logs", true).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(25));
+    assert!(cut);
+    assert_eq!(entries.len(), desk_core::files::MAX_ENTRIES);
+    assert!(entries.iter().all(|entry| entry.ignored));
+    assert!(list(root, "logs", false).unwrap().0.is_empty());
+}
+
+#[test]
 fn a_folder_that_is_no_git_checkout_still_lists() {
     let dir = TempDir::new();
     fixtures::write(dir.path(), "plugin.ts", "");

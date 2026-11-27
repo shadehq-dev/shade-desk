@@ -6,9 +6,8 @@ use crate::layout::Kind;
 use crate::registry::Site;
 use crate::{Error, Result, command};
 use serde::{Deserialize, Serialize};
-use std::io::Write;
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
-use std::process::Stdio;
 
 /// At most this many entries of one folder in one answer.
 pub const MAX_ENTRIES: usize = 1000;
@@ -119,33 +118,30 @@ pub fn list(root: &Path, relative: &str, all: bool) -> Result<(Vec<Entry>, bool)
     Ok((entries, cut))
 }
 
-/// Which of `entries` git ignores (`git check-ignore`); none when `root` is no git checkout.
-fn ignored_by_git(root: &Path, entries: &[Entry]) -> Result<Vec<String>> {
+/// Which of `entries` git ignores (`git check-ignore`); none when `root` is no git checkout. The paths go to git's
+/// stdin while its answer is read, so a folder with thousands of ignored entries does not fill the pipe both wait on.
+fn ignored_by_git(root: &Path, entries: &[Entry]) -> Result<HashSet<String>> {
     if entries.is_empty() {
-        return Ok(Vec::new());
+        return Ok(HashSet::new());
     }
-    let mut child = command::quiet("git")
-        .arg("-C")
-        .arg(root)
-        .args(["check-ignore", "--stdin", "-z"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| Error::new(format!("asking git what it ignores: {error}")))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        for entry in entries {
-            // A folder as `name/`, so a rule meant for folders only (`dist/`) matches it.
-            let path = if entry.folder {
-                format!("{}/", entry.path)
-            } else {
-                entry.path.clone()
-            };
-            stdin.write_all(path.as_bytes())?;
-            stdin.write_all(b"\0")?;
+    let mut input = Vec::new();
+    for entry in entries {
+        // A folder as `name/`, so a rule meant for folders only (`dist/`) matches it.
+        input.extend_from_slice(entry.path.as_bytes());
+        if entry.folder {
+            input.push(b'/');
         }
+        input.push(0);
     }
-    let output = child.wait_with_output()?;
+    let output = command::output_within(
+        command::quiet("git")
+            .arg("-C")
+            .arg(root)
+            .args(["check-ignore", "--stdin", "-z"]),
+        input,
+        crate::git::LIMIT,
+        "asking git what it ignores",
+    )?;
     // 0: some are ignored; 1: none; 128: not a git checkout (nothing is ignored then).
     match output.status.code() {
         Some(0) => Ok(String::from_utf8_lossy(&output.stdout)
@@ -153,7 +149,7 @@ fn ignored_by_git(root: &Path, entries: &[Entry]) -> Result<Vec<String>> {
             .filter(|path| !path.is_empty())
             .map(|path| path.trim_end_matches('/').to_string())
             .collect()),
-        Some(1 | 128) => Ok(Vec::new()),
+        Some(1 | 128) => Ok(HashSet::new()),
         _ => Err(Error::new(format!(
             "asking git what it ignores failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
