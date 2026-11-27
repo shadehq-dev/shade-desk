@@ -752,17 +752,22 @@ async fn plugins_command(home: &Home, site: &str, action: Option<PluginAction>) 
         }
         Some(PluginAction::New { name, folder }) => {
             let body = serde_json::json!({ "name": name, "parent": whole(folder)? });
-            let made = client::call(home, Method::POST, &format!("/sites/{site}/plugins/new"), Some(&body)).await?;
-            println!(
-                "Made {} and linked it to {site}.",
-                made["folder"].as_str().unwrap_or_default()
-            );
+            let value = client::call(home, Method::POST, &format!("/sites/{site}/plugins/new"), Some(&body)).await?;
+            let made: desk_core::plugin_dev::Made = serde_json::from_value(value)?;
+            println!("Made {} and linked it to {site}.", made.folder.display());
+            if let Some(said) = &made.install_error {
+                eprintln!("pnpm install failed there; run it again in that folder:\n{said}");
+            }
         }
         None => {}
     }
-    let value = client::call(home, Method::GET, &format!("/sites/{site}/plugins"), None).await?;
+    let value = client::call(home, Method::GET, &format!("/sites/{site}/plugins?fresh=true"), None).await?;
     let plugins: desk_core::plugin_dev::Plugins = serde_json::from_value(value)?;
     let mut ok = true;
+    if let Some(error) = &plugins.check_error {
+        ok = false;
+        eprintln!("SHADE's plugin check gave no answer, so the linked plugins are not checked: {error}");
+    }
     for (title, list) in [("Own", &plugins.own), ("Linked", &plugins.linked)] {
         if list.is_empty() {
             continue;

@@ -245,27 +245,25 @@ commands! {
     }
     /// A site's own plugins and the folders linked to it, each with whether SHADE loaded it and when the API last
     /// started again for a change in it; the linked ones checked by SHADE's `plugin check`.
-    fn plugins(desk, site: String) -> Plugins {
+    /// SHADE's check is kept until the site starts again; `fresh` asks it again.
+    fn plugins(desk, site: String, fresh: bool) -> Plugins {
         let site = self::site(&desk, &site)?;
-        let answer = desk.link.call(Method::GET, &format!("/sites/{}/plugins", site.name), None).await?;
+        let answer = desk.link.call(Method::GET, &format!("/sites/{}/plugins?fresh={fresh}", site.name), None).await?;
         serde_json::from_value::<desk_core::plugin_dev::Plugins>(answer).map(Into::into).map_err(|error| error.to_string())
     }
     /// A new plugin named `name` (kebab-case) from the plugin SDK's template, in `shade-plugin-<name>` inside the
-    /// folder `parent`, linked to the site. Returns its folder.
-    fn new_plugin(desk, site: String, name: String, parent: String) -> String {
+    /// folder `parent`, linked to the site: its folder, and what pnpm said when its install failed.
+    fn new_plugin(desk, site: String, name: String, parent: String) -> crate::plugins::NewPlugin {
         let site = self::site(&desk, &site)?;
         desk_core::plugin_dev::check_name(&name).map_err(|error| error.to_string())?;
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/plugins/new", site.name), Some(&serde_json::json!({ "name": name, "parent": parent }))).await?;
-        answer.get("folder").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no folder.".to_string())
+        serde_json::from_value::<desk_core::plugin_dev::Made>(answer).map(Into::into).map_err(|error| error.to_string())
     }
     /// Opens a file of a plugin folder linked to a site in an editor of `editors`, at a line when one is given (the
     /// folder itself as a project for an empty `file`). Only a folder the site has linked, and only inside it.
     fn open_plugin_file(desk, site: String, folder: String, file: String, editor: String, line: Option<u32>) -> () {
         let site = self::site(&desk, &site)?;
-        let registry = desk_core::registry::Registry::load(&desk.link.home().sites_file()).map_err(|error| error.to_string())?;
-        let linked = registry.get(&site.name).map_err(|error| error.to_string())?.plugins.clone();
-        let folder = linked.into_iter().find(|linked| linked.as_path() == std::path::Path::new(&folder)).ok_or_else(|| format!("{folder} is not linked to {}.", site.name))?;
-        let path = desk_core::files::resolve(&folder, &file).map_err(|error| error.to_string())?;
+        let path = crate::plugins::linked_file(desk.link.home(), &site.name, &folder, &file)?;
         if path.is_dir() {
             crate::editor::open_folder(&editor, &path)
         } else {

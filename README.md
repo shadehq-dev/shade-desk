@@ -187,7 +187,9 @@ shade-desk list
   `link <folder>` and `unlink <folder>` load a plugin folder of yours into the site or take it out (a running site
   starts again); `new <name> <folder>` makes a plugin with the plugin SDK's template (`shade-plugin init`) in
   `<folder>/shade-plugin-<name>`, points its SDK at the site's SHADE checkout (`link:`, since the SDK is not on npm and
-  SHADE gives its own only to installed packages), runs `pnpm install` there and links it.
+  SHADE gives its own only to installed packages), runs `pnpm install` there and links it; a failed install is said,
+  and the plugin is linked all the same. The window keeps SHADE's check until the site starts again (*Check again*
+  asks anew); the command always asks.
 - `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on the site: unit tests (vitest) by
   default, all of them, the files given, or with `--affected` what the checkout's changes reach (SHADE's
   `test:affected` and `test:e2e:affected`). The output follows; Ctrl+C stops following and the run goes on, until

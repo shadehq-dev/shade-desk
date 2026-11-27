@@ -474,8 +474,9 @@ impl Values {
 
     /// A new plugin named `name` written to `folder` (which must not exist yet) by the template of the plugin SDK in
     /// the site's SHADE checkout (`shade-plugin init`), with that SDK as its own (`plugin_dev::with_sdk`) and its
-    /// dependencies installed. Blocking.
-    pub fn new_plugin(&self, name: &str, folder: &Path) -> Result<()> {
+    /// dependencies installed. The plugin is made even when the install fails: what pnpm said comes back, for the
+    /// developer to install it again themselves. Blocking.
+    pub fn new_plugin(&self, name: &str, folder: &Path) -> Result<Option<String>> {
         crate::plugin_dev::check_name(name)?;
         let sdk = self.shade_dir.join("shade/plugin-sdk");
         let script = sdk.join("bin/shade-plugin.mjs");
@@ -506,15 +507,16 @@ impl Values {
         let mut install = crate::command::pnpm();
         install.arg("install").current_dir(folder);
         let limit = std::time::Duration::from_secs(5 * 60);
-        let out = crate::command::output_within(&mut install, Vec::new(), limit, "pnpm install in the new plugin")?;
-        if !out.status.success() {
-            return Err(Error::new(format!(
-                "{} is made, but pnpm install failed there: {}",
-                folder.display(),
-                String::from_utf8_lossy(&out.stderr).trim()
-            )));
-        }
-        Ok(())
+        Ok(
+            match crate::command::output_within(&mut install, Vec::new(), limit, "pnpm install in the new plugin") {
+                Ok(out) if out.status.success() => None,
+                Ok(out) => {
+                    let said = [out.stderr, out.stdout].map(|said| String::from_utf8_lossy(&said).trim().to_string());
+                    Some(said.into_iter().find(|said| !said.is_empty()).unwrap_or_default())
+                }
+                Err(error) => Some(error.0),
+            },
+        )
     }
 
     /// The variables SHADE's API reads, from its `env --json` (it prints no value). Blocking.

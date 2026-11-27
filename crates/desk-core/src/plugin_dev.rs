@@ -32,6 +32,14 @@ pub struct Problem {
     pub line: Option<u32>,
 }
 
+/// A plugin Desk made: its folder, and what pnpm said when installing its dependencies failed (it is linked all the
+/// same, for the developer to install it again).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Made {
+    pub folder: PathBuf,
+    pub install_error: Option<String>,
+}
+
 /// When the API last started again for a change in a plugin's folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Build {
@@ -67,6 +75,16 @@ pub struct Plugins {
     pub own: Vec<Plugin>,
     /// Folders of the developer's linked to the site.
     pub linked: Vec<Plugin>,
+    /// Why SHADE's check gave no answer (an older SHADE, a time limit): the linked plugins are listed unchecked.
+    #[serde(default)]
+    pub check_error: Option<String>,
+}
+
+/// What SHADE's check said of a site's linked folders, kept until the site starts again or its folders change.
+#[derive(Debug, Clone)]
+pub struct Checks {
+    pub folders: Vec<PathBuf>,
+    pub answer: std::result::Result<Vec<Checked>, String>,
 }
 
 /// What `plugin check --json` printed.
@@ -105,10 +123,23 @@ const SDK_PACKAGE: &str = "\"@shadestack/plugin-sdk\": \"";
 /// (`link:`): the SDK is not on npm yet, and SHADE gives its own SDK only to installed packages, so a plugin in a folder
 /// of its own needs it in its `node_modules`.
 pub fn with_sdk(package_json: &str, sdk: &Path) -> Result<String> {
-    let start = package_json
-        .find(SDK_PACKAGE)
-        .map(|at| at + SDK_PACKAGE.len())
-        .ok_or_else(|| Error::new("The new plugin's package.json names no @shadestack/plugin-sdk"))?;
+    // Read as JSON first, so the SDK changed is the one under `dependencies`; then changed in the text, so the file
+    // keeps its order and layout (serde_json would sort its keys).
+    let parsed: serde_json::Value = serde_json::from_str(package_json)
+        .map_err(|error| Error::new(format!("The new plugin's package.json is no JSON: {error}")))?;
+    if parsed["dependencies"]["@shadestack/plugin-sdk"].as_str().is_none() {
+        return Err(Error::new(
+            "The new plugin's package.json names no @shadestack/plugin-sdk in its dependencies",
+        ));
+    }
+    let after = package_json
+        .find("\"dependencies\"")
+        .ok_or_else(|| Error::new("The new plugin's package.json has no dependencies"))?;
+    let start = after
+        + package_json[after..]
+            .find(SDK_PACKAGE)
+            .map(|at| at + SDK_PACKAGE.len())
+            .ok_or_else(|| Error::new("The new plugin's package.json names no @shadestack/plugin-sdk"))?;
     let end = start
         + package_json[start..]
             .find('"')
@@ -117,10 +148,23 @@ pub fn with_sdk(package_json: &str, sdk: &Path) -> Result<String> {
     Ok(format!("{}link:{sdk}{}", &package_json[..start], &package_json[end..]))
 }
 
+/// A path as two ways of writing it compare: `/` between its parts, none at its end, no `file:///`.
+fn normal(path: &str) -> String {
+    path.strip_prefix("file:///")
+        .unwrap_or(path)
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_string()
+}
+
+/// Whether `path` (as SHADE printed it) is `folder`, whichever slashes and case of letters each is written with.
+pub fn same_folder(path: &str, folder: &Path) -> bool {
+    normal(path).eq_ignore_ascii_case(&normal(&folder.to_string_lossy()))
+}
+
 /// `path` from `folder`, with `/` between its parts, when it lies inside it (either slash, any case of the drive).
 fn inside(path: &str, folder: &Path) -> Option<String> {
-    let normal = |text: &str| text.replace('\\', "/").trim_end_matches('/').to_string();
-    let path = normal(path.strip_prefix("file:///").unwrap_or(path));
+    let path = normal(path);
     let folder = normal(&folder.to_string_lossy());
     let rest = path
         .get(..folder.len())

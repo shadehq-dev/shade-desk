@@ -12,10 +12,11 @@ const busy = ref(false)
 const toast = useToast()
 const { editor } = useEditor()
 
-async function load(): Promise<void> {
+/** The plugins, with SHADE's check kept since the site last started; `fresh` asks SHADE again. */
+async function load(fresh = false): Promise<void> {
   loading.value = true
   try {
-    plugins.value = await desk.plugins(props.site.name)
+    plugins.value = await desk.plugins(props.site.name, fresh)
   } catch (error) {
     toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.plugins.failed'), description: failure(error) })
   } finally {
@@ -50,17 +51,20 @@ async function link(): Promise<void> {
 }
 
 // A new plugin: its name, then the folder its own folder (shade-plugin-<name>) goes in.
+// As the daemon takes it (`plugin_dev::check_name`).
 const NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+const NAME_LENGTH = 40
 const making = reactive({ open: false, name: '' })
-const nameProblem = computed(() => making.name && !NAME.test(making.name) ? t('pages.site.plugins.badName') : null)
+const nameProblem = computed(() => making.name && (!NAME.test(making.name) || making.name.length > NAME_LENGTH) ? t('pages.site.plugins.badName', { length: NAME_LENGTH }) : null)
 async function make(): Promise<void> {
   if (!making.name || nameProblem.value) return
   const parent = await pickFolder(t('pages.site.plugins.pickParent', { name: `shade-plugin-${making.name}` }))
   if (!parent) return
   busy.value = true
   try {
-    const folder = await desk.newPlugin(props.site.name, making.name, parent)
-    toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('pages.site.plugins.made', { name: making.name }), description: folder })
+    const made = await desk.newPlugin(props.site.name, making.name, parent)
+    if (made.installError) toast.add({ color: 'warning', icon: 'i-lucide-triangle-alert', title: t('pages.site.plugins.madeNotInstalled', { name: making.name }), description: made.installError, duration: 0 })
+    else toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('pages.site.plugins.made', { name: making.name }), description: made.folder })
     making.open = false
     making.name = ''
   } catch (error) {
@@ -95,7 +99,7 @@ const groups = computed(() => [
     <div class="flex flex-wrap items-center gap-2">
       <UButton icon="i-lucide-plus" :label="t('pages.site.plugins.new')" :disabled="busy" @click="making.open = !making.open" />
       <UButton color="neutral" variant="outline" icon="i-lucide-link" :label="t('pages.site.plugins.link')" :loading="busy" :disabled="busy" @click="link" />
-      <UButton class="ms-auto" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :label="t('pages.site.plugins.checkAgain')" :loading="loading" :disabled="loading" @click="load" />
+      <UButton class="ms-auto" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :label="t('pages.site.plugins.checkAgain')" :loading="loading" :disabled="loading" @click="load(true)" />
     </div>
 
     <form v-if="making.open" class="grid gap-2 rounded-md border border-default p-3" aria-labelledby="new-plugin" @submit.prevent="make">
@@ -112,6 +116,15 @@ const groups = computed(() => [
         <UButton type="submit" icon="i-lucide-folder-plus" :label="t('pages.site.plugins.make')" :loading="busy" :disabled="busy || !making.name || !!nameProblem" />
       </div>
     </form>
+
+    <UAlert
+      v-if="plugins?.checkError"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-triangle-alert"
+      :title="t('pages.site.plugins.checkFailed')"
+      :description="plugins.checkError"
+    />
 
     <section v-for="group in groups" :key="group.id" class="grid grid-cols-1 gap-2" :aria-labelledby="`plugins-${group.id}`">
       <h2 :id="`plugins-${group.id}`" class="text-sm font-semibold text-highlighted">

@@ -62,13 +62,14 @@ export const commands = {
 	/**
 	 *  A site's own plugins and the folders linked to it, each with whether SHADE loaded it and when the API last
 	 *  started again for a change in it; the linked ones checked by SHADE's `plugin check`.
+	 *  SHADE's check is kept until the site starts again; `fresh` asks it again.
 	 */
-	plugins: (site: string) => __TAURI_INVOKE<Plugins>("plugins", { site }),
+	plugins: (site: string, fresh: boolean) => __TAURI_INVOKE<Plugins>("plugins", { site, fresh }),
 	/**
 	 *  A new plugin named `name` (kebab-case) from the plugin SDK's template, in `shade-plugin-<name>` inside the
-	 *  folder `parent`, linked to the site. Returns its folder.
+	 *  folder `parent`, linked to the site: its folder, and what pnpm said when its install failed.
 	 */
-	newPlugin: (site: string, name: string, parent: string) => __TAURI_INVOKE<string>("new_plugin", { site, name, parent }),
+	newPlugin: (site: string, name: string, parent: string) => __TAURI_INVOKE<NewPlugin>("new_plugin", { site, name, parent }),
 	/**
 	 *  Opens a file of a plugin folder linked to a site in an editor of `editors`, at a line when one is given (the
 	 *  folder itself as a project for an empty `file`). Only a folder the site has linked, and only inside it.
@@ -303,6 +304,12 @@ export type Live = {
 	confirmations: Confirmation[],
 };
 
+/**  A plugin Desk made: its folder, and what pnpm said when installing it failed (it is linked all the same). */
+export type NewPlugin = {
+	folder: string,
+	installError: string | null,
+};
+
 export type Plugin = {
 	name: string,
 	folder: string,
@@ -336,6 +343,8 @@ export type Plugins = {
 	own: Plugin[],
 	/**  Folders of the developer's, linked to the site. */
 	linked: Plugin[],
+	/**  Why SHADE's check gave no answer: the linked plugins are listed unchecked. */
+	checkError: string | null,
 };
 
 export type Process = {

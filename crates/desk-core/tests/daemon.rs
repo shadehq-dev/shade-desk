@@ -613,10 +613,16 @@ async fn a_sites_env_is_listed_without_secrets_checked_and_saved_with_a_copy() {
     assert!(folder.join(".env.local.partial").exists());
 }
 
-/// SHADE's `plugin check`, as far as Desk reads it: a folder whose plugin.ts says `broken` has a problem at its line 2.
-const FAKE_PLUGIN_CHECK: &str = r#"import { readFileSync } from 'node:fs'
+/// SHADE's `plugin check`, as far as Desk reads it: a folder whose plugin.ts says `broken` has a problem at its line 2;
+/// one with a `crash` file makes it answer nothing. Each run is counted in `checks.log`.
+const FAKE_PLUGIN_CHECK: &str = r#"import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+appendFileSync('checks.log', 'run\n')
 const folders = process.argv.slice(3).filter(arg => arg !== '--json')
+if (folders.some(folder => existsSync(join(folder, 'crash')))) {
+  console.error('plugin check: unknown option --json')
+  process.exit(1)
+}
 const plugins = folders.map(folder => {
   const text = readFileSync(join(folder, 'plugin.ts'), 'utf8')
   return text.includes('broken')
@@ -626,13 +632,15 @@ const plugins = folders.map(folder => {
 console.log(JSON.stringify({ ok: plugins.every(each => !each.problems.length), plugins }))
 "#;
 
-/// The plugin SDK's `shade-plugin init`, as far as Desk uses it: a package.json naming the SDK, and a plugin.ts.
+/// The plugin SDK's `shade-plugin init`, as far as Desk uses it: a package.json naming the SDK, and a plugin.ts; a
+/// plugin named `no-install` also depends on a folder that is not there, so pnpm install fails.
 const FAKE_PLUGIN_INIT: &str = r#"import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const [command, name, , out] = process.argv.slice(2)
 if (command !== 'init') process.exit(1)
 mkdirSync(out)
-writeFileSync(join(out, 'package.json'), `{\n  "name": "shade-plugin-${name}",\n  "private": true,\n  "dependencies": {\n    "@shadestack/plugin-sdk": "^0.1.0"\n  }\n}\n`)
+const missing = name === 'no-install' ? ',\n    "missing": "file:./not-there"' : ''
+writeFileSync(join(out, 'package.json'), `{\n  "name": "shade-plugin-${name}",\n  "private": true,\n  "dependencies": {\n    "@shadestack/plugin-sdk": "^0.1.0"${missing}\n  }\n}\n`)
 writeFileSync(join(out, 'plugin.ts'), 'export default {}\n')
 "#;
 
@@ -665,7 +673,7 @@ async fn a_sites_plugins_are_checked_and_a_new_one_made_and_linked() {
     let none: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(
         none,
-        serde_json::json!({ "own": [], "linked": [] }),
+        serde_json::json!({ "own": [], "linked": [], "check_error": null }),
         "nothing linked: SHADE is not asked"
     );
 
@@ -722,6 +730,40 @@ async fn a_sites_plugins_are_checked_and_a_new_one_made_and_linked() {
     let (status, body) = call(Method::POST, "/sites/blog/plugins/new", Some(request)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(body.contains("exists already"), "{body}");
+
+    // SHADE's check is kept until the site starts again or its folders change; fresh asks again.
+    let runs = || {
+        std::fs::read_to_string(folder.join("apps/api/checks.log"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    let before = runs();
+    call(Method::GET, "/sites/blog/plugins", None).await;
+    assert_eq!(runs(), before, "kept");
+    call(Method::GET, "/sites/blog/plugins?fresh=true", None).await;
+    assert_eq!(runs(), before + 1, "asked again");
+
+    // A check that answers nothing leaves the plugins listed, unchecked, with why.
+    fixtures::write(&mine, "crash", "");
+    let (status, body) = call(Method::GET, "/sites/blog/plugins?fresh=true", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let plugins: desk_core::plugin_dev::Plugins = serde_json::from_str(&body).unwrap();
+    assert_eq!(plugins.linked.len(), 2);
+    assert!(plugins.linked.iter().all(|plugin| plugin.problems.is_none()), "{body}");
+    assert!(plugins.check_error.unwrap().contains("printed no answer"), "{body}");
+    std::fs::remove_file(mine.join("crash")).unwrap();
+
+    // A plugin whose install fails is linked all the same, with what pnpm said.
+    let request = serde_json::json!({ "name": "no-install", "parent": dir.path() });
+    let (status, body) = call(Method::POST, "/sites/blog/plugins/new", Some(request)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let made: desk_core::plugin_dev::Made = serde_json::from_str(&body).unwrap();
+    assert!(made.install_error.is_some_and(|said| !said.is_empty()), "{body}");
+    assert!(made.folder.join("plugin.ts").exists());
+    let (_, body) = call(Method::GET, "/sites/blog/plugins", None).await;
+    let plugins: desk_core::plugin_dev::Plugins = serde_json::from_str(&body).unwrap();
+    assert_eq!(plugins.linked.len(), 3, "linked: {body}");
     let bad = serde_json::json!({ "name": "../x", "parent": dir.path() });
     assert!(
         call(Method::POST, "/sites/blog/plugins/new", Some(bad))

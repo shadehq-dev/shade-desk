@@ -559,7 +559,13 @@ impl Desk {
     async fn site_plugins(&self, Parameters(args): Parameters<SiteArgs>) -> ToolResult {
         let result = async {
             let name = self.site_name(args.site)?;
-            client::call(&self.home, Method::GET, &format!("/sites/{name}/plugins"), None).await
+            client::call(
+                &self.home,
+                Method::GET,
+                &format!("/sites/{name}/plugins?fresh=true"),
+                None,
+            )
+            .await
         };
         answer(result.await)
     }

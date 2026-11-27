@@ -122,3 +122,26 @@ fn the_last_start_for_a_plugins_change_is_read_from_the_apis_log() {
     assert!(!build.failed && build.said.is_empty() && build.error_file.is_none());
     assert!(last_build(&log, Path::new(r"C:\dev\other")).is_none());
 }
+
+#[test]
+fn shades_folders_are_matched_however_they_are_written() {
+    use desk_core::plugin_dev::same_folder;
+    let folder = Path::new(FOLDER);
+    assert!(same_folder("c:/DEV/shade-plugin-notes/", folder));
+    assert!(same_folder(r"C:\dev\shade-plugin-notes", folder));
+    assert!(!same_folder(r"C:\dev\shade-plugin-notes-two", folder));
+}
+
+#[test]
+fn only_the_sdk_among_the_dependencies_is_changed() {
+    let package = "{\n  \"devDependencies\": {\n    \"x\": \"1\"\n  },\n  \"dependencies\": {\n    \"@shadestack/plugin-sdk\": \"^0.1.0\"\n  }\n}\n";
+    let changed = with_sdk(package, Path::new("/site/shade/plugin-sdk")).unwrap();
+    assert!(
+        changed.ends_with("\"@shadestack/plugin-sdk\": \"link:/site/shade/plugin-sdk\"\n  }\n}\n"),
+        "{changed}"
+    );
+    assert!(changed.starts_with("{\n  \"devDependencies\""), "the order is kept");
+    let dev_only = "{ \"devDependencies\": { \"@shadestack/plugin-sdk\": \"1\" } }";
+    assert!(with_sdk(dev_only, Path::new("/x")).is_err());
+    assert!(with_sdk("not json", Path::new("/x")).is_err());
+}

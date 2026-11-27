@@ -195,6 +195,8 @@ pub struct Daemon {
     env_saves: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// The plugins SHADE loaded when each site last started (its `status`), by site.
     plugins_loaded: Mutex<HashMap<String, Vec<String>>>,
+    /// SHADE's check of each site's linked plugins since it last started.
+    plugin_checks: Mutex<HashMap<String, plugin_dev::Checks>>,
 }
 
 /// Whether a process that answered `status` is up: the API once its health is 200; the admin and the frontend on any
@@ -308,6 +310,7 @@ impl Daemon {
             confirmations: Mutex::new(HashMap::new()),
             env_saves: Mutex::new(HashMap::new()),
             plugins_loaded: Mutex::new(HashMap::new()),
+            plugin_checks: Mutex::new(HashMap::new()),
             home,
         })
     }
@@ -1166,14 +1169,49 @@ impl Daemon {
     /// A site's plugins: its own and the folders linked to it, each with whether SHADE loaded it when the site last
     /// started and when the API last started again for a change in it; the linked ones checked by SHADE's
     /// `plugin check --json`.
-    pub async fn plugins(&self, name: &str) -> Result<plugin_dev::Plugins> {
+    ///
+    /// The check is kept until the site starts again or its linked folders change; `fresh` asks SHADE again. A check
+    /// that gives no answer leaves the plugins listed, unchecked, with why.
+    pub async fn plugins(&self, name: &str, fresh: bool) -> Result<plugin_dev::Plugins> {
         let site = self.site(name)?;
         let loaded = self.plugins_loaded.lock().expect("plugins loaded").get(name).cloned();
-        let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+        let kept = self
+            .plugin_checks
+            .lock()
+            .expect("plugin checks")
+            .get(name)
+            .filter(|checks| !fresh && checks.folders == site.plugins)
+            .cloned();
+        let (home, postgres, valkey, folders) = (
+            self.home.clone(),
+            self.postgres.clone(),
+            self.valkey.clone(),
+            site.plugins.clone(),
+        );
+        let checks = match kept {
+            Some(checks) => checks,
+            None => {
+                let (home, site) = (home.clone(), site.clone());
+                let answer = blocking(move || {
+                    let mut stored = Stored::load(&home, &site.name)?;
+                    Values::new(&home, &site, &postgres, &valkey, &mut stored)?.check_plugins(&site.plugins)
+                })
+                .await
+                .map_err(|error| error.0);
+                let checks = plugin_dev::Checks { folders, answer };
+                self.plugin_checks
+                    .lock()
+                    .expect("plugin checks")
+                    .insert(name.to_string(), checks.clone());
+                checks
+            }
+        };
         blocking(move || {
-            let log = std::fs::read_to_string(home.logs_dir(&site.name).join("api.log")).unwrap_or_default();
-            let mut stored = Stored::load(&home, &site.name)?;
-            let checked = Values::new(&home, &site, &postgres, &valkey, &mut stored)?.check_plugins(&site.plugins)?;
+            // A log written by programs may hold bytes that are no UTF-8; what is readable still counts.
+            let log = std::fs::read(home.logs_dir(&site.name).join("api.log"))
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default();
+            let checked = checks.answer.as_ref().ok();
             // Whether SHADE loaded it is known only by its manifest's name, which a plugin that cannot be imported lacks.
             let plugin = |name: String, known: bool, folder: &Path, problems: Option<Vec<plugin_dev::Problem>>| {
                 plugin_dev::Plugin {
@@ -1194,33 +1232,39 @@ impl Daemon {
             let linked = site
                 .plugins
                 .iter()
-                .enumerate()
-                .map(|(index, folder)| {
-                    // SHADE answers for the folders in the order they were given.
-                    let found = checked.get(index);
+                .map(|folder| {
+                    let found = checked.and_then(|checked| {
+                        checked
+                            .iter()
+                            .find(|each| plugin_dev::same_folder(&each.folder, folder))
+                    });
                     let known = found.and_then(|each| each.name.clone());
                     let name = known
                         .clone()
                         .unwrap_or_else(|| folder.file_name().unwrap_or_default().to_string_lossy().into_owned());
-                    let problems = found
-                        .map(|each| {
-                            each.problems
-                                .iter()
-                                .map(|message| plugin_dev::problem(message, folder))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    plugin(name, known.is_some(), folder, Some(problems))
+                    let problems = found.map(|each| {
+                        each.problems
+                            .iter()
+                            .map(|message| plugin_dev::problem(message, folder))
+                            .collect()
+                    });
+                    plugin(name, known.is_some(), folder, problems)
                 })
                 .collect();
-            Ok(plugin_dev::Plugins { own, linked })
+            Ok(plugin_dev::Plugins {
+                own,
+                linked,
+                check_error: checks.answer.err(),
+            })
         })
         .await
     }
 
     /// A new plugin named `plugin` from the plugin SDK's template in the site's SHADE checkout, written to
-    /// `shade-plugin-<plugin>` in `parent` and linked to the site (a running site starts again to load it).
-    pub async fn new_plugin(self: &Arc<Daemon>, name: &str, plugin: &str, parent: &Path) -> Result<PathBuf> {
+    /// `shade-plugin-<plugin>` in `parent` and linked to the site (a running site starts again to load it). A plugin
+    /// whose dependencies would not install is linked all the same, with what pnpm said; one the template could not
+    /// make is taken away again (its folder did not exist before), so making it can be tried again.
+    pub async fn new_plugin(self: &Arc<Daemon>, name: &str, plugin: &str, parent: &Path) -> Result<plugin_dev::Made> {
         plugin_dev::check_name(plugin)?;
         if !parent.is_absolute() || !parent.is_dir() {
             return Err(Error::new(format!("{} is not a folder", parent.display())));
@@ -1237,13 +1281,22 @@ impl Daemon {
             plugin.to_string(),
             folder.clone(),
         );
-        blocking(move || {
+        let made = blocking(move || {
             let mut stored = Stored::load(&home, &site.name)?;
             Values::new(&home, &site, &postgres, &valkey, &mut stored)?.new_plugin(&plugin, &target)
         })
-        .await?;
+        .await;
+        let install_error = match made {
+            Ok(install_error) => install_error,
+            Err(error) => {
+                if folder.exists() {
+                    std::fs::remove_dir_all(&folder).context(format!("removing {}", folder.display()))?;
+                }
+                return Err(error);
+            }
+        };
         self.link_plugin(name, &folder, true).await?;
-        Ok(folder)
+        Ok(plugin_dev::Made { folder, install_error })
     }
 
     /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_PLUGINS`, or takes it out; a running site is
@@ -1490,6 +1543,8 @@ impl Daemon {
             .lock()
             .expect("plugins loaded")
             .insert(site.name.clone(), status.plugins.loaded.clone());
+        // A start is when SHADE's check may say something new without being asked.
+        self.plugin_checks.lock().expect("plugin checks").remove(&site.name);
         let mut warnings: Vec<String> = site::status_problems(&status)
             .map(|problems| {
                 format!(
@@ -1928,7 +1983,7 @@ impl Daemon {
                 Err(error) => Err(Error::new(error.to_string())),
             },
             (&Method::GET, ["sites", name, "plugins"]) => self
-                .plugins(name)
+                .plugins(name, request_query.split('&').any(|pair| pair == "fresh=true"))
                 .await
                 .and_then(|plugins| Ok(serde_json::to_value(plugins)?)),
             (&Method::POST, ["sites", name, "plugins", "new"]) => {
@@ -1936,7 +1991,7 @@ impl Daemon {
                     Ok(request) => self
                         .new_plugin(name, &request.name, &request.parent)
                         .await
-                        .map(|folder| serde_json::json!({ "folder": folder })),
+                        .and_then(|made| Ok(serde_json::to_value(made)?)),
                     Err(error) => Err(Error::new(error.to_string())),
                 }
             }
