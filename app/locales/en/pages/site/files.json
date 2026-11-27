@@ -1,0 +1,28 @@
+{
+  "tree": "Files of {site}",
+  "shortcuts": "Shortcuts",
+  "shortcut": {
+    "plugins": "Plugins",
+    "frontend": "Frontend",
+    "migrations": "Migrations",
+    "env": ".env",
+    "claude": "CLAUDE.local.md"
+  },
+  "showIgnored": "Show ignored files",
+  "reading": "Reading…",
+  "empty": "Empty",
+  "cut": "Only the first 1,000 are listed",
+  "noneChosen": "Nothing chosen",
+  "chooseHint": "Choose a file or folder to open it in your editor, show it in the file manager or copy its path.",
+  "openIn": "Open in {editor}",
+  "noEditor": "No editor found",
+  "reveal": "Show in the file manager",
+  "terminal": "Open a terminal here",
+  "copy": "Copy the path",
+  "copied": "Path copied",
+  "copyFailed": "The path could not be copied",
+  "readFailed": "The folder could not be read",
+  "editorFailed": "The editor did not open",
+  "revealFailed": "The file manager did not open",
+  "terminalFailed": "The terminal did not open"
+}

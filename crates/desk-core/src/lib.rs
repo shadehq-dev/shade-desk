@@ -3,12 +3,15 @@
 
 pub mod agent;
 pub mod command;
+pub mod console;
 pub mod container;
 pub mod daemon;
 pub mod doctor;
 pub mod e2e_lock;
 pub mod env_file;
 pub mod error;
+pub mod files;
+pub mod git;
 pub mod home;
 pub mod http;
 pub mod import;

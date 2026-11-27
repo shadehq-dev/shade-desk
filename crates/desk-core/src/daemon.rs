@@ -10,7 +10,9 @@ use crate::registry::{Registry, Service, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
-use crate::{Error, Result, agent, e2e_lock, http, import, logs, new_site, ports, secrets, services, sse, test_run};
+use crate::{
+    Error, Result, agent, console, e2e_lock, http, import, logs, new_site, ports, secrets, services, sse, test_run,
+};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -906,6 +908,96 @@ impl Daemon {
         })
     }
 
+    /// One folder of a site's checkout (empty: its root), with its shortcuts; with `all`, what git ignores too.
+    pub async fn files(&self, name: &str, path: &str, all: bool) -> Result<crate::files::Listing> {
+        let (site, path) = (self.site(name)?, path.to_string());
+        blocking(move || crate::files::listing(&site, &path, all)).await
+    }
+
+    /// Where a site's checkout stands in git (read only).
+    pub async fn git(&self, name: &str) -> Result<crate::git::Git> {
+        let site = self.site(name)?;
+        blocking(move || crate::git::status(&site.folder)).await
+    }
+
+    /// One of SHADE's console commands Desk runs on a set-up site (`console::COMMANDS`), as the developer asked in the
+    /// window or with `shade-desk console`; `migrate` and `rotate-secrets` go through Desk's own steps.
+    pub async fn console(self: &Arc<Daemon>, name: &str, request: console::Request) -> Result<console::Answer> {
+        console::check(&request)?;
+        let site = self.site(name)?;
+        if !Stored::load(&self.home, name)?.is_set_up() {
+            return Err(Error::new(format!("{name} is not set up yet: start it first")));
+        }
+        if request.command != "create-token" && request.command != "create-member" && !request.args.is_empty() {
+            return Err(Error::new(format!("Desk runs {} without arguments", request.command)));
+        }
+        match request.command.as_str() {
+            "migrate" => {
+                let running = self.is_running(name);
+                self.migrate(name).await?;
+                Ok(console::Answer {
+                    command: request.command,
+                    ok: true,
+                    json: None,
+                    said: if running {
+                        "Core's migrations are applied, after a snapshot; the plugins' ran as the site started again."
+                    } else {
+                        "Core's migrations are applied, after a snapshot; the plugins' run when the site starts."
+                    }
+                    .to_string(),
+                })
+            }
+            "rotate-secrets" => self.rotate_secrets(name).await,
+            _ => {
+                self.services_up().await?;
+                let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+                blocking(move || {
+                    let mut stored = Stored::load(&home, &site.name)?;
+                    Values::new(&home, &site, &postgres, &valkey, &mut stored)?.run_console(&request)
+                })
+                .await
+            }
+        }
+    }
+
+    /// A new `APP_SECRET` for a site, and SHADE's `rotate-secrets` sealing everything again with it; the previous one
+    /// is dropped only once SHADE says nothing is left, else kept beside it. A running site stops for it and starts
+    /// again with the new one.
+    pub async fn rotate_secrets(self: &Arc<Daemon>, name: &str) -> Result<console::Answer> {
+        let site = self.site(name)?;
+        let running = self.is_running(name);
+        if running {
+            self.down(name).await?;
+        }
+        let answer = self.rotate_stopped(site).await;
+        // Started again on every path that stopped it, a failed rotation too.
+        if running {
+            let started = self.up(name).await;
+            return answer.and_then(|answer| started.map(|_| answer));
+        }
+        answer
+    }
+
+    /// The rotation itself, the site stopped.
+    async fn rotate_stopped(&self, site: Site) -> Result<console::Answer> {
+        self.services_up().await?;
+        let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
+        blocking(move || {
+            let mut stored = Stored::load(&home, &site.name)?;
+            stored.begin_rotation()?;
+            let values = Values::new(&home, &site, &postgres, &valkey, &mut stored)?;
+            let answer = values.run_console(&console::Request {
+                command: "rotate-secrets".into(),
+                ..console::Request::default()
+            })?;
+            if answer.ok {
+                stored.end_rotation()?;
+            }
+            Ok(answer)
+        })
+        .await
+    }
+
     /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_PLUGINS`, or takes it out; a running site is
     /// started again to load it.
     pub async fn link_plugin(self: &Arc<Daemon>, name: &str, folder: &Path, linked: bool) -> Result<SiteState> {
@@ -1505,6 +1597,23 @@ impl Daemon {
                 Ok(request) => self.query(name, &request.sql).await.map(serde_json::Value::String),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::POST, ["sites", name, "files"]) => match serde_json::from_slice::<FilesRequest>(&body) {
+                Ok(request) => self
+                    .files(name, &request.path, request.all)
+                    .await
+                    .and_then(|listing| Ok(serde_json::to_value(listing)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::GET, ["sites", name, "git"]) => {
+                self.git(name).await.and_then(|git| Ok(serde_json::to_value(git)?))
+            }
+            (&Method::POST, ["sites", name, "console"]) => match serde_json::from_slice::<console::Request>(&body) {
+                Ok(request) => self
+                    .console(name, request)
+                    .await
+                    .and_then(|answer| Ok(serde_json::to_value(answer)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
             (&Method::POST, ["sites", name, "import"]) => match serde_json::from_slice::<ImportRequest>(&body) {
                 Ok(request) => self
                     .import(name, request.file)
@@ -1598,6 +1707,16 @@ pub struct AnswerRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct QueryRequest {
     pub sql: String,
+}
+
+/// One folder of a site's checkout: its path from the site's folder (empty for the root).
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct FilesRequest {
+    #[serde(default)]
+    pub path: String,
+    /// Also what git ignores, `.git` and `node_modules`.
+    #[serde(default)]
+    pub all: bool,
 }
 
 /// An import: an export already on this machine.

@@ -78,6 +78,26 @@ export const commands = {
 	editors: () => __TAURI_INVOKE<string[]>("editors"),
 	/**  Opens a site's folder in an editor of `editors`. */
 	openInEditor: (site: string, editor: string) => __TAURI_INVOKE<null>("open_in_editor", { site, editor }),
+	/**  One folder of a site's checkout (empty: its root) with the site's shortcuts; with `all`, what git ignores too. */
+	files: (site: string, path: string, all: boolean) => __TAURI_INVOKE<Listing>("files", { site, path, all }),
+	/**
+	 *  Where a site's checkout stands in git: its branch, ahead and behind, what is not committed, the submodules not
+	 *  as pinned.
+	 */
+	git: (site: string) => __TAURI_INVOKE<Git>("git", { site }),
+	/**  Opens a file of a site's folder in an editor of `editors`, at a line when one is given; a folder as a project. */
+	openFile: (site: string, path: string, editor: string, line: number | null) => __TAURI_INVOKE<null>("open_file", { site, path, editor, line }),
+	/**  Shows a file or folder of a site's folder in the file manager. */
+	revealPath: (site: string, path: string) => __TAURI_INVOKE<null>("reveal_path", { site, path }),
+	/**  Opens the system's own terminal in a folder of a site's folder. */
+	openTerminal: (site: string, path: string) => __TAURI_INVOKE<null>("open_terminal", { site, path }),
+	/**
+	 *  One of SHADE's console commands on a site (`status`, `doctor`, `migrate`, `create-member`, `create-token`,
+	 *  `rotate-secrets`), with its arguments and, for `create-member`, the new member's password as `input`. A token
+	 *  it makes is in its answer only: shown once by the window, never kept. Rotating the secrets only with the site's
+	 *  name typed, as the window asks for it.
+	 */
+	console: (site: string, command: string, args: string[], input: string | null, typed: string) => __TAURI_INVOKE<ConsoleAnswer>("console", { site, command, args, input, typed }),
 	/**  Opens a site's folder in the file manager. */
 	revealSite: (site: string) => __TAURI_INVOKE<null>("reveal_site", { site }),
 	/**  The developer's answer to an agent's held action: the site's name typed to confirm it, or null to refuse it. */
@@ -106,6 +126,12 @@ export type Available = {
 	notes: string | null,
 };
 
+export type Change = {
+	path: string,
+	/**  Git's two letters: staged, then in the folder (`??` for new). */
+	status: string,
+};
+
 export type Check = {
 	name: string,
 	ok: boolean,
@@ -124,6 +150,16 @@ export type Confirmation = {
 	what: string,
 };
 
+export type ConsoleAnswer = {
+	command: string,
+	/**  It exited 0 (`status` and `doctor` exit 1 with their report all the same). */
+	ok: boolean,
+	/**  The JSON it printed, as text; null when it printed none. */
+	json: string | null,
+	/**  What else it said. */
+	said: string,
+};
+
 /**  The daemon, as the app last found it. */
 export type Daemon = 
 /**  The app is looking for it, or starting it. */
@@ -136,12 +172,42 @@ export type Doctor = {
 	parts: Check[],
 };
 
+export type Entry = {
+	name: string,
+	/**  From the site's folder, with `/` between the parts. */
+	path: string,
+	folder: boolean,
+	/**  Git ignores it (listed only when everything is shown). */
+	ignored: boolean,
+	/**  A file's size in bytes (a number for the window: no file it lists is near 2^53). */
+	size: number | null,
+};
+
+export type Git = {
+	branch: string | null,
+	commit: string | null,
+	upstream: string | null,
+	ahead: number,
+	behind: number,
+	uncommitted: number,
+	changes: Change[],
+	submodules: Submodule[],
+};
+
 /**  Who holds SHADE's test lock, for how long. */
 export type Holder = {
 	pid: number,
 	checkout: string,
 	command: string,
 	seconds: number | null,
+};
+
+export type Listing = {
+	path: string,
+	entries: Entry[],
+	/**  The folder has more entries than are listed. */
+	cut: boolean,
+	shortcuts: Shortcut[],
 };
 
 export type Live = {
@@ -168,6 +234,13 @@ export type Process = {
 	pid: number,
 	port: number,
 	log: string,
+};
+
+export type Shortcut = {
+	/**  `plugins`, `frontend`, `migrations`, `env` or `claude`. */
+	name: string,
+	path: string,
+	folder: boolean,
 };
 
 /**  A site as the window shows it (the daemon's `SiteState`). */
@@ -205,6 +278,14 @@ export type Startup = {
 };
 
 export type State = "stopped" | "starting" | "running" | "failed";
+
+export type Submodule = {
+	path: string,
+	/**  `differs`, `missing` or `conflict`. */
+	state: string,
+	checkedOut: string | null,
+	pinned: string | null,
+};
 
 export type Table = {
 	columns: string[],
