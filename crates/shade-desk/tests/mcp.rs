@@ -168,6 +168,7 @@ async fn it_lists_its_tools() {
             "restart",
             "restore",
             "run_tests",
+            "site_bucket",
             "site_doctor",
             "site_git",
             "site_status",
@@ -403,4 +404,12 @@ async fn shades_doctor_waits_for_a_set_up_site() {
     let result = call(&setup, "site_doctor", serde_json::json!({})).await;
     assert!(failed(&result));
     assert!(text(&result).contains("blog is not set up yet"), "{}", text(&result));
+}
+
+#[tokio::test]
+async fn the_bucket_is_listed_only_with_files_on() {
+    let setup = setup().await;
+    let result = call(&setup, "site_bucket", serde_json::json!({ "folder": "media/" })).await;
+    assert!(failed(&result));
+    assert!(text(&result).contains("files on"), "{}", text(&result));
 }

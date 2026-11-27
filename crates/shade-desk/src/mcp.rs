@@ -65,6 +65,15 @@ pub struct LogArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
+pub struct BucketArgs {
+    /// The site's name; left out, the site this server was started for.
+    pub site: Option<String>,
+    /// The folder to list, ending with `/` (`media/2026/`); the bucket's top when left out.
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 pub struct OpenArgs {
     /// The site's name; left out, the site this server was started for.
     pub site: Option<String>,
@@ -476,6 +485,18 @@ impl Desk {
             let files = args.files.unwrap_or_default();
             let outcome = test_run::run(&self.home, &site, suite, &files, &e2e_lock::lock_file()).await?;
             Ok(serde_json::to_value(outcome)?)
+        };
+        answer(result.await)
+    }
+
+    #[tool(
+        description = "What the site's file bucket (RustFS, with the files service on) holds, read only: one folder at a time, its folders and its files with size and when they changed, at most 1000. The site must be running. Deleting a file is for the developer, in the window or with shade-desk bucket --delete."
+    )]
+    async fn site_bucket(&self, Parameters(args): Parameters<BucketArgs>) -> ToolResult {
+        let result = async {
+            let name = self.site_name(args.site)?;
+            let body = serde_json::json!({ "prefix": args.folder.unwrap_or_default() });
+            client::call(&self.home, Method::POST, &format!("/sites/{name}/bucket"), Some(&body)).await
         };
         answer(result.await)
     }

@@ -2,11 +2,16 @@
 //! `ListObjectsV2` with `/` as the delimiter), and deleting one object. Asked with the `curl` in RustFS's image, which
 //! signs the request (`--aws-sigv4`) with the keys on its stdin, as `files::prepare` sets the bucket's policy.
 
-use crate::command::{output_with_input, quiet};
+use crate::command::{finish, output_within, quiet};
 use crate::container::Container;
 use crate::site::FILES_BUCKET;
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+/// How long RustFS may take to answer one request (curl's `--max-time`); `docker exec` gets ten seconds more before it
+/// is stopped.
+pub const CURL_SECONDS: u64 = 20;
 
 /// How many entries one folder shows at most.
 pub const MAX_KEYS: usize = 1000;
@@ -188,14 +193,19 @@ fn signed(container: &Container, method: &str, url: &str, what: &str) -> Result<
         .map(|(_, value)| value.as_str())
         .collect::<Vec<_>>()
         .join(":");
-    let answer = output_with_input(
-        quiet("docker")
-            .args(["exec", "-i", &container.name, "curl", "-s", "-K", "-"])
-            .args(["--aws-sigv4", "aws:amz:us-east-1:s3", "-X", method])
-            .args(["-w", "\n%{http_code}", url]),
-        &format!("user = \"{user}\"\n"),
+    let mut command = quiet("docker");
+    command
+        .args(["exec", "-i", &container.name, "curl", "-s", "-K", "-"])
+        .args(["--max-time", &CURL_SECONDS.to_string()])
+        .args(["--aws-sigv4", "aws:amz:us-east-1:s3", "-X", method])
+        .args(["-w", "\n%{http_code}", url]);
+    let output = output_within(
+        &mut command,
+        format!("user = \"{user}\"\n").into_bytes(),
+        Duration::from_secs(CURL_SECONDS + 10),
         what,
     )?;
+    let answer = finish(Ok(output), what)?;
     let (body, status) = answer.rsplit_once('\n').unwrap_or(("", answer.as_str()));
     Ok((body.to_string(), status.trim().parse().unwrap_or(0)))
 }

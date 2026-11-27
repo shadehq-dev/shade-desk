@@ -196,6 +196,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `site_doctor` | SHADE's doctor on a site: its checks (env, secrets, Redis, migrations, last upgrade) as JSON |
 | `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), under SHADE's test lock, never beside another session's checks or browser tests |
 | `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_PLUGINS`) |
+| `site_bucket` | one folder of the site's file bucket (with files on), as `shade-desk bucket` (read only) |
 | `site_git` | where the site's checkout stands in git, as `shade-desk git` (read only) |
 
 `restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP

@@ -56,6 +56,6 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 
 - `shade-desk mcp` is an MCP server for coding agents: the sites, their status and logs, a read-only database query
   (every column but those SHADE marks secret), snapshots, migrations, tests under SHADE's test lock, SHADE's doctor,
-  linking a plugin folder, and where the checkout stands in git. Restoring, migrating and resetting ask you to type the site's name first.
+  linking a plugin folder, where the checkout stands in git, and the file bucket read a folder at a time. Restoring, migrating and resetting ask you to type the site's name first.
 - Each site gets a `.mcp.json` and a section in its `CLAUDE.local.md`, both kept out of git; the tracked `CLAUDE.md` is
   never touched.
