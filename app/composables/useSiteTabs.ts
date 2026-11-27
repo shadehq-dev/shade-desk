@@ -1,8 +1,8 @@
 /*
- * The tab each site's screen was last on (overview, logs, database, snapshots, plugins, services, console), kept between launches, so a
+ * The tab each site's screen was last on (overview, logs, files, database, snapshots, plugins, services, console), kept between launches, so a
  * site opens where you left it.
  */
-export const SITE_TABS = ['logs', 'database', 'snapshots', 'plugins', 'services', 'console'] as const
+export const SITE_TABS = ['logs', 'files', 'database', 'snapshots', 'plugins', 'services', 'console'] as const
 
 export function useSiteTabs() {
   const last = usePersisted<Record<string, string>>('site-tabs', {}, value => !!value && typeof value === 'object' && !Array.isArray(value))

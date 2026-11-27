@@ -102,7 +102,8 @@ pub fn output_within(
     })
 }
 
-fn finish(result: std::io::Result<std::process::Output>, what: &str) -> Result<String> {
+/// A finished program's stdout, trimmed, or what it printed when it failed.
+pub fn finish(result: std::io::Result<std::process::Output>, what: &str) -> Result<String> {
     let out = result.map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => Error::new(format!("{what}: the program is not installed or not on PATH")),
         _ => Error::new(format!("{what}: {error}")),

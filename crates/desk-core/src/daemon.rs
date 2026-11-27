@@ -829,6 +829,18 @@ impl Daemon {
         .await
     }
 
+    /// One folder of a site's checkout (empty: its root), with its shortcuts; with `all`, what git ignores too.
+    pub async fn files(&self, name: &str, path: &str, all: bool) -> Result<crate::files::Listing> {
+        let (site, path) = (self.site(name)?, path.to_string());
+        blocking(move || crate::files::listing(&site, &path, all)).await
+    }
+
+    /// Where a site's checkout stands in git (read only).
+    pub async fn git(&self, name: &str) -> Result<crate::git::Git> {
+        let site = self.site(name)?;
+        blocking(move || crate::git::status(&site.folder)).await
+    }
+
     /// One of SHADE's console commands Desk runs on a set-up site (`console::COMMANDS`), as the developer asked in the
     /// window or with `shade-desk console`; `migrate` and `rotate-secrets` go through Desk's own steps.
     pub async fn console(self: &Arc<Daemon>, name: &str, request: console::Request) -> Result<console::Answer> {
@@ -1485,6 +1497,16 @@ impl Daemon {
                 Ok(request) => self.query(name, &request.sql).await.map(serde_json::Value::String),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::POST, ["sites", name, "files"]) => match serde_json::from_slice::<FilesRequest>(&body) {
+                Ok(request) => self
+                    .files(name, &request.path, request.all)
+                    .await
+                    .and_then(|listing| Ok(serde_json::to_value(listing)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::GET, ["sites", name, "git"]) => {
+                self.git(name).await.and_then(|git| Ok(serde_json::to_value(git)?))
+            }
             (&Method::POST, ["sites", name, "console"]) => match serde_json::from_slice::<console::Request>(&body) {
                 Ok(request) => self
                     .console(name, request)
@@ -1585,6 +1607,16 @@ pub struct AnswerRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct QueryRequest {
     pub sql: String,
+}
+
+/// One folder of a site's checkout: its path from the site's folder (empty for the root).
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct FilesRequest {
+    #[serde(default)]
+    pub path: String,
+    /// Also what git ignores, `.git` and `node_modules`.
+    #[serde(default)]
+    pub all: bool,
 }
 
 /// An import: an export already on this machine.

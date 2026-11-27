@@ -26,6 +26,8 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   when SHADE refuses the import.
 - Per site, on request: Mailpit catching every email it sends, RustFS keeping its uploads over S3, and shade-programs
   running its plugins' services.
+- `shade-desk files <site> [path]` lists a folder of a site's checkout, and `shade-desk git <site>` where it stands in
+  git: its branch, ahead and behind, what is not committed, and the workspace's submodules not as pinned.
 - `shade-desk doctor` checks the tools Desk needs, its own parts and every running site, and says what to do about
   each problem.
 - `shade-desk console <site> <command>` runs SHADE's `status`, `doctor`, `migrate`, `create-member`, `create-token` and
@@ -34,9 +36,12 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 ### The app
 
 - A window for the same daemon: the sites with their state, and each site's overview, logs (followed live and
-  searchable), database (one read-only query), snapshots, plugins, services and console: SHADE's doctor as Health (with Apply
+  searchable), files, database (one read-only query), snapshots, plugins, services and console: SHADE's doctor as Health (with Apply
   migrations beside a failed migrations check) and its console commands as buttons, a token made there shown once. New site, adding a folder, removing a
   site with or without its data, and opening its folder in your editor.
+- Files: a site's checkout as a tree, read a folder at a time, with shortcuts to its plugins, frontend, migrations,
+  `.env` and `CLAUDE.local.md`; each file opens in your editor, shows in the file manager or has its path copied, and a
+  folder also opens in the system's own terminal. The overview says where the checkout stands in git.
 - A tray icon to open, start and stop sites; closing the window keeps the app in the tray. A command palette
   (Ctrl+K), light and dark, and SHADE's design language.
 - The app starts the daemon when none answers; quitting it leaves the daemon and the sites running.
@@ -48,7 +53,7 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 ### Agents
 
 - `shade-desk mcp` is an MCP server for coding agents: the sites, their status and logs, a read-only database query
-  (every column but those SHADE marks secret), snapshots, migrations, tests under SHADE's test lock, SHADE's doctor
-  and linking a plugin folder. Restoring, migrating and resetting ask you to type the site's name first.
+  (every column but those SHADE marks secret), snapshots, migrations, tests under SHADE's test lock, SHADE's doctor,
+  linking a plugin folder, and where the checkout stands in git. Restoring, migrating and resetting ask you to type the site's name first.
 - Each site gets a `.mcp.json` and a section in its `CLAUDE.local.md`, both kept out of git; the tracked `CLAUDE.md` is
   never touched.

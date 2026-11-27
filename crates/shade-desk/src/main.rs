@@ -2,7 +2,7 @@
 //! `doctor` goes through the daemon, starting it when it is not running.
 
 use clap::{Parser, Subcommand};
-use desk_core::daemon::{AddRequest, Daemon, Imported, SiteState};
+use desk_core::daemon::{AddRequest, Daemon, FilesRequest, Imported, SiteState};
 use desk_core::home::Home;
 use desk_core::{Error, Result, doctor};
 use hyper::Method;
@@ -114,6 +114,18 @@ enum Command {
         #[arg(value_parser = ["admin"])]
         part: Option<String>,
     },
+    /// One folder of a site's checkout (its root when no path is given); what git ignores, .git and node_modules are
+    /// left out unless --all is given.
+    Files {
+        site: String,
+        /// A folder of the site's, from its root (apps/api/src).
+        path: Option<String>,
+        #[arg(long)]
+        all: bool,
+    },
+    /// Where a site's checkout stands in git: its branch, ahead and behind, what is not committed, and the submodules
+    /// whose checkout is not the commit pinned.
+    Git { site: String },
     /// One of SHADE's console commands on a site, with --json where it has it: status, doctor, migrate (after a
     /// snapshot), create-member, create-token or rotate-secrets (a new APP_SECRET, everything sealed again with it).
     /// With --password-stdin, create-member's password is read from the first line of stdin.
@@ -192,6 +204,52 @@ fn print_site(site: &SiteState) {
         for line in message.lines() {
             println!("    {line}");
         }
+    }
+}
+
+fn print_listing(listing: &desk_core::files::Listing) {
+    for entry in &listing.entries {
+        let size = entry.size.map(|size| size.to_string()).unwrap_or_default();
+        let ignored = if entry.ignored { "  (ignored)" } else { "" };
+        let slash = if entry.folder { "/" } else { "" };
+        println!("{size:>10}  {}{slash}{ignored}", entry.path);
+    }
+    if listing.entries.is_empty() {
+        println!("(empty)");
+    }
+    if listing.cut {
+        println!("… the first {} only", desk_core::files::MAX_ENTRIES);
+    }
+}
+
+fn print_git(git: &desk_core::git::Git) {
+    let branch = git.branch.as_deref().unwrap_or("(no branch)");
+    let commit = git.commit.as_deref().unwrap_or("no commit yet");
+    match &git.upstream {
+        Some(upstream) => println!(
+            "{branch} at {commit}, {} ahead and {} behind {upstream}",
+            git.ahead, git.behind
+        ),
+        None => println!("{branch} at {commit}, following no upstream"),
+    }
+    if git.uncommitted == 0 {
+        println!("Nothing uncommitted.");
+    } else {
+        println!("{} uncommitted:", git.uncommitted);
+        for change in &git.changes {
+            println!("  {} {}", change.status, change.path);
+        }
+        if git.uncommitted > git.changes.len() {
+            println!("  … and {} more", git.uncommitted - git.changes.len());
+        }
+    }
+    for submodule in &git.submodules {
+        let checked_out = submodule.checked_out.as_deref().unwrap_or("-");
+        let pinned = submodule.pinned.as_deref().unwrap_or("-");
+        println!(
+            "Submodule {}: {} (checked out {checked_out}, pinned {pinned})",
+            submodule.path, submodule.state
+        );
     }
 }
 
@@ -401,6 +459,18 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             let url = browser::site_url(state, part.is_some());
             browser::open(&url)?;
             println!("{url}");
+        }
+        Command::Files { site, path, all } => {
+            let body = serde_json::to_value(FilesRequest {
+                path: path.unwrap_or_default(),
+                all,
+            })?;
+            let value = client::call(&home, Method::POST, &format!("/sites/{site}/files"), Some(&body)).await?;
+            print_listing(&serde_json::from_value(value)?);
+        }
+        Command::Git { site } => {
+            let value = client::call(&home, Method::GET, &format!("/sites/{site}/git"), None).await?;
+            print_git(&serde_json::from_value(value)?);
         }
         Command::Console { site, command, args } => return console_command(&home, &site, command, args).await,
         Command::Doctor { dev_check } => return doctor_command(&home, dev_check).await,

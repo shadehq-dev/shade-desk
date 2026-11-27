@@ -287,6 +287,40 @@ async fn an_agents_action_waits_for_the_app_and_its_typed_name() {
 }
 
 #[tokio::test]
+async fn the_control_api_lists_a_sites_files_and_reads_its_git() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let (port, token) = control(&daemon).await;
+    let auth = [("authorization", token.as_str())];
+    let wait = Duration::from_secs(10);
+    let files = |body: serde_json::Value| async move {
+        http::request(Method::POST, port, "/sites/blog/files", &auth, Some(&body), wait)
+            .await
+            .unwrap()
+    };
+
+    let root = files(serde_json::json!({})).await;
+    assert_eq!(root.status, StatusCode::OK);
+    let root: serde_json::Value = serde_json::from_slice(&root.body).unwrap();
+    assert_eq!(root["path"], "");
+    let entries = root["entries"].as_array().unwrap();
+    assert!(entries.iter().any(|entry| entry["name"] == "apps"));
+    let shortcuts = root["shortcuts"].as_array().unwrap();
+    assert!(shortcuts.iter().any(|shortcut| shortcut["name"] == "claude"));
+    let api = files(serde_json::json!({ "path": "apps/api" })).await;
+    assert!(String::from_utf8_lossy(&api.body).contains("apps/api/package.json"));
+    let outside = files(serde_json::json!({ "path": "../home" })).await;
+    assert_eq!(outside.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The fixture's folder is no git checkout.
+    let git = http::request(Method::GET, port, "/sites/blog/git", &auth, None, wait)
+        .await
+        .unwrap();
+    assert_eq!(git.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(String::from_utf8_lossy(&git.body).contains("is not a git checkout"));
+}
+
+#[tokio::test]
 async fn console_commands_wait_for_a_set_up_site_and_the_list() {
     let dir = TempDir::new();
     let daemon = Arc::new(daemon(&dir));

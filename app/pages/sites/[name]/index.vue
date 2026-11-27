@@ -2,7 +2,8 @@
 import type { TableColumn } from '@nuxt/ui'
 import type { Process, Site } from '~/bindings'
 
-// A site's overview: why it failed or what it is doing, its addresses and folder, and its processes with their ports.
+// A site's overview: why it failed or what it is doing, its addresses and folder, where its checkout stands in git,
+// and its processes with their ports.
 const props = defineProps<{ site: Site }>()
 const columns: TableColumn<Process>[] = [
   { accessorKey: 'name', header: t('pages.site.overview.process') },
@@ -30,6 +31,7 @@ const failed = computed(() => props.site.state === 'failed')
       </h2>
       <SiteAddresses :site="site" />
     </section>
+    <SiteGit :site="site" />
     <section class="grid grid-cols-1 gap-2" aria-labelledby="processes">
       <h2 id="processes" class="text-sm font-semibold text-highlighted">
         {{ t('pages.site.overview.processes') }}
