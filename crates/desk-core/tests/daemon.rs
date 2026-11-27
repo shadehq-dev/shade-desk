@@ -743,6 +743,17 @@ async fn a_sites_plugins_are_checked_and_a_new_one_made_and_linked() {
     assert_eq!(runs(), before, "kept");
     call(Method::GET, "/sites/blog/plugins?fresh=true", None).await;
     assert_eq!(runs(), before + 1, "asked again");
+    // The API started again for a change in a plugin: what the check said may be stale.
+    let mut text = std::fs::read_to_string(&log).unwrap();
+    text.push_str(&format!(
+        "Change detected in '{}' at 2026-11-27T11:00:00.000Z\n",
+        changed.display()
+    ));
+    std::fs::write(&log, text).unwrap();
+    call(Method::GET, "/sites/blog/plugins", None).await;
+    assert_eq!(runs(), before + 2, "asked again after a build");
+    call(Method::GET, "/sites/blog/plugins", None).await;
+    assert_eq!(runs(), before + 2, "kept again");
 
     // A check that answers nothing leaves the plugins listed, unchecked, with why.
     fixtures::write(&mine, "crash", "");
@@ -754,6 +765,38 @@ async fn a_sites_plugins_are_checked_and_a_new_one_made_and_linked() {
     assert!(plugins.check_error.unwrap().contains("printed no answer"), "{body}");
     std::fs::remove_file(mine.join("crash")).unwrap();
 
+    // Two calls for one name at once: one makes it, the other is refused and takes nothing away.
+    let request = serde_json::json!({ "name": "twice", "parent": dir.path() });
+    let (one, two) = tokio::join!(
+        call(Method::POST, "/sites/blog/plugins/new", Some(request.clone())),
+        call(Method::POST, "/sites/blog/plugins/new", Some(request))
+    );
+    let mut statuses = [one.0, two.0];
+    statuses.sort();
+    assert_eq!(
+        statuses,
+        [StatusCode::OK, StatusCode::UNPROCESSABLE_ENTITY],
+        "{} {}",
+        one.1,
+        two.1
+    );
+    assert!(
+        dir.path().join("shade-plugin-twice/plugin.ts").exists(),
+        "the made one stays whole"
+    );
+    let scratch = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".shade-plugin-")
+        })
+        .count();
+    assert_eq!(scratch, 0, "no scratch folder is left");
+
     // A plugin whose install fails is linked all the same, with what pnpm said.
     let request = serde_json::json!({ "name": "no-install", "parent": dir.path() });
     let (status, body) = call(Method::POST, "/sites/blog/plugins/new", Some(request)).await;
@@ -763,7 +806,7 @@ async fn a_sites_plugins_are_checked_and_a_new_one_made_and_linked() {
     assert!(made.folder.join("plugin.ts").exists());
     let (_, body) = call(Method::GET, "/sites/blog/plugins", None).await;
     let plugins: desk_core::plugin_dev::Plugins = serde_json::from_str(&body).unwrap();
-    assert_eq!(plugins.linked.len(), 3, "linked: {body}");
+    assert_eq!(plugins.linked.len(), 4, "linked: {body}");
     let bad = serde_json::json!({ "name": "../x", "parent": dir.path() });
     assert!(
         call(Method::POST, "/sites/blog/plugins/new", Some(bad))

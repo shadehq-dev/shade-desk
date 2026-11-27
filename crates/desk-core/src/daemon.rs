@@ -1175,12 +1175,26 @@ impl Daemon {
     pub async fn plugins(&self, name: &str, fresh: bool) -> Result<plugin_dev::Plugins> {
         let site = self.site(name)?;
         let loaded = self.plugins_loaded.lock().expect("plugins loaded").get(name).cloned();
+        let log_file = self.home.logs_dir(name).join("api.log");
+        // A log written by programs may hold bytes that are no UTF-8; what is readable still counts.
+        let log = blocking(move || {
+            Ok(std::fs::read(log_file)
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default())
+        })
+        .await?;
+        // A change in a plugin that the API started again for may have mended or broken it: the check is asked again.
+        let builds: Vec<Option<String>> = site
+            .plugins
+            .iter()
+            .map(|folder| plugin_dev::last_build(&log, folder).map(|build| build.at))
+            .collect();
         let kept = self
             .plugin_checks
             .lock()
             .expect("plugin checks")
             .get(name)
-            .filter(|checks| !fresh && checks.folders == site.plugins)
+            .filter(|checks| !fresh && checks.folders == site.plugins && checks.builds == builds)
             .cloned();
         let (home, postgres, valkey, folders) = (
             self.home.clone(),
@@ -1198,7 +1212,11 @@ impl Daemon {
                 })
                 .await
                 .map_err(|error| error.0);
-                let checks = plugin_dev::Checks { folders, answer };
+                let checks = plugin_dev::Checks {
+                    folders,
+                    builds,
+                    answer,
+                };
                 self.plugin_checks
                     .lock()
                     .expect("plugin checks")
@@ -1207,10 +1225,6 @@ impl Daemon {
             }
         };
         blocking(move || {
-            // A log written by programs may hold bytes that are no UTF-8; what is readable still counts.
-            let log = std::fs::read(home.logs_dir(&site.name).join("api.log"))
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                .unwrap_or_default();
             let checked = checks.answer.as_ref().ok();
             // Whether SHADE loaded it is known only by its manifest's name, which a plugin that cannot be imported lacks.
             let plugin = |name: String, known: bool, folder: &Path, problems: Option<Vec<plugin_dev::Problem>>| {
@@ -1271,8 +1285,13 @@ impl Daemon {
         }
         let site = self.site(name)?;
         let folder = plugin_dev::new_folder(parent, plugin);
-        if folder.exists() {
-            return Err(Error::new(format!("{} exists already", folder.display())));
+        // Made exclusively: of two calls for one name, only the one that made it goes on, and only it ever removes it.
+        match std::fs::create_dir(&folder) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(Error::new(format!("{} exists already", folder.display())));
+            }
+            Err(error) => return Err(Error::new(format!("making {}: {error}", folder.display()))),
         }
         let (home, postgres, valkey, plugin, target) = (
             self.home.clone(),
@@ -1289,10 +1308,11 @@ impl Daemon {
         let install_error = match made {
             Ok(install_error) => install_error,
             Err(error) => {
-                if folder.exists() {
-                    std::fs::remove_dir_all(&folder).context(format!("removing {}", folder.display()))?;
-                }
-                return Err(error);
+                // This call made the folder, so it takes it away again; the template's answer is what is said.
+                return Err(match std::fs::remove_dir_all(&folder) {
+                    Ok(()) => error,
+                    Err(left) => Error::new(format!("{error} ({} is left: {left})", folder.display())),
+                });
             }
         };
         self.link_plugin(name, &folder, true).await?;

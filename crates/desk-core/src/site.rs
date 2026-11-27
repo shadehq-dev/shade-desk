@@ -486,20 +486,39 @@ impl Values {
                 self.shade_dir.display()
             )));
         }
+        // The template writes only to a folder that does not exist, and `folder` is already this call's (made empty,
+        // exclusively): it writes beside it, to a scratch folder of this call's own, and what it wrote is moved in.
+        let scratch = crate::plugin_dev::scratch_folder(folder)?;
+        std::fs::create_dir(&scratch).context(format!("making {}", scratch.display()))?;
+        let written = scratch.join("plugin");
         let mut command = quiet("node");
         command
             .arg(script)
             .args(["init", name, "--out"])
-            .arg(folder)
+            .arg(&written)
             .current_dir(&self.shade_dir);
         let limit = std::time::Duration::from_secs(60);
-        let out = crate::command::output_within(&mut command, Vec::new(), limit, "SHADE's shade-plugin init")?;
-        if !out.status.success() {
-            return Err(Error::new(format!(
-                "SHADE's shade-plugin init failed: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            )));
-        }
+        let moved = crate::command::output_within(&mut command, Vec::new(), limit, "SHADE's shade-plugin init")
+            .and_then(|out| {
+                if !out.status.success() {
+                    return Err(Error::new(format!(
+                        "SHADE's shade-plugin init failed: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    )));
+                }
+                for entry in std::fs::read_dir(&written)? {
+                    let entry = entry?;
+                    std::fs::rename(entry.path(), folder.join(entry.file_name())).context(format!(
+                        "moving {} into {}",
+                        entry.path().display(),
+                        folder.display()
+                    ))?;
+                }
+                Ok(())
+            });
+        // The scratch folder goes either way; failing to remove it is not worth more than the template's own answer.
+        let _ = std::fs::remove_dir_all(&scratch);
+        moved?;
         let package = folder.join("package.json");
         let text = std::fs::read_to_string(&package).context(format!("reading {}", package.display()))?;
         std::fs::write(&package, crate::plugin_dev::with_sdk(&text, &sdk)?)
