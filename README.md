@@ -103,10 +103,12 @@ or admin opens the admin's errors page), files (the checkout as a tree, each fil
 folder opened in the editor at a line, shown in the file manager, its path copied, a folder in the system's terminal),
 database (one read-only query, as a table), snapshots (take, restore with the
 site's name typed, delete), plugins (its own, and plugin folders linked to it), services (Mail, Files and Services switched on and off,
-with links to the inbox and RustFS's console) and console (SHADE's doctor as Health, run again each time the site
-starts, and its console commands as buttons, a token made there shown once). With mail on, the Mail tab shows
-Mailpit's inbox in the window; with files on, the Bucket tab lists the bucket a folder at a time, to open a file or
-delete one (asked first). New site clones SHADE as `shade-desk new` does, with a starter's frontend
+with links to the inbox and RustFS's console), console (SHADE's doctor as Health, run again each time the site
+starts, and its console commands as buttons, a token made there shown once) and tests (SHADE's unit or browser tests,
+all, what the changes reach or chosen files, their output as it comes, the last runs, Playwright's report, and who
+holds SHADE's test lock and slots). With mail on, the Mail tab shows Mailpit's inbox in the window; with files on, the
+Bucket tab lists the bucket a folder at a time, to open a file or delete one (asked first). New site clones SHADE as
+`shade-desk new` does, with a starter's frontend
 or none. Sites are added from a folder and removed with or without their data; a site's folder opens in the editor
 found (VS Code, Cursor, Zed…) or the file manager. An agent's migrate, restore or reset waits for the site's name typed in the window when its client cannot ask.
 A tray icon lists the sites, to open, start and stop them. It starts the daemon itself (`shade-desk`, beside the app)
@@ -173,6 +175,13 @@ shade-desk list
   the password from the first line of stdin; `create-token` prints the token in its JSON only. `rotate-secrets` gives
   the site a new `APP_SECRET`, keeping the old one as `APP_SECRET_PREVIOUS` while SHADE seals its values again, with
   the site stopped meanwhile.
+- `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on the site: unit tests (vitest) by
+  default, all of them, the files given, or with `--affected` what the checkout's changes reach (SHADE's
+  `test:affected` and `test:e2e:affected`). The output follows; Ctrl+C stops following and the run goes on, until
+  `shade-desk test <site> --stop` (or Stop in the window) stops it; a run is stopped after an hour. Unit tests run
+  under SHADE's test lock, so they take turns with other sessions' checks and browser tests. A browser run leaves
+  Playwright's HTML report at `http://report.<site>.localhost:4780` (files over 256 MB are not served). One run at a
+  time per site; the window lists the last twenty.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.
 
 Where all of it is kept: [Where Desk keeps its data](#where-desk-keeps-its-data). Each data folder has its own Valkey
@@ -194,7 +203,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `snapshot`, `restore` | the database (`pg_dump`) and uploads, in `sites/<site>/snapshots/` |
 | `migrate`, `reset` | core's migrations, then the plugins' as the site starts again; a site set up again from empty |
 | `site_doctor` | SHADE's doctor on a site: its checks (env, secrets, Redis, migrations, last upgrade) as JSON |
-| `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), under SHADE's test lock, never beside another session's checks or browser tests |
+| `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), all, some files or what the changes reach, under SHADE's test lock, never beside another session's checks or browser tests; listed in the window with the other runs |
 | `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_PLUGINS`) |
 | `site_bucket` | one folder of the site's file bucket (with files on), as `shade-desk bucket` (read only) |
 | `site_git` | where the site's checkout stands in git, as `shade-desk git` (read only) |

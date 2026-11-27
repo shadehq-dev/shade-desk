@@ -1,7 +1,8 @@
 //! SHADE's test lock (`shade/scripts/e2e-lock.mjs`, which its checks and browser tests take), taken the same way so
 //! Desk's test runs never overlap another session's: `shade-e2e.lock` in the temporary folder Node uses, made whole
 //! with a hard link from a draft, its owner's pid inside; a lock whose process has ended is removed; released only
-//! while it is still this owner's.
+//! while it is still this owner's. Also who holds it now and SHADE's test slots (`shade/scripts/test-slot.mjs`), as the
+//! window's Tests page shows them.
 
 use crate::{Error, Result};
 use serde::Serialize;
@@ -18,19 +19,85 @@ pub struct Owner {
     pub command: String,
 }
 
-/// Node's `os.tmpdir()`, where SHADE puts the lock: TEMP, then TMP on Windows; TMPDIR, TMP, TEMP, then /tmp elsewhere.
-pub fn lock_file() -> PathBuf {
+/// Node's `os.tmpdir()`, where SHADE keeps its lock and slots: TEMP, then TMP on Windows; TMPDIR, TMP, TEMP, then /tmp
+/// elsewhere.
+fn node_tmpdir() -> PathBuf {
     let names: &[&str] = if cfg!(windows) {
         &["TEMP", "TMP"]
     } else {
         &["TMPDIR", "TMP", "TEMP"]
     };
-    let dir = names
+    names
         .iter()
         .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
         .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    dir.join("shade-e2e.lock")
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+/// SHADE's test lock.
+pub fn lock_file() -> PathBuf {
+    node_tmpdir().join("shade-e2e.lock")
+}
+
+/// Where SHADE's checkouts hold their test slots: a file per slot (`1` to `9`) holding the checkout's path.
+pub fn slots_dir() -> PathBuf {
+    node_tmpdir().join("shade-test-slots")
+}
+
+/// Who holds the lock now, and for how long.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Holder {
+    pub pid: u32,
+    pub checkout: String,
+    pub command: String,
+    /// Since the lock was taken.
+    pub seconds: u64,
+}
+
+/// A test slot a checkout holds, and since when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Slot {
+    pub slot: u8,
+    pub checkout: String,
+    /// Since the checkout took it.
+    pub seconds: u64,
+}
+
+fn age(path: &Path) -> u64 {
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.elapsed().ok())
+        .map_or(0, |age| age.as_secs())
+}
+
+/// Who holds the lock at `file`: none when nobody does, or when its process has ended (the next run takes it over).
+pub fn holder(file: &Path) -> Option<Holder> {
+    let (text, pid) = held(file).ok().flatten()?;
+    let pid = pid.filter(|pid| is_running(*pid))?;
+    let owner: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let text_of = |key: &str| owner[key].as_str().unwrap_or_default().to_string();
+    Some(Holder {
+        pid,
+        checkout: text_of("checkout"),
+        command: text_of("command"),
+        seconds: age(file),
+    })
+}
+
+/// The slots held in `dir` by checkouts that still exist, as SHADE counts them (a gone checkout's slot is free).
+pub fn slots(dir: &Path) -> Vec<Slot> {
+    (1..=9u8)
+        .filter_map(|slot| {
+            let file = dir.join(slot.to_string());
+            let checkout = std::fs::read_to_string(&file).ok()?;
+            (!checkout.is_empty() && Path::new(&checkout).exists()).then(|| Slot {
+                slot,
+                seconds: age(&file),
+                checkout,
+            })
+        })
+        .collect()
 }
 
 /// Whether a process with this id runs (as Node's `process.kill(pid, 0)` answers: one of another user's counts).

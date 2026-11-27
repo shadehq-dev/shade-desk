@@ -161,6 +161,33 @@ commands! {
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/query", site.name), Some(&serde_json::json!({ "sql": sql }))).await?;
         Ok(crate::table::parse(answer.as_str().unwrap_or_default()))
     }
+    /// SHADE's tests on a site, started in the background: unit or browser, all, only `files`, or only what the
+    /// checkout's changes reach. Its output is the site's `tests` log.
+    fn start_tests(desk, site: String, suite: String, files: Vec<String>, affected: bool) -> crate::tests::TestRun {
+        let site = self::site(&desk, &site)?;
+        let body = serde_json::json!({ "suite": suite, "files": files, "affected": affected });
+        let request: desk_core::test_run::Request = serde_json::from_value(body.clone()).map_err(|error| error.to_string())?;
+        desk_core::test_run::check(&request).map_err(|error| error.to_string())?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/tests", site.name), Some(&body)).await?;
+        serde_json::from_value(answer).map_err(|error| error.to_string())
+    }
+    /// Stops a site's test run going on, with its programs.
+    fn stop_tests(desk, site: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk.link.call(Method::POST, &format!("/sites/{}/tests/stop", site.name), None).await?;
+        Ok(())
+    }
+    /// A site's last test runs, the one going on, SHADE's test lock and slots.
+    fn tests(desk, site: String) -> crate::tests::Tests {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::GET, &format!("/sites/{}/tests", site.name), None).await?;
+        serde_json::from_value(answer).map_err(|error| error.to_string())
+    }
+    /// Opens Playwright's HTML report of a site's last browser run, served from its folder by Desk's proxy.
+    fn open_report(desk, site: String) -> () {
+        let site = self::site(&desk, &site)?;
+        shade_desk::browser::open(&format!("http://report.{}.localhost:{}", site.name, desk_core::ports::PROXY)).map_err(|error| error.to_string())
+    }
     /// A site's snapshots, the newest first.
     fn snapshots(desk, site: String) -> Vec<Snapshot> {
         let site = self::site(&desk, &site)?;

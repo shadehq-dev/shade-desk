@@ -7,7 +7,7 @@ use desk_core::home::Home;
 use desk_core::services::bucket::Listing;
 use desk_core::{Error, Result, doctor};
 use hyper::Method;
-use shade_desk::{browser, client, logs, mcp};
+use shade_desk::{browser, client, logs, mcp, test_runs};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -83,6 +83,19 @@ enum Command {
         follow: bool,
         #[arg(short = 'n', long, default_value_t = 40)]
         lines: usize,
+    },
+    /// Runs SHADE's tests on a site: unit (the default) or browser, all, only the files given, or with --affected only
+    /// what the checkout's changes reach. The output follows; Ctrl+C stops following, the run goes on in Desk until
+    /// --stop stops it.
+    Test {
+        site: String,
+        /// unit or browser, then the test files or names to run only.
+        files: Vec<String>,
+        #[arg(long)]
+        affected: bool,
+        /// Stops the run going on instead.
+        #[arg(long, conflicts_with_all = ["files", "affected"])]
+        stop: bool,
     },
     /// Switches one of a site's services on or off: mail (Mailpit), files (RustFS) or services (shade-programs). A
     /// running site starts again with it.
@@ -398,6 +411,15 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 logs::print_tails(&files, lines);
             }
         }
+        Command::Test { site, stop: true, .. } => {
+            client::call(&home, Method::POST, &format!("/sites/{site}/tests/stop"), None).await?;
+            println!("Stopping {site}'s tests.");
+        }
+        Command::Test {
+            site, files, affected, ..
+        } => {
+            return test_command(&home, &site, test_runs::request(files, affected)).await;
+        }
         Command::Service {
             site,
             service,
@@ -543,6 +565,35 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         },
     }
     Ok(ExitCode::SUCCESS)
+}
+
+async fn test_command(home: &Home, site: &str, request: desk_core::test_run::Request) -> Result<ExitCode> {
+    use desk_core::test_run::log_file;
+    let started = test_runs::start(home, site, &request).await?;
+    let log = log_file(home, site);
+    let mut offset = 0;
+    let ended = test_runs::wait(home, site, &started.id, || {
+        print!("{}", desk_core::logs::added(&log, &mut offset)?);
+        Ok(())
+    })
+    .await?;
+    let seconds = ended.seconds.unwrap_or_default();
+    if ended.passed == Some(true) {
+        eprintln!("Passed in {seconds} s.");
+    } else {
+        eprintln!("Failed after {seconds} s.");
+    }
+    if ended.report {
+        eprintln!(
+            "Playwright's report: http://report.{site}.localhost:{}",
+            desk_core::ports::PROXY
+        );
+    }
+    Ok(if ended.passed == Some(true) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 /// `shade-desk console`: the command's JSON on stdout, what else it said on stderr; it fails when the command did.

@@ -47,6 +47,7 @@ fn the_proxy_routes_only_running_sites() {
     let page = |route: Route| match route {
         Route::Page(status, html) => (status, html),
         Route::Port(port) => panic!("routed to {port}"),
+        Route::Folder(folder) => panic!("served {}", folder.display()),
     };
     let (status, html) = page(daemon.route("localhost"));
     assert_eq!(status, StatusCode::OK);
@@ -299,6 +300,95 @@ async fn the_bucket_is_reached_only_with_files_on_and_the_site_running() {
     let stopped = daemon.delete_object("blog", "a.jpg".into()).await.unwrap_err();
     assert!(stopped.0.contains("not running"), "{}", stopped.0);
     assert!(daemon.bucket("nosuch", String::new()).await.is_err());
+}
+
+#[tokio::test]
+async fn a_sites_tests_run_one_at_a_time_and_are_listed() {
+    if std::process::Command::new("node").arg("--version").output().is_err() {
+        eprintln!("skipped: needs Node");
+        return;
+    }
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let folder = dir.path().join("blog");
+    // A browser runner that takes a moment and prints its arguments; Desk takes no lock for it.
+    fixtures::write(&folder, "scripts/e2e-build.mjs", "");
+    fixtures::write(
+        &folder,
+        "e2e/run.ts",
+        "setTimeout(() => console.log('ran ' + process.argv.slice(2).join(' ')), 800)\n",
+    );
+    let log = Home::at(dir.path().join("home")).logs_dir("blog").join("tests.log");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "an old run\n").unwrap();
+
+    let request = |files: Vec<String>| desk_core::test_run::Request {
+        suite: desk_core::test_run::Suite::Browser,
+        files,
+        affected: false,
+    };
+    let started = daemon.start_tests("blog", request(vec!["tokens".into()])).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "",
+        "each run's log starts empty"
+    );
+    let busy = daemon.start_tests("blog", request(Vec::new())).unwrap_err();
+    assert!(busy.0.contains("running already"), "{busy}");
+    assert!(daemon.start_tests("blog", request(vec!["--ui".into()])).is_err());
+
+    let tests = daemon.tests("blog").unwrap();
+    assert_eq!(tests.running.as_deref(), Some(started.id.as_str()));
+    assert_eq!(tests.runs[0].passed, None);
+    assert!(!tests.report);
+
+    let mut tests = daemon.tests("blog").unwrap();
+    for _ in 0..100 {
+        if tests.running.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tests = daemon.tests("blog").unwrap();
+    }
+    assert_eq!(tests.running, None);
+    assert_eq!(tests.runs.len(), 1);
+    assert_eq!(tests.runs[0].passed, Some(true));
+    assert!(tests.runs[0].seconds.is_some());
+    assert!(log_tail(&log, 10).contains("ran test --reporter=list,html tokens"));
+    assert!(daemon.tests("nope").is_err());
+
+    // A hung run is stopped, and the site's tests are free again.
+    assert!(daemon.stop_tests("blog").unwrap_err().0.contains("not running"));
+    fixtures::write(&folder, "e2e/run.ts", "setTimeout(() => {}, 600000)\n");
+    let hung = daemon.start_tests("blog", request(Vec::new())).unwrap();
+    assert_ne!(hung.id, started.id);
+    daemon.stop_tests("blog").unwrap();
+    let mut tests = daemon.tests("blog").unwrap();
+    for _ in 0..200 {
+        if tests.running.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tests = daemon.tests("blog").unwrap();
+    }
+    assert_eq!(tests.running, None);
+    assert_eq!(tests.runs[0].id, hung.id);
+    assert_eq!(tests.runs[0].passed, Some(false));
+    assert!(
+        tests.runs[0]
+            .message
+            .as_deref()
+            .is_some_and(|message| message.contains("Stopped"))
+    );
+
+    // The report's address is the site's folder's report.
+    assert!(
+        matches!(daemon.route("report.blog.localhost"), Route::Folder(folder) if folder.ends_with("e2e/playwright-report"))
+    );
+    assert!(matches!(
+        daemon.route("report.nope.localhost"),
+        Route::Page(StatusCode::NOT_FOUND, _)
+    ));
 }
 
 #[tokio::test]

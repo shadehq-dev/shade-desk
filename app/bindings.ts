@@ -28,6 +28,17 @@ export const commands = {
 	stopLog: (follow: string) => __TAURI_INVOKE<null>("stop_log", { follow }),
 	/**  One read-only query in a site's database, as its read role (`query_db`): at most 200 lines, as a table. */
 	query: (site: string, sql: string) => __TAURI_INVOKE<Table>("query", { site, sql }),
+	/**
+	 *  SHADE's tests on a site, started in the background: unit or browser, all, only `files`, or only what the
+	 *  checkout's changes reach. Its output is the site's `tests` log.
+	 */
+	startTests: (site: string, suite: string, files: string[], affected: boolean) => __TAURI_INVOKE<TestRun>("start_tests", { site, suite, files, affected }),
+	/**  Stops a site's test run going on, with its programs. */
+	stopTests: (site: string) => __TAURI_INVOKE<null>("stop_tests", { site }),
+	/**  A site's last test runs, the one going on, SHADE's test lock and slots. */
+	tests: (site: string) => __TAURI_INVOKE<Tests>("tests", { site }),
+	/**  Opens Playwright's HTML report of a site's last browser run, served from its folder by Desk's proxy. */
+	openReport: (site: string) => __TAURI_INVOKE<null>("open_report", { site }),
 	/**  A site's snapshots, the newest first. */
 	snapshots: (site: string) => __TAURI_INVOKE<Snapshot[]>("snapshots", { site }),
 	/**  Takes a snapshot of a site's database and uploads, under a label (one line, may be empty). */
@@ -214,6 +225,14 @@ export type Git = {
 	submodules: Submodule[],
 };
 
+/**  Who holds SHADE's test lock, for how long. */
+export type Holder = {
+	pid: number,
+	checkout: string,
+	command: string,
+	seconds: number | null,
+};
+
 export type Listing = {
 	path: string,
 	entries: Entry[],
@@ -271,6 +290,13 @@ export type Site = {
 	services: string[],
 };
 
+/**  A test slot a checkout holds, since how long. */
+export type Slot = {
+	slot: number,
+	checkout: string,
+	seconds: number | null,
+};
+
 /**  A site's snapshot (the daemon's `Snapshot`): its id is the time it was taken. */
 export type Snapshot = {
 	id: string,
@@ -299,5 +325,33 @@ export type Table = {
 	rows: string[][],
 	/**  The daemon's note when it cut the answer short. */
 	note: string | null,
+};
+
+export type TestRun = {
+	id: string,
+	/**  unit or browser. */
+	suite: string,
+	affected: boolean,
+	files: string[],
+	/**  When it started, as `2026-11-27T10:00:00Z`. */
+	started: string,
+	/**  How long it took; null while it runs, or when it never ended. */
+	seconds: number | null,
+	passed: boolean | null,
+	/**  Why it could not run. */
+	message: string | null,
+	/**  It left Playwright's HTML report. */
+	report: boolean,
+};
+
+export type Tests = {
+	/**  The newest first. */
+	runs: TestRun[],
+	/**  The id of the run going on. */
+	running: string | null,
+	holder: Holder | null,
+	slots: Slot[],
+	/**  Playwright's HTML report is in the site's folder. */
+	report: boolean,
 };
 

@@ -3,11 +3,9 @@
 //! secret is ever in what a tool answers.
 
 use crate::confirm::{self, Answer};
-use crate::{browser, client, logs};
+use crate::{browser, client, logs, test_runs};
 use desk_core::daemon::{SiteState, log_tail};
-use desk_core::e2e_lock;
 use desk_core::home::Home;
-use desk_core::registry::Registry;
 use desk_core::registry::check_name;
 use desk_core::snapshot::check_id;
 use desk_core::test_run::{self, Suite};
@@ -119,6 +117,8 @@ pub struct TestArgs {
     pub suite: Option<String>,
     /// Test files or names to run only, relative to SHADE's folder; all of them when left out.
     pub files: Option<Vec<String>>,
+    /// Only what the checkout's changes reach (SHADE's test:affected or test:e2e:affected), instead of files.
+    pub affected: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -471,7 +471,7 @@ impl Desk {
     }
 
     #[tool(
-        description = "Runs SHADE's tests in the site's SHADE folder: unit (vitest) or browser (Playwright), all or only the files given. Waits while another session's checks or browser tests hold SHADE's lock. Answers how it ended and the log's last lines; tail_logs with process tests reads more."
+        description = "Runs SHADE's tests in the site's SHADE folder: unit (vitest) or browser (Playwright), all, only the files given, or only what the checkout's changes reach (affected). Waits while another session's checks or browser tests hold SHADE's lock, and while the site's previous run goes on. Answers how it ended, the log's last lines and, for a browser run, where Playwright's report is; tail_logs with process tests reads more."
     )]
     async fn run_tests(&self, Parameters(args): Parameters<TestArgs>) -> ToolResult {
         let result = async {
@@ -481,10 +481,23 @@ impl Desk {
                 "browser" => Suite::Browser,
                 other => return Err(Error::new(format!("\"{other}\" is no suite: unit or browser"))),
             };
-            let site = Registry::load(&self.home.sites_file())?.get(&name)?.clone();
-            let files = args.files.unwrap_or_default();
-            let outcome = test_run::run(&self.home, &site, suite, &files, &e2e_lock::lock_file()).await?;
-            Ok(serde_json::to_value(outcome)?)
+            let request = test_run::Request {
+                suite,
+                files: args.files.unwrap_or_default(),
+                affected: args.affected.unwrap_or(false),
+            };
+            let started = test_runs::start(&self.home, &name, &request).await?;
+            let ended = test_runs::wait(&self.home, &name, &started.id, || Ok(())).await?;
+            let log = test_run::log_file(&self.home, &name);
+            Ok(serde_json::json!({
+                "suite": ended.suite,
+                "passed": ended.passed,
+                "seconds": ended.seconds,
+                "message": ended.message,
+                "report": ended.report.then(|| format!("http://report.{name}.localhost:{}", desk_core::ports::PROXY)),
+                "tail": log_tail(&log, 60),
+                "log": log,
+            }))
         };
         answer(result.await)
     }
