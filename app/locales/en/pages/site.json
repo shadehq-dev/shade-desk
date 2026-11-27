@@ -10,6 +10,7 @@
   "servicesTab": "Services",
   "testsTab": "Tests",
   "consoleTab": "Console",
+  "queueTab": "Queue",
   "mailTab": "Mail",
   "bucketTab": "Bucket",
   "missing": "No site is called {name}",

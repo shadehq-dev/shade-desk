@@ -411,6 +411,19 @@ commands! {
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/env", site.name), Some(&serde_json::to_value(change).map_err(|error| error.to_string())?)).await?;
         serde_json::from_value::<desk_core::env_editor::Saved>(answer).map(Into::into).map_err(|error| error.to_string())
     }
+    /// A site's queue going `days` back (1 to 30): each queue's jobs and the newest that failed, from SHADE's `queue`.
+    fn queue(desk, site: String, days: u32) -> crate::queue::QueueReport {
+        let site = self::site(&desk, &site)?;
+        desk_core::queue::check_days(days).map_err(|error| error.to_string())?;
+        let answer = desk.link.call(Method::GET, &format!("/sites/{}/queue?days={days}", site.name), None).await?;
+        serde_json::from_value::<desk_core::queue::Report>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
+    /// Sends a failed job that delivers an event to its subscriber again (SHADE's `queue --run-again`).
+    fn run_job_again(desk, site: String, id: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk_core::queue::check_id(&id).map_err(|error| error.to_string())?;
+        desk.link.call(Method::POST, &format!("/sites/{}/queue/run-again", site.name), Some(&serde_json::json!({ "id": id }))).await.map(|_| ())
+    }
     /// Opens a site's folder in the file manager.
     fn reveal_site(desk, site: String) -> () {
         let site = self::site(&desk, &site)?;

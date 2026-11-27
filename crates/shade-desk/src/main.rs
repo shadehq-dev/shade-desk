@@ -187,6 +187,18 @@ enum Command {
         #[command(subcommand)]
         action: Option<PluginAction>,
     },
+    /// A site's queue from SHADE's queue command: per queue the jobs waiting, in flight, failed and finished in the last
+    /// days, then the newest failed jobs with their error. With --run-again, a failed job that delivers an event is
+    /// sent again. The site must be set up.
+    Queue {
+        site: String,
+        /// How many days back finished jobs count (1 to 30).
+        #[arg(long, default_value_t = desk_core::queue::DAYS)]
+        days: u32,
+        /// A failed job's id, to run it again.
+        #[arg(long, value_name = "JOB ID")]
+        run_again: Option<String>,
+    },
     /// Checks what Desk needs and whether its parts and sites answer.
     Doctor {
         /// Also runs SHADE's own `pnpm dev:check` in this site's SHADE folder (it uses ports 3000 and 4000 and the
@@ -576,6 +588,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             force,
         } => return env_command(&home, &site, set, unset, force).await,
         Command::Plugins { site, action } => return plugins_command(&home, &site, action).await,
+        Command::Queue { site, days, run_again } => queue_command(&home, &site, days, run_again).await?,
         Command::Doctor { dev_check } => return doctor_command(&home, dev_check).await,
         Command::Psql { site, url, args } => return psql(&home, &site, url, &args),
         Command::Mcp { site } => mcp::serve(home, site).await?,
@@ -801,6 +814,45 @@ async fn plugins_command(home: &Home, site: &str, action: Option<PluginAction>) 
         }
     }
     Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+/// `shade-desk queue`: runs a failed job again, or lists the site's queue.
+async fn queue_command(home: &Home, site: &str, days: u32, run_again: Option<String>) -> Result<()> {
+    if let Some(id) = run_again {
+        let body = serde_json::json!({ "id": id });
+        client::call(
+            home,
+            Method::POST,
+            &format!("/sites/{site}/queue/run-again"),
+            Some(&body),
+        )
+        .await?;
+        println!("Job {id} is queued again.");
+        return Ok(());
+    }
+    let value = client::call(home, Method::GET, &format!("/sites/{site}/queue?days={days}"), None).await?;
+    let report: desk_core::queue::Report = serde_json::from_value(value)?;
+    if report.queues.is_empty() {
+        println!("No jobs since {}.", report.since);
+    }
+    for each in &report.queues {
+        println!(
+            "{:<24} {} waiting, {} in flight, {} failed, {} finished",
+            each.queue, each.waiting, each.in_flight, each.failed, each.finished
+        );
+    }
+    for job in &report.failed {
+        let again = if job.run_again { " (can run again)" } else { "" };
+        println!(
+            "failed {} {} at {} after {} tries{again}: {}",
+            job.id,
+            job.queue,
+            job.failed_at,
+            job.attempts,
+            job.error.as_deref().unwrap_or("no error recorded")
+        );
+    }
+    Ok(())
 }
 
 async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCode> {

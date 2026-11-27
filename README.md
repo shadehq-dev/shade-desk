@@ -190,6 +190,11 @@ shade-desk list
   SHADE gives its own only to installed packages), runs `pnpm install` there and links it; a failed install is said,
   and the plugin is linked all the same. The window keeps SHADE's check until the site starts again (*Check again*
   asks anew); the command always asks.
+- `shade-desk queue <site> [--days N]` lists the site's queue from SHADE's `queue --json`: per queue the jobs waiting,
+  in flight, failed and finished in the last days (7, at most 30), then the newest failed jobs with their tries and
+  error (this environment's secrets hidden by SHADE). A job's data never shows: SHADE keeps none once a job finished.
+  `--run-again <job id>` sends a failed event delivery to its subscriber again; no other job can run again, and SHADE
+  has no way to cancel one. The site must be set up.
 - `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on the site: unit tests (vitest) by
   default, all of them, the files given, or with `--affected` what the checkout's changes reach (SHADE's
   `test:affected` and `test:e2e:affected`). The output follows; Ctrl+C stops following and the run goes on, until
@@ -223,6 +228,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `site_bucket` | one folder of the site's file bucket (with files on), as `shade-desk bucket` (read only) |
 | `site_git` | where the site's checkout stands in git, as `shade-desk git` (read only) |
 | `site_env` | the site's `.env` against SHADE's variables, and the problems SHADE finds, as `shade-desk env` (read only, no secret's value) |
+| `site_queue` | the site's queue, its failed jobs with their errors, as `shade-desk queue` (read only) |
 | `site_plugins` | the site's plugins, SHADE's check of the linked ones and the API's last start for a change in each, as `shade-desk plugins` (read only) |
 
 `restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP

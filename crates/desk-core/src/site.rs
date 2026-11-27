@@ -538,6 +538,34 @@ impl Values {
         )
     }
 
+    /// SHADE's `queue --json` going `days` back: each queue's jobs and the newest that failed. Blocking.
+    pub fn queue_report(&self, days: u32) -> Result<crate::queue::Report> {
+        crate::queue::check_days(days)?;
+        let mut command = self.console("queue")?;
+        command.args(["--days", &days.to_string(), "--json"]);
+        let limit = std::time::Duration::from_secs(60);
+        let out = crate::command::output_within(&mut command, Vec::new(), limit, "SHADE's queue")?;
+        crate::queue::report(&String::from_utf8_lossy(&out.stdout))
+            .map_err(|error| Error::new(format!("{error} ({})", String::from_utf8_lossy(&out.stderr).trim())))
+    }
+
+    /// SHADE's `queue --run-again`: a failed job that delivers an event is sent to its subscriber again. Blocking.
+    pub fn run_job_again(&self, id: &str) -> Result<()> {
+        crate::queue::check_id(id)?;
+        let mut command = self.console("queue")?;
+        command.args(["--run-again", id, "--json"]);
+        let limit = std::time::Duration::from_secs(60);
+        let out = crate::command::output_within(&mut command, Vec::new(), limit, "SHADE's queue --run-again")?;
+        crate::queue::ran_again(&String::from_utf8_lossy(&out.stdout)).map_err(|error| {
+            let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            if said.is_empty() {
+                error
+            } else {
+                Error::new(format!("{error} ({said})"))
+            }
+        })
+    }
+
     /// The variables SHADE's API reads, from its `env --json` (it prints no value). Blocking.
     pub fn env_variables(&self) -> Result<Vec<crate::env_editor::Known>> {
         let mut command = self.console("env")?;

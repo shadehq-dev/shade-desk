@@ -815,3 +815,40 @@ async fn a_sites_plugins_are_checked_and_a_new_one_made_and_linked() {
             .contains("is not a plugin's name")
     );
 }
+
+#[tokio::test]
+async fn the_queue_waits_for_a_set_up_site_and_takes_only_its_days_and_ids() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let (port, token) = control(&daemon).await;
+    let auth = [("authorization", token.as_str())];
+    let wait = Duration::from_secs(10);
+    let call = |method: Method, path: &'static str, body: Option<serde_json::Value>| async move {
+        let answer = http::request(method, port, path, &auth, body.as_ref(), wait)
+            .await
+            .unwrap();
+        (answer.status, String::from_utf8_lossy(&answer.body).into_owned())
+    };
+    let (status, body) = call(Method::GET, "/sites/blog/queue", None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.contains("blog is not set up yet"), "{body}");
+    assert!(
+        call(Method::GET, "/sites/blog/queue?days=31", None)
+            .await
+            .1
+            .contains("1 to 30 days")
+    );
+    assert!(
+        call(Method::GET, "/sites/blog/queue?days=x", None)
+            .await
+            .1
+            .contains("is not a number of days")
+    );
+    let bad = serde_json::json!({ "id": "--days" });
+    assert!(
+        call(Method::POST, "/sites/blog/queue/run-again", Some(bad))
+            .await
+            .1
+            .contains("is not a job's id")
+    );
+}
