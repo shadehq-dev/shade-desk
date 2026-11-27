@@ -4,6 +4,7 @@
 use clap::{Parser, Subcommand};
 use desk_core::daemon::{AddRequest, Daemon, FilesRequest, Imported, SiteState};
 use desk_core::home::Home;
+use desk_core::services::bucket::Listing;
 use desk_core::{Error, Result, doctor};
 use hyper::Method;
 use shade_desk::{browser, client, logs, mcp, test_runs};
@@ -117,6 +118,19 @@ enum Command {
         site: String,
         /// The export: a .tar SHADE's export --content wrote.
         file: PathBuf,
+        /// Do not ask (needed without a terminal).
+        #[arg(long)]
+        yes: bool,
+    },
+    /// What a site's file bucket (RustFS, with files on) holds: one folder at a time, or deleting one file.
+    Bucket {
+        site: String,
+        /// The folder to list, ending with /; the bucket's top when left out.
+        #[arg(default_value = "")]
+        folder: String,
+        /// Delete this file (its whole key) instead of listing.
+        #[arg(long, value_name = "KEY")]
+        delete: Option<String>,
         /// Do not ask (needed without a terminal).
         #[arg(long)]
         yes: bool,
@@ -472,6 +486,29 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 "Secrets never come over: set the SMTP password, payment keys and plugins' secret settings again."
             );
         }
+        Command::Bucket {
+            site,
+            delete: Some(key),
+            yes,
+            ..
+        } => {
+            confirm(&site, &format!("deletes {key} from its bucket for good"), yes)?;
+            let body = serde_json::json!({ "key": key });
+            client::call(
+                &home,
+                Method::POST,
+                &format!("/sites/{site}/bucket/delete"),
+                Some(&body),
+            )
+            .await?;
+            println!("Deleted {key}");
+        }
+        Command::Bucket { site, folder, .. } => {
+            let body = serde_json::json!({ "prefix": folder });
+            let value = client::call(&home, Method::POST, &format!("/sites/{site}/bucket"), Some(&body)).await?;
+            let listing: Listing = serde_json::from_value(value)?;
+            print_bucket(&listing);
+        }
         Command::Open { site, part } => {
             let sites = sites_of(&client::call(&home, Method::GET, "/status", None).await?)?;
             let state = sites
@@ -657,6 +694,21 @@ fn dev_check_command(home: &Home, daemon_running: bool, sites: &[SiteState], nam
 
 /// Asks for `site`'s name to be typed back before something that loses data; `yes` skips the question. Without a
 /// terminal there is no one to ask, so `--yes` is required.
+fn print_bucket(listing: &Listing) {
+    if listing.folders.is_empty() && listing.objects.is_empty() {
+        println!("Nothing in /{}", listing.prefix);
+    }
+    for folder in &listing.folders {
+        println!("{:>10}  {:<24}  {}", "-", "", folder.prefix);
+    }
+    for object in &listing.objects {
+        println!("{:>10}  {:<24}  {}", object.size, object.modified, object.key);
+    }
+    if listing.cut {
+        println!("Only the first {} are listed.", desk_core::services::bucket::MAX_KEYS);
+    }
+}
+
 fn confirm(site: &str, what: &str, yes: bool) -> Result<()> {
     use std::io::{BufRead, IsTerminal, Write};
     if yes {

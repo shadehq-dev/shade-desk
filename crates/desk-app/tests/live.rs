@@ -130,3 +130,17 @@ fn says_which_sites_failed_and_which_confirmations_are_new() {
     let asked: Vec<_> = after.new_confirmations(&before).iter().map(|c| c.id.as_str()).collect();
     assert_eq!(asked, ["2"]);
 }
+
+#[test]
+fn a_site_with_mail_on_has_its_inboxs_address() {
+    let mut with_mail = site("blog", daemon::State::Running);
+    with_mail.services = vec![desk_core::registry::Service::Mail];
+    assert_eq!(
+        desk_app::live::Site::from(with_mail).mail_url.as_deref(),
+        Some("http://mail.blog.localhost:4780")
+    );
+    assert_eq!(
+        desk_app::live::Site::from(site("blog", daemon::State::Running)).mail_url,
+        None
+    );
+}

@@ -98,14 +98,17 @@ Outside it, Desk keeps:
 
 Shade Desk's window (`crates/desk-app`, Tauri with a Nuxt front in `app/`) shows the same daemon as the command line:
 the sites with their state and addresses, to start and stop, and each site's overview (why it failed, where its checkout
-stands in git, its processes and ports), logs (followed live, searchable), files (the checkout as a tree, each file or
+stands in git, its processes and ports), logs (followed live, filtered by level, searchable; an error line of the API
+or admin opens the admin's errors page), files (the checkout as a tree, each file or
 folder opened in the editor at a line, shown in the file manager, its path copied, a folder in the system's terminal),
 database (one read-only query, as a table), snapshots (take, restore with the
 site's name typed, delete), plugins (its own, and plugin folders linked to it), services (Mail, Files and Services switched on and off,
 with links to the inbox and RustFS's console), console (SHADE's doctor as Health, run again each time the site
 starts, and its console commands as buttons, a token made there shown once) and tests (SHADE's unit or browser tests,
 all, what the changes reach or chosen files, their output as it comes, the last runs, Playwright's report, and who
-holds SHADE's test lock and slots). New site clones SHADE as `shade-desk new` does, with a starter's frontend
+holds SHADE's test lock and slots). With mail on, the Mail tab shows Mailpit's inbox in the window; with files on, the
+Bucket tab lists the bucket a folder at a time, to open a file or delete one (asked first). New site clones SHADE as
+`shade-desk new` does, with a starter's frontend
 or none. Sites are added from a folder and removed with or without their data; a site's folder opens in the editor
 found (VS Code, Cursor, Zed…) or the file manager. An agent's migrate, restore or reset waits for the site's name typed in the window when its client cannot ask.
 A tray icon lists the sites, to open, start and stop them. It starts the daemon itself (`shade-desk`, beside the app)
@@ -150,7 +153,8 @@ shade-desk list
 - `shade-desk service <site> files on|off` keeps the site's uploads in a RustFS of its own over S3 (port block + 5,
   `http://files.<site>.localhost:4780/uploads` for visitors, its console on + 6) instead of a folder. No files move
   between the two, so switching a set-up site takes a snapshot and sets it up again from empty, as `reset` does.
-  Snapshots take the bucket's data with the database.
+  Snapshots take the bucket's data with the database. `shade-desk bucket <site> [folder/]` lists one folder of the
+  running site's bucket, and `--delete <key>` deletes one file (asked first; `--yes` without a terminal).
 - `shade-desk service <site> services on [--checkout <shade-programs folder>]` runs shade-programs for the site's
   plugins' services, as on a server: a token SHADE and the host share, and the site's API as `SHADE_API_URL`. Until
   shade-programs is released its image is built from a checkout named once (minutes the first time). Development only:
@@ -201,6 +205,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `site_doctor` | SHADE's doctor on a site: its checks (env, secrets, Redis, migrations, last upgrade) as JSON |
 | `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), all, some files or what the changes reach, under SHADE's test lock, never beside another session's checks or browser tests; listed in the window with the other runs |
 | `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_PLUGINS`) |
+| `site_bucket` | one folder of the site's file bucket (with files on), as `shade-desk bucket` (read only) |
 | `site_git` | where the site's checkout stands in git, as `shade-desk git` (read only) |
 
 `restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP

@@ -1361,6 +1361,32 @@ impl Daemon {
         }
     }
 
+    /// The site's RustFS container, for reading its bucket: the Files service on and the site running.
+    fn files_container(&self, name: &str) -> Result<crate::container::Container> {
+        let site = self.site(name)?;
+        if !site.services.contains(&Service::Files) {
+            return Err(Error::new(format!(
+                "{name} keeps its files on disk, not in a bucket: shade-desk service {name} files on"
+            )));
+        }
+        if !self.is_running(name) {
+            return Err(Error::new(format!("{name} is not running: shade-desk up {name}")));
+        }
+        services::container(&self.home, &site, Service::Files)
+    }
+
+    /// One folder of the site's bucket.
+    pub async fn bucket(&self, name: &str, prefix: String) -> Result<services::bucket::Listing> {
+        let container = self.files_container(name)?;
+        blocking(move || services::bucket::list(&container, &prefix)).await
+    }
+
+    /// Deletes one object from the site's bucket.
+    pub async fn delete_object(&self, name: &str, key: String) -> Result<()> {
+        let container = self.files_container(name)?;
+        blocking(move || services::bucket::delete(&container, &key)).await
+    }
+
     fn message(&self, name: &str, message: &str) {
         self.set_state(name, |state| state.message = Some(message.to_string()));
     }
@@ -1686,6 +1712,22 @@ impl Daemon {
                     (_, Err(error)) => Err(Error::new(error.to_string())),
                 }
             }
+            (&Method::POST, ["sites", name, "bucket"]) => match serde_json::from_slice::<BucketRequest>(&body) {
+                Ok(request) => self
+                    .bucket(name, request.prefix)
+                    .await
+                    .and_then(|listing| Ok(serde_json::to_value(listing)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::POST, ["sites", name, "bucket", "delete"]) => {
+                match serde_json::from_slice::<DeleteObjectRequest>(&body) {
+                    Ok(request) => self
+                        .delete_object(name, request.key)
+                        .await
+                        .map(|()| serde_json::json!({})),
+                    Err(error) => Err(Error::new(error.to_string())),
+                }
+            }
             (&Method::POST, ["sites", name, "migrate"]) => self
                 .migrate(name)
                 .await
@@ -1734,6 +1776,18 @@ pub struct ConfirmRequest {
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct AnswerRequest {
     pub site: Option<String>,
+}
+
+/// A folder of the bucket: empty for its top.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct BucketRequest {
+    #[serde(default)]
+    pub prefix: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DeleteObjectRequest {
+    pub key: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

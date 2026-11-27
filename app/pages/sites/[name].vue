@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 
-// A site's own screen: its state and buttons above its screens (overview, logs, files, database, snapshots, plugins, services, console, tests), or that no
+// A site's own screen: its state and buttons above its screens (overview, logs, files, database, snapshots, plugins, services, console, tests, and mail and bucket when those are on), or that no
 // site has that name.
 const route = useRoute()
 const name = computed(() => String(route.params.name))
@@ -20,7 +20,9 @@ const tabs = computed<NavigationMenuItem[]>(() => [
   { label: t('pages.site.pluginsTab'), icon: 'i-lucide-puzzle', to: `/sites/${name.value}/plugins` },
   { label: t('pages.site.servicesTab'), icon: 'i-lucide-container', to: `/sites/${name.value}/services` },
   { label: t('pages.site.consoleTab'), icon: 'i-lucide-terminal', to: `/sites/${name.value}/console` },
-  { label: t('pages.site.testsTab'), icon: 'i-lucide-flask-conical', to: `/sites/${name.value}/tests` }
+  { label: t('pages.site.testsTab'), icon: 'i-lucide-flask-conical', to: `/sites/${name.value}/tests` },
+  ...(current.value?.services.includes('mail') ? [{ label: t('pages.site.mailTab'), icon: 'i-lucide-mail', to: `/sites/${name.value}/mail` }] : []),
+  ...(current.value?.services.includes('files') ? [{ label: t('pages.site.bucketTab'), icon: 'i-lucide-hard-drive', to: `/sites/${name.value}/bucket` }] : [])
 ])
 </script>
 

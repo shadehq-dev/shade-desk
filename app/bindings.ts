@@ -19,6 +19,8 @@ export const commands = {
 	restart: (site: string) => __TAURI_INVOKE<null>("restart", { site }),
 	/**  Opens a site's frontend, or its admin, in the developer's browser: only a site's own addresses. */
 	openSite: (site: string, admin: boolean) => __TAURI_INVOKE<null>("open_site", { site, admin }),
+	/**  Opens the errors page of a site's admin in the browser: an error line's way to what the admin recorded. */
+	openErrors: (site: string) => __TAURI_INVOKE<null>("open_errors", { site }),
 	/**  The logs a site has so far (api, admin, site, setup, tests). */
 	logs: (site: string) => __TAURI_INVOKE<string[]>("logs", { site }),
 	/**  Follows a site's log: its last lines, then each new one, as the news `log` under `follow` (the window's id). */
@@ -71,6 +73,12 @@ export const commands = {
 	servicesCheckout: () => __TAURI_INVOKE<string | null>("services_checkout"),
 	/**  Opens a site's service in the browser: Mailpit's inbox, or RustFS's console. Only a site's own addresses. */
 	openService: (site: string, service: string) => __TAURI_INVOKE<null>("open_service", { site, service }),
+	/**  One folder of a site's file bucket (RustFS): its folders and files. */
+	bucket: (site: string, prefix: string) => __TAURI_INVOKE<BucketListing>("bucket", { site, prefix }),
+	/**  Deletes one file from a site's bucket (the window asks first). */
+	deleteObject: (site: string, key: string) => __TAURI_INVOKE<null>("delete_object", { site, key }),
+	/**  Opens one file of a site's bucket in the browser, at its address on the site's files host. */
+	openObject: (site: string, key: string) => __TAURI_INVOKE<null>("open_object", { site, key }),
 	/**
 	 *  A new site: SHADE cloned into Desk's checkouts with its packages and, when one is chosen, a starter as its
 	 *  frontend, then added. Minutes.
@@ -126,6 +134,27 @@ export type Available = {
 	version: string,
 	/**  The release's notes, as the feed has them. */
 	notes: string | null,
+};
+
+export type BucketFolder = {
+	prefix: string,
+	name: string,
+};
+
+export type BucketListing = {
+	prefix: string,
+	folders: BucketFolder[],
+	objects: BucketObject[],
+	cut: boolean,
+};
+
+export type BucketObject = {
+	key: string,
+	name: string,
+	/**  In bytes (a number, which TypeScript holds exactly up to 9 PB). */
+	size: number | null,
+	modified: string,
+	url: string,
 };
 
 export type Change = {
@@ -254,6 +283,8 @@ export type Site = {
 	message: string | null,
 	adminUrl: string,
 	frontendUrl: string | null,
+	/**  Its Mailpit inbox, with mail on. */
+	mailUrl: string | null,
 	processes: Process[],
 	/**  The services switched on for it: `mail`, `files`, `services`. */
 	services: string[],

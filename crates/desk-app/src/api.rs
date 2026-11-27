@@ -136,6 +136,11 @@ commands! {
         };
         shade_desk::browser::open(&url).map_err(|error| error.to_string())
     }
+    /// Opens the errors page of a site's admin in the browser: an error line's way to what the admin recorded.
+    fn open_errors(desk, site: String) -> () {
+        let site = self::site(&desk, &site)?;
+        shade_desk::browser::open(&format!("{}/errors?level=error", site.admin_url)).map_err(|error| error.to_string())
+    }
     /// The logs a site has so far (api, admin, site, setup, tests).
     fn logs(desk, site: String) -> Vec<String> {
         let site = self::site(&desk, &site)?;
@@ -277,6 +282,24 @@ commands! {
             other => return Err(format!("{other} has no page to open.")),
         };
         shade_desk::browser::open(&url).map_err(|error| error.to_string())
+    }
+    /// One folder of a site's file bucket (RustFS): its folders and files.
+    fn bucket(desk, site: String, prefix: String) -> crate::bucket::BucketListing {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/bucket", site.name), Some(&serde_json::json!({ "prefix": prefix }))).await?;
+        let listing: desk_core::services::bucket::Listing = serde_json::from_value(answer).map_err(|error| error.to_string())?;
+        Ok(crate::bucket::from(&site.name, listing))
+    }
+    /// Deletes one file from a site's bucket (the window asks first).
+    fn delete_object(desk, site: String, key: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk.link.call(Method::POST, &format!("/sites/{}/bucket/delete", site.name), Some(&serde_json::json!({ "key": key }))).await.map(|_| ())
+    }
+    /// Opens one file of a site's bucket in the browser, at its address on the site's files host.
+    fn open_object(desk, site: String, key: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk_core::services::bucket::check_key(&key).map_err(|error| error.to_string())?;
+        shade_desk::browser::open(&crate::bucket::object_url(&site.name, &key)).map_err(|error| error.to_string())
     }
     /// A new site: SHADE cloned into Desk's checkouts with its packages and, when one is chosen, a starter as its
     /// frontend, then added. Minutes.

@@ -60,6 +60,7 @@ The `{SERVER}` MCP server (`.mcp.json`) runs the site:
 - `site_status`, `start`, `stop`, `restart`, `list_sites`; `doctor` when something does not answer.
 - `tail_logs` (api, admin, site, setup, tests) to see what happened.
 - `query_db` reads the database (read-only, CSV).
+- `site_bucket` lists the uploads in the site's file bucket, a folder at a time (read only; with the files service on).
 - `snapshot` before a risky change; `restore`, `migrate` and `reset` ask the developer first and take a snapshot.
 - `run_tests` runs SHADE's unit or browser tests; they wait while another session's checks or browser tests hold SHADE's lock.
 - `link_plugin` loads a plugin folder from elsewhere; `open_url` opens the site in the developer's browser.
