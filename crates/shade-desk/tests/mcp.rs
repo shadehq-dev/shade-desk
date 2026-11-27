@@ -170,6 +170,7 @@ async fn it_lists_its_tools() {
             "run_tests",
             "site_bucket",
             "site_doctor",
+            "site_env",
             "site_git",
             "site_status",
             "snapshot",
@@ -438,6 +439,19 @@ async fn shades_doctor_waits_for_a_set_up_site() {
     let result = call(&setup, "site_doctor", serde_json::json!({})).await;
     assert!(failed(&result));
     assert!(text(&result).contains("blog is not set up yet"), "{}", text(&result));
+}
+
+#[tokio::test]
+async fn the_env_needs_shades_env_command() {
+    let setup = setup().await;
+    // The test's site is a bare SHADE checkout, without SHADE's console commands.
+    let result = call(&setup, "site_env", serde_json::json!({})).await;
+    assert!(failed(&result));
+    assert!(
+        text(&result).contains("has no env console command"),
+        "{}",
+        text(&result)
+    );
 }
 
 #[tokio::test]

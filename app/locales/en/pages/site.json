@@ -3,6 +3,7 @@
   "overviewTab": "Overview",
   "logsTab": "Logs",
   "filesTab": "Files",
+  "envTab": ".env",
   "databaseTab": "Database",
   "snapshotsTab": "Snapshots",
   "pluginsTab": "Plugins",

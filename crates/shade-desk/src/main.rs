@@ -164,6 +164,21 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// A site's .env: SHADE's variables, then the file's others, secrets shown only as set; with --set and --unset
+    /// it is changed (a copy of the old file kept beside the site's snapshots) once SHADE finds no problem with it,
+    /// or with --force. A running site keeps its values until it starts again.
+    Env {
+        site: String,
+        /// NAME=value to set; may be given more than once.
+        #[arg(long, value_name = "NAME=VALUE")]
+        set: Vec<String>,
+        /// A variable to take out of the file; may be given more than once.
+        #[arg(long, value_name = "NAME")]
+        unset: Vec<String>,
+        /// Saves even when SHADE finds problems.
+        #[arg(long)]
+        force: bool,
+    },
     /// Checks what Desk needs and whether its parts and sites answer.
     Doctor {
         /// Also runs SHADE's own `pnpm dev:check` in this site's SHADE folder (it uses ports 3000 and 4000 and the
@@ -532,6 +547,12 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             print_git(&serde_json::from_value(value)?);
         }
         Command::Console { site, command, args } => return console_command(&home, &site, command, args).await,
+        Command::Env {
+            site,
+            set,
+            unset,
+            force,
+        } => return env_command(&home, &site, set, unset, force).await,
         Command::Doctor { dev_check } => return doctor_command(&home, dev_check).await,
         Command::Psql { site, url, args } => return psql(&home, &site, url, &args),
         Command::Mcp { site } => mcp::serve(home, site).await?,
@@ -623,6 +644,72 @@ async fn console_command(home: &Home, site: &str, command: String, mut args: Vec
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// `shade-desk env`: the site's variables, or the change saved, then SHADE's problems on stderr. It fails when the
+/// file has problems, or a change was not saved.
+async fn env_command(home: &Home, site: &str, set: Vec<String>, unset: Vec<String>, force: bool) -> Result<ExitCode> {
+    let (ok, problems) = if set.is_empty() && unset.is_empty() {
+        let value = client::call(home, Method::GET, &format!("/sites/{site}/env"), None).await?;
+        let env: desk_core::env_editor::Env = serde_json::from_value(value)?;
+        println!("{}", env.path);
+        for variable in &env.variables {
+            println!("{}", env_line(variable));
+        }
+        (env.problems.is_empty(), env.problems)
+    } else {
+        let set = set
+            .iter()
+            .map(|pair| {
+                pair.split_once('=')
+                    .map(|(name, value)| (name.to_string(), value.to_string()))
+                    .ok_or_else(|| Error::new(format!("--set takes NAME=value, not {pair}")))
+            })
+            .collect::<Result<_>>()?;
+        let body = serde_json::to_value(desk_core::env_editor::Change { set, unset, force })?;
+        let value = client::call(home, Method::POST, &format!("/sites/{site}/env"), Some(&body)).await?;
+        let saved: desk_core::env_editor::Saved = serde_json::from_value(value)?;
+        if saved.saved {
+            println!("Saved. A running site gets the new values when it starts again.");
+        } else {
+            eprintln!("Not saved: SHADE's API would not start with it (--force saves anyway).");
+        }
+        if let Some(backup) = &saved.backup {
+            println!("The file as it was is kept at {backup}");
+        }
+        (saved.saved, saved.problems)
+    };
+    for problem in &problems {
+        match &problem.name {
+            Some(name) => eprintln!("{name}: {}", problem.message),
+            None => eprintln!("{}", problem.message),
+        }
+    }
+    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+/// One variable as `shade-desk env` lists it: a secret's value never printed, a value on several lines shown on one,
+/// its line ends as `\n`.
+fn env_line(variable: &desk_core::env_editor::Variable) -> String {
+    let value = match (&variable.value, variable.set) {
+        (Some(value), _) => value.replace('\n', "\\n"),
+        (None, true) => "(secret, set)".to_string(),
+        (None, false) => "(not set)".to_string(),
+    };
+    let notes: Vec<&str> = [
+        (variable.multiline, "several lines"),
+        (variable.required, "required"),
+        (variable.desk, "set by Desk"),
+        (variable.description.is_none(), "not SHADE's"),
+    ]
+    .into_iter()
+    .filter_map(|(on, note)| on.then_some(note))
+    .collect();
+    if notes.is_empty() {
+        format!("{}={value}", variable.name)
+    } else {
+        format!("{}={value}  # {}", variable.name, notes.join(", "))
+    }
 }
 
 async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCode> {

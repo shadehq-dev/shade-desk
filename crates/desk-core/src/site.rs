@@ -226,8 +226,8 @@ impl Values {
         })
     }
 
-    /// What SHADE's API, its console commands and the admin's dev server all get.
-    fn shade_env(&self) -> Vec<(String, String)> {
+    /// What SHADE's API, its console commands and the admin's dev server all get; it wins over the site's `.env`.
+    pub fn shade_env(&self) -> Vec<(String, String)> {
         let mut env = [
             ("DATABASE_URL", self.database_url.clone()),
             ("REDIS_URL", self.redis_url.clone()),
@@ -456,6 +456,45 @@ impl Values {
             &String::from_utf8_lossy(&out.stdout),
             &String::from_utf8_lossy(&out.stderr),
         ))
+    }
+
+    /// The variables SHADE's API reads, from its `env --json` (it prints no value). Blocking.
+    pub fn env_variables(&self) -> Result<Vec<crate::env_editor::Known>> {
+        let mut command = self.console("env")?;
+        command.arg("--json");
+        let out = crate::command::output_within(
+            &mut command,
+            Vec::new(),
+            std::time::Duration::from_secs(60),
+            "SHADE's env",
+        )?;
+        if !out.status.success() {
+            return Err(Error::new(format!(
+                "SHADE's env failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        crate::env_editor::known(&String::from_utf8_lossy(&out.stdout))
+    }
+
+    /// What SHADE's `env --check` finds in `text` (a `.env`) with Desk's values in it, as the API would start under
+    /// Desk. The file it checks holds secrets: written to `scratch` (in Desk's data folder) and removed after. Blocking.
+    pub fn check_env(&self, text: &str, scratch: &Path) -> Result<Vec<crate::env_editor::Problem>> {
+        secrets::write_private(scratch, &crate::env_editor::as_run(text, &self.shade_env())?)?;
+        let checked = (|| {
+            let mut command = self.console("env")?;
+            command.arg("--check").arg(scratch).arg("--json");
+            crate::command::output_within(
+                &mut command,
+                Vec::new(),
+                std::time::Duration::from_secs(60),
+                "SHADE's env --check",
+            )
+        })();
+        std::fs::remove_file(scratch).context(format!("removing {}", scratch.display()))?;
+        let out = checked?;
+        crate::env_editor::problems(&String::from_utf8_lossy(&out.stdout))
+            .map_err(|error| Error::new(format!("{error} ({})", String::from_utf8_lossy(&out.stderr).trim())))
     }
 
     /// The site's admin, made with SHADE's `create-admin --json`, the password on stdin.
@@ -914,6 +953,18 @@ pub fn admin_password(site: &Site) -> Result<String> {
         "{} has no admin password from Desk; `shade-desk reset` sets the site up again",
         path.display()
     )))
+}
+
+/// Desk's block in a `.env`'s `text` as the editor shows it: the admin's password hidden.
+pub fn shown_block(text: &str) -> Vec<String> {
+    env_file::block(text)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|line| match line.trim().strip_prefix(PASSWORD_LINE) {
+            Some(_) => format!("{PASSWORD_LINE}••••••••"),
+            None => line,
+        })
+        .collect()
 }
 
 /// Writes Desk's block (the admin's email and password, as comments) into the site's `.env`, keeping the rest.

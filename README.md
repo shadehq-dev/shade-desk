@@ -175,6 +175,12 @@ shade-desk list
   the password from the first line of stdin; `create-token` prints the token in its JSON only. `rotate-secrets` gives
   the site a new `APP_SECRET`, keeping the old one as `APP_SECRET_PREVIOUS` while SHADE seals its values again, with
   the site stopped meanwhile.
+- `shade-desk env <site>` lists the site's `.env` against SHADE's own list of variables (its `env --json`): each with
+  whether it is required and whether Desk sets it itself, secrets shown only as set, then the file's other variables,
+  and on stderr the problems SHADE's `env --check` finds with Desk's values in. `--set NAME=value` and `--unset NAME`
+  change it, keeping comments, order and Desk's block, once SHADE finds no problem with the result (`--force` saves
+  anyway); a copy of the file as it was is kept in `sites/<site>/snapshots/env/` (the last 20). A running site gets
+  the new values when it starts again.
 - `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on the site: unit tests (vitest) by
   default, all of them, the files given, or with `--affected` what the checkout's changes reach (SHADE's
   `test:affected` and `test:e2e:affected`). The output follows; Ctrl+C stops following and the run goes on, until
@@ -207,6 +213,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_PLUGINS`) |
 | `site_bucket` | one folder of the site's file bucket (with files on), as `shade-desk bucket` (read only) |
 | `site_git` | where the site's checkout stands in git, as `shade-desk git` (read only) |
+| `site_env` | the site's `.env` against SHADE's variables, and the problems SHADE finds, as `shade-desk env` (read only, no secret's value) |
 
 `restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP
 elicitation); a client that cannot ask is refused. A site's content goes through SHADE's own MCP at

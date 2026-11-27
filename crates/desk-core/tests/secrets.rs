@@ -17,7 +17,11 @@ fn write_private_replaces_the_whole_file() {
     write_private(&file, "A=1\n").unwrap();
     write_private(&file, "B=2\n").unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "B=2\n");
-    assert!(!file.with_extension("partial").exists());
+    let left: Vec<_> = std::fs::read_dir(file.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["site.env"], "no partial file is left");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

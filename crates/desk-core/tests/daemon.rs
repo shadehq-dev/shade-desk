@@ -445,3 +445,170 @@ async fn console_commands_wait_for_a_set_up_site_and_the_list() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(body.contains("blog is not set up yet"), "{body}");
 }
+
+/// SHADE's `env` console command, as far as Desk reads it: three variables, and MAIL_FROM and APP_SECRET needed.
+const FAKE_ENV: &str = r#"import { appendFileSync, readFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+const at = args.indexOf('--check')
+if (at < 0) {
+  console.log(JSON.stringify({ variables: [
+    { name: 'APP_SECRET', description: 'Seals secrets', secret: true, required: true },
+    { name: 'MAIL_FROM', description: 'Sender', secret: false, required: true },
+    { name: 'SMTP_PASSWORD', description: 'SMTP', secret: true, required: false }
+  ] }))
+} else {
+  const text = readFileSync(args[at + 1], 'utf8')
+  // Someone saving the site's .env in an editor while it is checked.
+  if (/^TOUCH=/m.test(text)) appendFileSync('../../.env', 'OUTSIDE=1\n')
+  const ok = /^MAIL_FROM=./m.test(text) && /^APP_SECRET=./m.test(text)
+  console.log(JSON.stringify({ ok, problems: ok ? [] : [{ name: 'MAIL_FROM', message: 'Required' }] }))
+  process.exitCode = ok ? 0 : 1
+}
+"#;
+
+#[tokio::test]
+async fn a_sites_env_is_listed_without_secrets_checked_and_saved_with_a_copy() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let folder = dir.path().join("blog");
+    fixtures::write(&folder, "apps/api/src/console/env.ts", FAKE_ENV);
+    let env = format!(
+        "# mine\nMAIL_FROM=a@b.c\nSMTP_PASSWORD=hunter22\nSITE=x\n\n{}\n# Admin password: adminpw\n{}\n",
+        desk_core::env_file::BLOCK_START,
+        desk_core::env_file::BLOCK_END
+    );
+    fixtures::write(&folder, ".env", &env);
+    let (port, token) = control(&daemon).await;
+    let auth = [("authorization", token.as_str())];
+    let wait = Duration::from_secs(30);
+    let call = |method: Method, path: &'static str, body: Option<serde_json::Value>| async move {
+        let answer = http::request(method, port, path, &auth, body.as_ref(), wait)
+            .await
+            .unwrap();
+        (answer.status, String::from_utf8_lossy(&answer.body).into_owned())
+    };
+
+    let (status, body) = call(Method::GET, "/sites/blog/env", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!body.contains("hunter22") && !body.contains("adminpw"), "{body}");
+    let listed: desk_core::env_editor::Env = serde_json::from_str(&body).unwrap();
+    let names: Vec<&str> = listed.variables.iter().map(|each| each.name.as_str()).collect();
+    assert_eq!(names, ["APP_SECRET", "MAIL_FROM", "SMTP_PASSWORD", "SITE"]);
+    assert!(listed.variables[0].desk, "Desk gives APP_SECRET its own value");
+    assert!(
+        listed.problems.is_empty(),
+        "Desk's APP_SECRET counts: {:?}",
+        listed.problems
+    );
+    assert_eq!(listed.block, ["# Admin password: ••••••••"]);
+    let (one, two) = tokio::join!(
+        call(Method::GET, "/sites/blog/env", None),
+        call(Method::GET, "/sites/blog/env", None)
+    );
+    assert_eq!(
+        (one.0, two.0),
+        (StatusCode::OK, StatusCode::OK),
+        "two at once: {} {}",
+        one.1,
+        two.1
+    );
+
+    let (_, body) = call(
+        Method::POST,
+        "/sites/blog/env/value",
+        Some(serde_json::json!({ "name": "SMTP_PASSWORD" })),
+    )
+    .await;
+    assert_eq!(body, r#"{"value":"hunter22"}"#);
+
+    let (_, body) = call(
+        Method::POST,
+        "/sites/blog/env",
+        Some(serde_json::json!({ "unset": ["MAIL_FROM"] })),
+    )
+    .await;
+    let refused: desk_core::env_editor::Saved = serde_json::from_str(&body).unwrap();
+    assert!(!refused.saved && refused.problems[0].name.as_deref() == Some("MAIL_FROM"));
+    assert_eq!(
+        std::fs::read_to_string(folder.join(".env")).unwrap(),
+        env,
+        "a refused change writes nothing"
+    );
+
+    let (_, body) = call(
+        Method::POST,
+        "/sites/blog/env",
+        Some(serde_json::json!({ "set": { "MAIL_FROM": "x # y" } })),
+    )
+    .await;
+    let saved: desk_core::env_editor::Saved = serde_json::from_str(&body).unwrap();
+    assert!(saved.saved, "{body}");
+    assert_eq!(std::fs::read_to_string(saved.backup.unwrap()).unwrap(), env);
+    let now = std::fs::read_to_string(folder.join(".env")).unwrap();
+    assert!(
+        now.starts_with("# mine\nMAIL_FROM='x # y'\n") && now.contains("adminpw"),
+        "{now}"
+    );
+
+    let (_, body) = call(
+        Method::POST,
+        "/sites/blog/env",
+        Some(serde_json::json!({ "unset": ["MAIL_FROM"], "force": true })),
+    )
+    .await;
+    assert!(body.contains(r#""saved":true"#), "{body}");
+    let scratch = || {
+        std::fs::read_dir(Home::at(dir.path().join("home")).site_dir("blog"))
+            .unwrap()
+            .filter(|entry| {
+                entry
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("env-check")
+            })
+            .count()
+    };
+    assert_eq!(scratch(), 0, "the file checked, which holds secrets, is removed");
+
+    // Two saves at once: one waits for the other, and neither change is lost.
+    let (one, two) = tokio::join!(
+        call(
+            Method::POST,
+            "/sites/blog/env",
+            Some(serde_json::json!({ "set": { "FIRST": "1" }, "force": true }))
+        ),
+        call(
+            Method::POST,
+            "/sites/blog/env",
+            Some(serde_json::json!({ "set": { "SECOND": "2" }, "force": true }))
+        )
+    );
+    assert_eq!((one.0, two.0), (StatusCode::OK, StatusCode::OK), "{} {}", one.1, two.1);
+    let now = std::fs::read_to_string(folder.join(".env")).unwrap();
+    assert!(now.contains("FIRST=1\n") && now.contains("SECOND=2\n"), "{now}");
+
+    // Changed outside while SHADE checked it: refused, and the outside change kept.
+    let (status, body) = call(
+        Method::POST,
+        "/sites/blog/env",
+        Some(serde_json::json!({ "set": { "TOUCH": "1" }, "force": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.contains("changed while Desk checked it"), "{body}");
+    let now = std::fs::read_to_string(folder.join(".env")).unwrap();
+    assert!(now.ends_with("OUTSIDE=1\n") && !now.contains("TOUCH"), "{now}");
+
+    // What a daemon stopped half way left is swept as the next one starts; the developer's own files stay.
+    let home = Home::at(dir.path().join("home"));
+    fixtures::write(&home.site_dir("blog"), "env-check-0a1b2c3d.env", "SECRET=1");
+    fixtures::write(&folder, ".env.0a1b2c3d.partial", "SECRET=1");
+    fixtures::write(&folder, ".env.partial", "SECRET=1");
+    fixtures::write(&folder, ".env.local.partial", "mine");
+    Daemon::new(home).unwrap();
+    assert_eq!(scratch(), 0);
+    assert!(!folder.join(".env.0a1b2c3d.partial").exists() && !folder.join(".env.partial").exists());
+    assert!(folder.join(".env.local.partial").exists());
+}

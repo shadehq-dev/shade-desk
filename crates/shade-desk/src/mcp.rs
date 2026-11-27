@@ -543,6 +543,17 @@ impl Desk {
     }
 
     #[tool(
+        description = "The site's .env: each variable SHADE's API reads with its description, whether it is required or a secret and whether Desk sets it itself, then the file's other variables, and the problems SHADE's env --check finds with Desk's values in. Read only; no secret's value is in it."
+    )]
+    async fn site_env(&self, Parameters(args): Parameters<SiteArgs>) -> ToolResult {
+        let result = async {
+            let name = self.site_name(args.site)?;
+            client::call(&self.home, Method::GET, &format!("/sites/{name}/env"), None).await
+        };
+        answer(result.await)
+    }
+
+    #[tool(
         description = "Loads a plugin folder of the developer's (one with a plugin.ts) into a site besides its own plugins, or takes it out again with linked false; a running site starts again to load it."
     )]
     async fn link_plugin(&self, Parameters(args): Parameters<LinkArgs>) -> ToolResult {

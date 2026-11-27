@@ -20,6 +20,12 @@ pub fn render(pairs: &[(String, String)]) -> String {
     pairs.iter().map(|(name, value)| format!("{name}={value}\n")).collect()
 }
 
+/// `lines` as a file's text, each ended as `like` ends its lines (CRLF when it has one, else LF).
+pub fn with_line_ends(like: &str, lines: &[String]) -> String {
+    let end = if like.contains("\r\n") { "\r\n" } else { "\n" };
+    lines.iter().map(|line| format!("{line}{end}")).collect()
+}
+
 /// `existing` without Desk's block (and the blank lines it leaves at the end), everything else kept as it was.
 pub fn without_block(existing: &str) -> String {
     let mut kept = Vec::new();
@@ -30,32 +36,52 @@ pub fn without_block(existing: &str) -> String {
         } else if inside && line.trim() == BLOCK_END {
             inside = false;
         } else if !inside {
-            kept.push(line);
+            kept.push(line.to_string());
         }
     }
     while kept.last().is_some_and(|line| line.trim().is_empty()) {
         kept.pop();
     }
-    let mut text = kept.join("\n");
-    if !text.is_empty() {
-        text.push('\n');
-    }
-    text
+    with_line_ends(existing, &kept)
 }
 
-/// `existing` with Desk's block replaced by `lines` (or added at the end), everything else kept as it was.
+/// The lines inside Desk's block in `existing`, or none without one.
+pub fn block(existing: &str) -> Option<Vec<String>> {
+    let mut lines = existing.lines().skip_while(|line| line.trim() != BLOCK_START);
+    lines.next()?;
+    Some(
+        lines
+            .take_while(|line| line.trim() != BLOCK_END)
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
+/// `existing` with Desk's block replaced by `lines` where it is (or added at the end, after a blank line), everything
+/// else kept as it was, with the file's own line ends.
 pub fn with_block(existing: &str, lines: &[String]) -> String {
-    let mut text = without_block(existing);
-    if !text.is_empty() {
-        text.push('\n');
-    }
-    text.push_str(BLOCK_START);
-    text.push('\n');
-    for line in lines {
-        text.push_str(line);
-        text.push('\n');
-    }
-    text.push_str(BLOCK_END);
-    text.push('\n');
-    text
+    let mut block = vec![BLOCK_START.to_string()];
+    block.extend(lines.iter().cloned());
+    block.push(BLOCK_END.to_string());
+    let all: Vec<&str> = existing.lines().collect();
+    let text: Vec<String> = match all.iter().position(|line| line.trim() == BLOCK_START) {
+        Some(start) => {
+            let end = (start + 1..all.len())
+                .find(|at| all[*at].trim() == BLOCK_END)
+                .unwrap_or(all.len() - 1);
+            let mut text: Vec<String> = all[..start].iter().map(|line| line.to_string()).collect();
+            text.extend(block);
+            text.extend(all[end + 1..].iter().map(|line| line.to_string()));
+            text
+        }
+        None => {
+            let mut text: Vec<String> = without_block(existing).lines().map(str::to_string).collect();
+            if !text.is_empty() {
+                text.push(String::new());
+            }
+            text.extend(block);
+            text
+        }
+    };
+    with_line_ends(existing, &text)
 }

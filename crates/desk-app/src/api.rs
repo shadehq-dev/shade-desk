@@ -367,6 +367,28 @@ commands! {
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/console", site.name), Some(&serde_json::to_value(request).map_err(|error| error.to_string())?)).await?;
         serde_json::from_value::<desk_core::console::Answer>(answer).map(Into::into).map_err(|error| error.to_string())
     }
+    /// A site's `.env` for the editor: SHADE's variables with their descriptions and the file's others, no secret's
+    /// value, Desk's block, and what SHADE's `env --check` finds with Desk's values in.
+    fn site_env(desk, site: String) -> crate::env::SiteEnv {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::GET, &format!("/sites/{}/env", site.name), None).await?;
+        serde_json::from_value::<desk_core::env_editor::Env>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
+    /// One variable's value in a site's `.env`, a secret's too, which the window shows for a few seconds.
+    fn env_value(desk, site: String, name: String) -> String {
+        let site = self::site(&desk, &site)?;
+        desk_core::env_editor::check_name(&name).map_err(|error| error.to_string())?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/env/value", site.name), Some(&serde_json::json!({ "name": name }))).await?;
+        answer.get("value").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no value.".to_string())
+    }
+    /// Changes a site's `.env`: `set` changes or adds variables, `unset` takes them out. Saved once SHADE finds no
+    /// problem with it, or with `force`; a copy of the file as it was is kept beside the site's snapshots.
+    fn save_env(desk, site: String, set: std::collections::BTreeMap<String, String>, unset: Vec<String>, force: bool) -> crate::env::EnvSaved {
+        let site = self::site(&desk, &site)?;
+        let change = desk_core::env_editor::Change { set, unset, force };
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/env", site.name), Some(&serde_json::to_value(change).map_err(|error| error.to_string())?)).await?;
+        serde_json::from_value::<desk_core::env_editor::Saved>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
     /// Opens a site's folder in the file manager.
     fn reveal_site(desk, site: String) -> () {
         let site = self::site(&desk, &site)?;

@@ -8,6 +8,7 @@ pub mod container;
 pub mod daemon;
 pub mod doctor;
 pub mod e2e_lock;
+pub mod env_editor;
 pub mod env_file;
 pub mod error;
 pub mod files;

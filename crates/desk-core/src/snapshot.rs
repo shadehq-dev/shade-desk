@@ -244,3 +244,34 @@ pub fn delete(home: &Home, site: &str, id: &str) -> Result<()> {
     let dir = snapshots_dir(home, site).join(id);
     std::fs::remove_dir_all(&dir).context(format!("deleting {}", dir.display()))
 }
+
+/// Where copies of a site's `.env` go before Desk saves it: beside its snapshots, never listed as one (no
+/// `snapshot.json`).
+pub fn env_backups_dir(home: &Home, site: &str) -> PathBuf {
+    snapshots_dir(home, site).join("env")
+}
+
+/// Keeps `text`, the site's `.env` before a save, as `<id>-<milliseconds>-<random>.env` in `env_backups_dir`, and
+/// drops the oldest past `keep`. Returns the copy's path.
+pub fn back_up_env(home: &Home, site: &str, text: &str, keep: usize) -> Result<PathBuf> {
+    let dir = env_backups_dir(home, site);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let (id, _) = id_and_time(now.as_secs());
+    // Fixed-width parts, so the names sort as the times do; the random part keeps two in one millisecond apart.
+    let path = dir.join(format!(
+        "{id}-{:03}-{}.env",
+        now.subsec_millis(),
+        secrets::random_hex(4)?
+    ));
+    secrets::write_private(&path, text)?;
+    let mut kept: Vec<PathBuf> = std::fs::read_dir(&dir)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "env"))
+        .collect();
+    kept.sort();
+    let drop = kept.len().saturating_sub(keep);
+    for old in kept.into_iter().take(drop) {
+        std::fs::remove_file(old)?;
+    }
+    Ok(path)
+}

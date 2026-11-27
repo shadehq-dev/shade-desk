@@ -148,3 +148,26 @@ fn a_snapshot_puts_back_the_database_the_uploads_and_the_setup() {
     postgres.stop().unwrap();
     result.unwrap();
 }
+
+#[test]
+fn copies_of_the_env_are_kept_beside_the_snapshots_not_as_ones() {
+    let dir = TempDir::new();
+    let home = Home::at(dir.path());
+    let paths: Vec<_> = (0..4)
+        .map(|n| {
+            // A millisecond apart at least: copies made in one millisecond keep no order among themselves.
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            snapshot::back_up_env(&home, "blog", &format!("A={n}\n"), 3).unwrap()
+        })
+        .collect();
+    assert!(paths[0].starts_with(snapshot::env_backups_dir(&home, "blog")));
+    assert!(!paths[0].exists(), "the oldest past three is dropped");
+    assert_eq!(std::fs::read_to_string(&paths[3]).unwrap(), "A=3\n");
+    assert_eq!(
+        std::fs::read_dir(snapshot::env_backups_dir(&home, "blog"))
+            .unwrap()
+            .count(),
+        3
+    );
+    assert!(snapshot::list(&home, "blog").unwrap().is_empty());
+}
