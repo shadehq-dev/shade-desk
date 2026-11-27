@@ -10,7 +10,9 @@ use crate::registry::{Registry, Service, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
-use crate::{Error, Result, agent, console, http, import, logs, new_site, ports, secrets, services, sse};
+use crate::{
+    Error, Result, agent, console, e2e_lock, http, import, logs, new_site, ports, secrets, services, sse, test_run,
+};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -140,10 +142,28 @@ pub struct LogLine {
     pub line: String,
 }
 
+/// A site's tests as its Tests page shows them (`GET /sites/<site>/tests`): its last runs, the one going on, who holds
+/// SHADE's test lock and which test slots are held on this machine.
+#[derive(Debug, Clone, Serialize)]
+pub struct Tests {
+    pub runs: Vec<test_run::Record>,
+    pub running: Option<String>,
+    pub holder: Option<e2e_lock::Holder>,
+    pub slots: Vec<e2e_lock::Slot>,
+    /// Playwright's HTML report is in the site's folder.
+    pub report: bool,
+}
+
 /// How many of a log's last lines a followed log starts with, unless `lines` asks for another number (at most 2000).
 const FOLLOW_START: usize = 200;
 /// How often a followed log is looked at.
 const FOLLOW_EVERY: Duration = Duration::from_millis(300);
+
+/// A site's test run while it goes on: its id, and what stops it.
+struct TestRun {
+    id: String,
+    stop: Arc<Notify>,
+}
 
 /// The processes of one site, while they run.
 #[derive(Default)]
@@ -158,6 +178,8 @@ pub struct Daemon {
     registry: Mutex<Registry>,
     states: Mutex<HashMap<String, SiteState>>,
     runs: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Run>>>>,
+    /// The test run going on for a site: one at a time per site.
+    tests: Mutex<HashMap<String, TestRun>>,
     token: String,
     shutdown: Notify,
     /// Held while Desk's Postgres and Valkey are made or started, so sites started at once never run `initdb` twice.
@@ -222,6 +244,7 @@ impl Daemon {
             registry: Mutex::new(registry),
             states: Mutex::new(states),
             runs: Mutex::new(HashMap::new()),
+            tests: Mutex::new(HashMap::new()),
             token: secrets::random_hex(32)?,
             shutdown: Notify::new(),
             services: tokio::sync::Mutex::new(()),
@@ -829,6 +852,91 @@ impl Daemon {
         .await
     }
 
+    /// Starts SHADE's tests on a site, in the background (one run at a time per site), its log started empty; the run
+    /// is in the site's list from now on, and is updated when it ends.
+    pub fn start_tests(self: &Arc<Daemon>, name: &str, request: test_run::Request) -> Result<test_run::Record> {
+        test_run::check(&request)?;
+        let site = self.site(name)?;
+        let started = test_run::now();
+        let taken: Vec<String> = test_run::history(&self.home, name)?
+            .into_iter()
+            .map(|record| record.id)
+            .collect();
+        let mut record = test_run::record(&request, started, &taken);
+        let stop = Arc::new(Notify::new());
+        {
+            let mut tests = self.tests.lock().expect("tests");
+            if tests.contains_key(name) {
+                return Err(Error::new(format!(
+                    "{name}'s tests are running already: wait for them to end"
+                )));
+            }
+            tests.insert(
+                name.to_string(),
+                TestRun {
+                    id: record.id.clone(),
+                    stop: stop.clone(),
+                },
+            );
+        }
+        let log = test_run::log_file(&self.home, name);
+        let begun = std::fs::create_dir_all(self.home.logs_dir(name))
+            .and_then(|()| std::fs::write(&log, ""))
+            .map_err(Error::from)
+            .and_then(|()| test_run::remember(&self.home, name, &record));
+        if let Err(error) = begun {
+            self.tests.lock().expect("tests").remove(name);
+            return Err(error);
+        }
+        let daemon = self.clone();
+        let started_record = record.clone();
+        tokio::spawn(async move {
+            let outcome = test_run::run(&daemon.home, &site, &request, &e2e_lock::lock_file(), &stop).await;
+            record.seconds = Some(test_run::now().saturating_sub(started));
+            match outcome {
+                Ok(outcome) => {
+                    record.passed = Some(outcome.passed);
+                    record.report = outcome.report;
+                    test_run::note(&log, &format!("ended: {}", outcome.status));
+                }
+                Err(error) => {
+                    record.passed = Some(false);
+                    test_run::note(&log, &error.0);
+                    record.message = Some(error.0);
+                }
+            }
+            if let Err(error) = test_run::remember(&daemon.home, &site.name, &record) {
+                test_run::note(&log, &format!("the run could not be listed: {error}"));
+            }
+            daemon.tests.lock().expect("tests").remove(&site.name);
+        });
+        Ok(started_record)
+    }
+
+    /// Stops the test run going on for a site; it ends as a failed run, its programs stopped.
+    pub fn stop_tests(&self, name: &str) -> Result<()> {
+        self.site(name)?;
+        match self.tests.lock().expect("tests").get(name) {
+            Some(run) => {
+                run.stop.notify_one();
+                Ok(())
+            }
+            None => Err(Error::new(format!("{name}'s tests are not running"))),
+        }
+    }
+
+    /// A site's tests: its last runs, the one going on, SHADE's lock and slots.
+    pub fn tests(&self, name: &str) -> Result<Tests> {
+        let site = self.site(name)?;
+        Ok(Tests {
+            runs: test_run::history(&self.home, name)?,
+            running: self.tests.lock().expect("tests").get(name).map(|run| run.id.clone()),
+            holder: e2e_lock::holder(&e2e_lock::lock_file()),
+            slots: e2e_lock::slots(&e2e_lock::slots_dir()),
+            report: test_run::report_dir(&site).join("index.html").is_file(),
+        })
+    }
+
     /// One folder of a site's checkout (empty: its root), with its shortcuts; with `all`, what git ignores too.
     pub async fn files(&self, name: &str, path: &str, all: bool) -> Result<crate::files::Listing> {
         let (site, path) = (self.site(name)?, path.to_string());
@@ -968,6 +1076,18 @@ impl Daemon {
             Target::Frontend(name) => (name, false),
             Target::Mail(name) => return self.service_route(&states, name, Service::Mail),
             Target::Files(name) => return self.service_route(&states, name, Service::Files),
+            Target::Report(name) => {
+                return match self.site(name) {
+                    Ok(site) => Route::Folder(test_run::report_dir(&site)),
+                    Err(_) => Route::Page(
+                        StatusCode::NOT_FOUND,
+                        format!(
+                            "<!doctype html><title>No such site</title><p>No site is called {}.</p>",
+                            escape(name)
+                        ),
+                    ),
+                };
+            }
             Target::Unknown => {
                 return Route::Page(
                     StatusCode::NOT_FOUND,
@@ -1493,6 +1613,18 @@ impl Daemon {
                 .restore(name, id)
                 .await
                 .and_then(|state| Ok(serde_json::to_value(state)?)),
+            (&Method::GET, ["sites", name, "tests"]) => {
+                self.tests(name).and_then(|tests| Ok(serde_json::to_value(tests)?))
+            }
+            (&Method::POST, ["sites", name, "tests"]) => match serde_json::from_slice::<test_run::Request>(&body) {
+                Ok(request) => self
+                    .start_tests(name, request)
+                    .and_then(|record| Ok(serde_json::to_value(record)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::POST, ["sites", name, "tests", "stop"]) => {
+                self.stop_tests(name).map(|()| serde_json::Value::Null)
+            }
             (&Method::POST, ["sites", name, "query"]) => match serde_json::from_slice::<QueryRequest>(&body) {
                 Ok(request) => self.query(name, &request.sql).await.map(serde_json::Value::String),
                 Err(error) => Err(Error::new(error.to_string())),

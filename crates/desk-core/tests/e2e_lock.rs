@@ -2,7 +2,7 @@
 
 mod fixtures;
 
-use desk_core::e2e_lock::{Owner, acquire, is_running, lock_file};
+use desk_core::e2e_lock::{Owner, acquire, holder, is_running, lock_file, slots, slots_dir};
 use std::time::Duration;
 
 fn owner(pid: u32, command: &str) -> Owner {
@@ -96,4 +96,44 @@ fn letting_go_leaves_someone_elses_lock() {
     std::fs::write(&file, "{\"pid\":1,\"command\":\"another\"}").unwrap();
     drop(lock);
     assert!(file.exists());
+}
+
+#[test]
+fn who_holds_the_lock_and_which_slots_are_held() {
+    assert!(slots_dir().ends_with("shade-test-slots"));
+    let dir = fixtures::TempDir::new();
+    let file = dir.path().join("shade-e2e.lock");
+    assert_eq!(holder(&file), None);
+
+    let lock = acquire(
+        &file,
+        &owner(std::process::id(), "pnpm test"),
+        Duration::ZERO,
+        Duration::ZERO,
+        |_| {},
+    )
+    .unwrap();
+    let held = holder(&file).unwrap();
+    assert_eq!(
+        (held.pid, held.checkout.as_str(), held.command.as_str()),
+        (std::process::id(), "C:/checkout", "pnpm test")
+    );
+    assert!(held.seconds < 60);
+    drop(lock);
+
+    // A holder whose process ended holds nothing.
+    std::fs::write(&file, serde_json::to_string(&owner(ended_pid(), "old")).unwrap()).unwrap();
+    assert_eq!(holder(&file), None);
+
+    // Slots of checkouts that exist; a gone checkout's and an empty claim are free.
+    let claims = dir.path().join("shade-test-slots");
+    std::fs::create_dir_all(&claims).unwrap();
+    let checkout = dir.path().display().to_string();
+    std::fs::write(claims.join("3"), &checkout).unwrap();
+    std::fs::write(claims.join("5"), dir.path().join("gone").display().to_string()).unwrap();
+    std::fs::write(claims.join("7"), "").unwrap();
+    let held = slots(&claims);
+    assert_eq!(held.len(), 1);
+    assert_eq!((held[0].slot, held[0].checkout.as_str()), (3, checkout.as_str()));
+    assert!(slots(&dir.path().join("none")).is_empty());
 }

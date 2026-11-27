@@ -5,3 +5,4 @@ pub mod client;
 pub mod confirm;
 pub mod logs;
 pub mod mcp;
+pub mod test_runs;

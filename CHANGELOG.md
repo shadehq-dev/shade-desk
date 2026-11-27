@@ -30,14 +30,17 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   git: its branch, ahead and behind, what is not committed, and the workspace's submodules not as pinned.
 - `shade-desk doctor` checks the tools Desk needs, its own parts and every running site, and says what to do about
   each problem.
+- `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on a site and follows their output;
+  `--stop` stops a run, and a run is stopped after an hour.
 - `shade-desk console <site> <command>` runs SHADE's `status`, `doctor`, `migrate`, `create-member`, `create-token` and
   `rotate-secrets` on a site, with their JSON on stdout.
 
 ### The app
 
 - A window for the same daemon: the sites with their state, and each site's overview, logs (followed live and
-  searchable), files, database (one read-only query), snapshots, plugins, services and console: SHADE's doctor as Health (with Apply
-  migrations beside a failed migrations check) and its console commands as buttons, a token made there shown once. New site, adding a folder, removing a
+  searchable), files, database (one read-only query), snapshots, plugins, services, console (SHADE's doctor as Health, with Apply
+  migrations beside a failed migrations check, and its console commands as buttons, a token made there shown once) and tests (SHADE's tests run with their output as it
+  comes, the last runs, Playwright's report, and who holds SHADE's test lock and slots). New site, adding a folder, removing a
   site with or without its data, and opening its folder in your editor.
 - Files: a site's checkout as a tree, read a folder at a time, with shortcuts to its plugins, frontend, migrations,
   `.env` and `CLAUDE.local.md`; each file opens in your editor, shows in the file manager or has its path copied, and a

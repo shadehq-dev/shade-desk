@@ -353,6 +353,40 @@ async fn tests_run_by_suite() {
 }
 
 #[tokio::test]
+async fn a_test_run_goes_through_the_daemon_and_is_listed() {
+    if std::process::Command::new("node").arg("--version").output().is_err() {
+        eprintln!("skipped: needs Node");
+        return;
+    }
+    let setup = setup().await;
+    let folder = setup.home.root().parent().unwrap().join("blog");
+    write(&folder, "scripts/e2e-build.mjs", "");
+    write(
+        &folder,
+        "e2e/run.ts",
+        "console.log('ran ' + process.argv.slice(2).join(' '))",
+    );
+    let result = call(
+        &setup,
+        "run_tests",
+        serde_json::json!({ "suite": "browser", "files": ["tokens"] }),
+    )
+    .await;
+    assert!(!failed(&result), "{}", text(&result));
+    let answer: serde_json::Value = serde_json::from_str(&text(&result)).unwrap();
+    assert_eq!(answer["passed"], true);
+    assert!(
+        answer["tail"]
+            .as_str()
+            .unwrap()
+            .contains("ran test --reporter=list,html tokens"),
+        "{answer}"
+    );
+    let runs = desk_core::test_run::history(&setup.home, "blog").unwrap();
+    assert_eq!((runs.len(), runs[0].passed), (1, Some(true)));
+}
+
+#[tokio::test]
 async fn when_the_client_cannot_ask_the_open_app_asks_instead() {
     let setup = setup().await;
     let info: DaemonInfo = serde_json::from_str(&std::fs::read_to_string(setup.home.daemon_file()).unwrap()).unwrap();
