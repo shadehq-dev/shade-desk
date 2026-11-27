@@ -195,7 +195,7 @@ fn signed(container: &Container, method: &str, url: &str, what: &str) -> Result<
         .join(":");
     let mut command = quiet("docker");
     command
-        .args(["exec", "-i", &container.name, "curl", "-s", "-K", "-"])
+        .args(["exec", "-i", &container.name, "curl", "-sS", "-K", "-"])
         .args(["--max-time", &CURL_SECONDS.to_string()])
         .args(["--aws-sigv4", "aws:amz:us-east-1:s3", "-X", method])
         .args(["-w", "\n%{http_code}", url]);
