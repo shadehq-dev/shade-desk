@@ -263,7 +263,7 @@ impl Running {
 
 /// A Windows job object with *kill on job close*: every process started from one in it is in it too.
 #[cfg(windows)]
-mod job {
+pub(crate) mod job {
     use std::ffi::c_void;
 
     /// JobObjectExtendedLimitInformation.

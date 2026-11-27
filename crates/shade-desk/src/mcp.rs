@@ -554,6 +554,23 @@ impl Desk {
     }
 
     #[tool(
+        description = "The site's plugins: its own and the folders linked to it, whether SHADE loaded each when the site last started, the problems SHADE's plugin check finds in each linked one (with the file and line when its message names one), and when the API last started again for a change in a plugin and whether that failed, with what the API said. Read only."
+    )]
+    async fn site_plugins(&self, Parameters(args): Parameters<SiteArgs>) -> ToolResult {
+        let result = async {
+            let name = self.site_name(args.site)?;
+            client::call(
+                &self.home,
+                Method::GET,
+                &format!("/sites/{name}/plugins?fresh=true"),
+                None,
+            )
+            .await
+        };
+        answer(result.await)
+    }
+
+    #[tool(
         description = "Loads a plugin folder of the developer's (one with a plugin.ts) into a site besides its own plugins, or takes it out again with linked false; a running site starts again to load it."
     )]
     async fn link_plugin(&self, Parameters(args): Parameters<LinkArgs>) -> ToolResult {

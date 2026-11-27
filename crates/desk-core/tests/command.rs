@@ -46,3 +46,31 @@ fn a_failing_program_still_answers_with_what_it_said() {
     assert_eq!(out.status.code(), Some(3));
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "said");
 }
+
+/// What the program started is stopped with it: `cmd /c pnpm` past its limit leaves no pnpm or Node behind.
+#[cfg(windows)]
+#[test]
+fn a_program_past_its_limit_is_stopped_with_what_it_started() {
+    let dir = std::env::temp_dir().join(format!("desk-command-tree-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mark = dir.join("still-ran");
+    let grandchild = format!(
+        "setTimeout(() => require('fs').writeFileSync({:?}, 'x'), 3000)",
+        mark.display().to_string()
+    );
+    let script = format!(
+        "require('child_process').spawn(process.execPath, ['-e', {:?}], {{ stdio: 'ignore' }}); setTimeout(() => {{}}, 60000)",
+        grandchild
+    );
+    let error = output_within(
+        quiet("node").args(["-e", &script]),
+        Vec::new(),
+        Duration::from_secs(1),
+        "waiting",
+    )
+    .unwrap_err();
+    assert!(error.0.contains("did not finish"), "{}", error.0);
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(!mark.exists(), "the program's own child was stopped too");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

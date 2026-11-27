@@ -59,8 +59,22 @@ export const commands = {
 	 *  the site's name typed.
 	 */
 	removeSite: (site: string, data: boolean, typed: string) => __TAURI_INVOKE<null>("remove_site", { site, data, typed }),
-	/**  A site's own plugins and the folders linked to it. */
-	plugins: (site: string) => __TAURI_INVOKE<Plugins>("plugins", { site }),
+	/**
+	 *  A site's own plugins and the folders linked to it, each with whether SHADE loaded it and when the API last
+	 *  started again for a change in it; the linked ones checked by SHADE's `plugin check`.
+	 *  SHADE's check is kept until the site starts again; `fresh` asks it again.
+	 */
+	plugins: (site: string, fresh: boolean) => __TAURI_INVOKE<Plugins>("plugins", { site, fresh }),
+	/**
+	 *  A new plugin named `name` (kebab-case) from the plugin SDK's template, in `shade-plugin-<name>` inside the
+	 *  folder `parent`, linked to the site: its folder, and what pnpm said when its install failed.
+	 */
+	newPlugin: (site: string, name: string, parent: string) => __TAURI_INVOKE<NewPlugin>("new_plugin", { site, name, parent }),
+	/**
+	 *  Opens a file of a plugin folder linked to a site in an editor of `editors`, at a line when one is given (the
+	 *  folder itself as a project for an empty `file`). Only a folder the site has linked, and only inside it.
+	 */
+	openPluginFile: (site: string, folder: string, file: string, editor: string, line: number | null) => __TAURI_INVOKE<null>("open_plugin_file", { site, folder, file, editor, line }),
 	/**  Links a plugin folder of the developer's to a site, or unlinks it; a running site starts again to load it. */
 	linkPlugin: (site: string, folder: string, linked: boolean) => __TAURI_INVOKE<null>("link_plugin", { site, folder, linked }),
 	/**
@@ -290,9 +304,38 @@ export type Live = {
 	confirmations: Confirmation[],
 };
 
+/**  A plugin Desk made: its folder, and what pnpm said when installing it failed (it is linked all the same). */
+export type NewPlugin = {
+	folder: string,
+	installError: string | null,
+};
+
 export type Plugin = {
 	name: string,
 	folder: string,
+	/**  Whether SHADE loaded it when the site last started; null before it has started since Desk did. */
+	loaded: boolean | null,
+	/**  What SHADE's check found; null for the site's own plugins. */
+	problems: PluginProblem[] | null,
+	build: PluginBuild | null,
+};
+
+/**  When the API last started again for a change in the plugin. */
+export type PluginBuild = {
+	at: string,
+	file: string,
+	failed: boolean,
+	said: string[],
+	/**  The file of the plugin's folder (and its line) the failure names. */
+	errorFile: string | null,
+	errorLine: number | null,
+};
+
+/**  A problem SHADE found, with the place in the plugin's folder its message names. */
+export type PluginProblem = {
+	message: string,
+	file: string | null,
+	line: number | null,
 };
 
 export type Plugins = {
@@ -300,6 +343,8 @@ export type Plugins = {
 	own: Plugin[],
 	/**  Folders of the developer's, linked to the site. */
 	linked: Plugin[],
+	/**  Why SHADE's check gave no answer: the linked plugins are listed unchecked. */
+	checkError: string | null,
 };
 
 export type Process = {

@@ -19,6 +19,7 @@ pub mod import;
 pub mod layout;
 pub mod logs;
 pub mod new_site;
+pub mod plugin_dev;
 pub mod ports;
 pub mod postgres;
 pub mod process;

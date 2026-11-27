@@ -17,6 +17,17 @@ pub fn quiet(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// `pnpm`, as `doctor` runs it: on Windows pnpm is a script that only `cmd` starts.
+pub fn pnpm() -> Command {
+    if cfg!(windows) {
+        let mut command = quiet("cmd");
+        command.args(["/c", "pnpm"]);
+        command
+    } else {
+        quiet("pnpm")
+    }
+}
+
 /// Runs `command` and returns its stdout, trimmed; fails with what it printed when it does not succeed. `what` names
 /// it in the error ("creating the database").
 pub fn output(command: &mut Command, what: &str) -> Result<String> {
@@ -40,7 +51,8 @@ pub fn output_with_input(command: &mut Command, input: &str, what: &str) -> Resu
 }
 
 /// Runs `command` with `input` written to its stdin while its stdout and stderr are read, each on its own thread, so
-/// neither side waits on a full pipe; a program still running after `limit` is killed and the answer is an error.
+/// neither side waits on a full pipe; a program still running after `limit` is killed, with what it started (on
+/// Windows its job object: `cmd /c pnpm` would else leave pnpm and its Node running), and the answer is an error.
 /// Its output comes back whatever its exit status.
 pub fn output_within(
     command: &mut Command,
@@ -58,6 +70,9 @@ pub fn output_within(
             std::io::ErrorKind::NotFound => Error::new(format!("{what}: the program is not installed or not on PATH")),
             _ => Error::new(format!("{what}: {error}")),
         })?;
+    // Right after the start, before the program has had time to start others.
+    #[cfg(windows)]
+    let job = crate::process::job::Job::holding(std::os::windows::io::AsRawHandle::as_raw_handle(&child));
     let stdin = child.stdin.take();
     // A program that stops reading (or exits) makes the write fail; that is its answer, not the writer's.
     let writer = std::thread::spawn(move || {
@@ -85,6 +100,10 @@ pub fn output_within(
             break status;
         }
         if started.elapsed() >= limit {
+            #[cfg(windows)]
+            if let Some(job) = &job {
+                job.stop();
+            }
             let _ = child.kill();
             let _ = child.wait();
             return Err(Error::new(format!(

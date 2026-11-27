@@ -5,7 +5,7 @@
 //! the client packages of the plugins it uses (`@shadestack/<plugin>-client`) from clones of those plugins in its
 //! `plugins/`.
 
-use crate::command::{output, quiet};
+use crate::command::{output, pnpm, quiet};
 use crate::home::Home;
 use crate::registry::check_name;
 use crate::{Error, Result};
@@ -261,15 +261,4 @@ pub fn check_plugin_clients(folder: &Path, package_json: &str) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// `pnpm`, as `doctor` runs it: on Windows pnpm is a script that only `cmd` starts.
-fn pnpm() -> std::process::Command {
-    if cfg!(windows) {
-        let mut command = quiet("cmd");
-        command.args(["/c", "pnpm"]);
-        command
-    } else {
-        quiet("pnpm")
-    }
 }
