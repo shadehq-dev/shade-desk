@@ -40,7 +40,9 @@ export const shadeUi = {
     primary: 'neutral',
     neutral: 'neutral'
   },
-  button: { slots: { base: `${pill} ${touch}` }, variants: { square: { true: { base: 'max-md:min-w-11' } } } },
+  // An icon-only button is as wide as it is high on a phone. A string, as Nuxt UI's own `square` is: an object would
+  // end up in its class as "[object Object]".
+  button: { slots: { base: `${pill} ${touch}` }, variants: { square: { true: 'max-md:min-w-11' } } },
   badge: { slots: { base: pill }, variants: pillSizes },
   tabs: { variants: { variant: { pill: { list: pill, trigger: `${pill} before:${pill}`, indicator: pill } } } },
   card: { slots: { root: panel }, variants: { variant: { outline: bordered, subtle: bordered } } },
