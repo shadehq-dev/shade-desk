@@ -166,6 +166,12 @@ commands! {
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/tests", site.name), Some(&body)).await?;
         serde_json::from_value(answer).map_err(|error| error.to_string())
     }
+    /// Stops a site's test run going on, with its programs.
+    fn stop_tests(desk, site: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk.link.call(Method::POST, &format!("/sites/{}/tests/stop", site.name), None).await?;
+        Ok(())
+    }
     /// A site's last test runs, the one going on, SHADE's test lock and slots.
     fn tests(desk, site: String) -> crate::tests::Tests {
         let site = self::site(&desk, &site)?;

@@ -3,10 +3,32 @@
 
 use crate::client;
 use desk_core::home::Home;
-use desk_core::test_run::{Record, Request};
+use desk_core::test_run::{Record, Request, Suite};
 use desk_core::{Error, Result};
 use hyper::Method;
 use std::time::Duration;
+
+/// The run `shade-desk test` asks for: its words are the suite (unit, the default, or browser), then the files or names
+/// to run only.
+pub fn request(mut words: Vec<String>, affected: bool) -> Request {
+    let suite = match words.first().map(String::as_str) {
+        Some("browser") => Suite::Browser,
+        Some("unit") => Suite::Unit,
+        _ => {
+            return Request {
+                suite: Suite::Unit,
+                files: words,
+                affected,
+            };
+        }
+    };
+    words.remove(0);
+    Request {
+        suite,
+        files: words,
+        affected,
+    }
+}
 
 /// Starts a run on `site`.
 pub async fn start(home: &Home, site: &str, request: &Request) -> Result<Record> {

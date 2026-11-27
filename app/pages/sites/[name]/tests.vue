@@ -12,6 +12,7 @@ const scope = ref<'affected' | 'all' | 'files'>('affected')
 const files = ref<string[]>([])
 const tests = ref<Tests | null>(null)
 const starting = ref(false)
+const stopping = ref(false)
 const running = computed(() => !!tests.value?.running)
 
 const suites = computed(() => [
@@ -63,6 +64,18 @@ async function start(): Promise<void> {
     toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.tests.failed'), description: failure(error) })
   } finally {
     starting.value = false
+  }
+}
+
+async function stop(): Promise<void> {
+  stopping.value = true
+  try {
+    await desk.stopTests(props.site.name)
+    await load()
+  } catch (error) {
+    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.tests.stopFailed'), description: failure(error) })
+  } finally {
+    stopping.value = false
   }
 }
 
@@ -127,6 +140,17 @@ watch(lines, async () => {
           :label="t('pages.site.tests.start')"
           :loading="starting || running"
           :disabled="running || starting || (scope === 'files' && !files.length)"
+        />
+        <UButton
+          v-if="running"
+          size="sm"
+          color="error"
+          variant="outline"
+          icon="i-lucide-square"
+          :label="t('pages.site.tests.stop')"
+          :loading="stopping"
+          :disabled="stopping"
+          @click="stop"
         />
         <UButton
           v-if="tests?.report"

@@ -30,7 +30,8 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   git: its branch, ahead and behind, what is not committed, and the workspace's submodules not as pinned.
 - `shade-desk doctor` checks the tools Desk needs, its own parts and every running site, and says what to do about
   each problem.
-- `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on a site and follows their output.
+- `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on a site and follows their output;
+  `--stop` stops a run, and a run is stopped after an hour.
 - `shade-desk console <site> <command>` runs SHADE's `status`, `doctor`, `migrate`, `create-member`, `create-token` and
   `rotate-secrets` on a site, with their JSON on stdout.
 

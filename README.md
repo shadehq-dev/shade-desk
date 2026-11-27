@@ -173,10 +173,11 @@ shade-desk list
   the site stopped meanwhile.
 - `shade-desk test <site> [unit|browser] [files…] [--affected]` runs SHADE's tests on the site: unit tests (vitest) by
   default, all of them, the files given, or with `--affected` what the checkout's changes reach (SHADE's
-  `test:affected` and `test:e2e:affected`). The output follows; Ctrl+C stops following and the run goes on. Unit tests
-  run under SHADE's test lock, so they take turns with other sessions' checks and browser tests. A browser run leaves
-  Playwright's HTML report at `http://report.<site>.localhost:4780`. One run at a time per site; the window lists the
-  last twenty.
+  `test:affected` and `test:e2e:affected`). The output follows; Ctrl+C stops following and the run goes on, until
+  `shade-desk test <site> --stop` (or Stop in the window) stops it; a run is stopped after an hour. Unit tests run
+  under SHADE's test lock, so they take turns with other sessions' checks and browser tests. A browser run leaves
+  Playwright's HTML report at `http://report.<site>.localhost:4780` (files over 256 MB are not served). One run at a
+  time per site; the window lists the last twenty.
 - `shade-desk daemon stop` stops every site, Postgres and Valkey. The daemon starts again with the next command.
 
 Where all of it is kept: [Where Desk keeps its data](#where-desk-keeps-its-data). Each data folder has its own Valkey

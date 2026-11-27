@@ -96,8 +96,11 @@ fn content_type(path: &std::path::Path) -> &'static str {
     }
 }
 
-/// The file `path` (a request's path) names in `folder`, `index.html` for a folder: only plain names, so never a file
-/// above it.
+/// The largest file of a folder the proxy serves (a report's traces and videos are read whole).
+pub const FILE_LIMIT: u64 = 256 * 1024 * 1024;
+
+/// The file `path` (a request's path) names in `folder`, `index.html` for a folder: only plain names, and never a file
+/// a link leads out of the folder to, nor one over `FILE_LIMIT`.
 pub async fn file(folder: &std::path::Path, path: &str) -> Response<Body> {
     let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
     let plain = parts.iter().all(|part| {
@@ -118,7 +121,29 @@ pub async fn file(folder: &std::path::Path, path: &str) -> Response<Body> {
     if file.is_dir() {
         file.push("index.html");
     }
-    let Ok(bytes) = tokio::fs::read(&file).await else {
+    let (Ok(real), Ok(real_folder)) = (
+        tokio::fs::canonicalize(&file).await,
+        tokio::fs::canonicalize(folder).await,
+    ) else {
+        return not_found();
+    };
+    if !real.starts_with(&real_folder) {
+        return not_found();
+    }
+    match tokio::fs::metadata(&real).await {
+        Ok(meta) if meta.is_file() && meta.len() <= FILE_LIMIT => {}
+        Ok(meta) if meta.is_file() => {
+            return page(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!(
+                    "<!doctype html><title>Too large</title><p>This file is over {} MB: open it from the site's folder.</p>",
+                    FILE_LIMIT / 1024 / 1024
+                ),
+            );
+        }
+        _ => return not_found(),
+    }
+    let Ok(bytes) = tokio::fs::read(&real).await else {
         return not_found();
     };
     let mut response = Response::new(Full::new(Bytes::from(bytes)).map_err(|never| match never {}).boxed());

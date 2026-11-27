@@ -31,6 +31,8 @@ export const commands = {
 	 *  checkout's changes reach. Its output is the site's `tests` log.
 	 */
 	startTests: (site: string, suite: string, files: string[], affected: boolean) => __TAURI_INVOKE<TestRun>("start_tests", { site, suite, files, affected }),
+	/**  Stops a site's test run going on, with its programs. */
+	stopTests: (site: string) => __TAURI_INVOKE<null>("stop_tests", { site }),
 	/**  A site's last test runs, the one going on, SHADE's test lock and slots. */
 	tests: (site: string) => __TAURI_INVOKE<Tests>("tests", { site }),
 	/**  Opens Playwright's HTML report of a site's last browser run, served from its folder by Desk's proxy. */

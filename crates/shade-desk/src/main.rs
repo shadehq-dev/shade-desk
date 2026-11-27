@@ -84,14 +84,17 @@ enum Command {
         lines: usize,
     },
     /// Runs SHADE's tests on a site: unit (the default) or browser, all, only the files given, or with --affected only
-    /// what the checkout's changes reach. The output follows; Ctrl+C stops following, the run goes on in Desk.
+    /// what the checkout's changes reach. The output follows; Ctrl+C stops following, the run goes on in Desk until
+    /// --stop stops it.
     Test {
         site: String,
         /// unit or browser, then the test files or names to run only.
-        #[arg(trailing_var_arg = true)]
         files: Vec<String>,
         #[arg(long)]
         affected: bool,
+        /// Stops the run going on instead.
+        #[arg(long, conflicts_with_all = ["files", "affected"])]
+        stop: bool,
     },
     /// Switches one of a site's services on or off: mail (Mailpit), files (RustFS) or services (shade-programs). A
     /// running site starts again with it.
@@ -394,7 +397,15 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 logs::print_tails(&files, lines);
             }
         }
-        Command::Test { site, files, affected } => return test_command(&home, &site, files, affected).await,
+        Command::Test { site, stop: true, .. } => {
+            client::call(&home, Method::POST, &format!("/sites/{site}/tests/stop"), None).await?;
+            println!("Stopping {site}'s tests.");
+        }
+        Command::Test {
+            site, files, affected, ..
+        } => {
+            return test_command(&home, &site, test_runs::request(files, affected)).await;
+        }
         Command::Service {
             site,
             service,
@@ -519,18 +530,8 @@ async fn run(cli: Cli) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-async fn test_command(home: &Home, site: &str, mut files: Vec<String>, affected: bool) -> Result<ExitCode> {
-    use desk_core::test_run::{Request, Suite, log_file};
-    let suite = match files.first().map(String::as_str) {
-        Some("browser") => Suite::Browser,
-        Some("unit") => Suite::Unit,
-        _ => {
-            files.insert(0, "unit".into());
-            Suite::Unit
-        }
-    };
-    files.remove(0);
-    let request = Request { suite, files, affected };
+async fn test_command(home: &Home, site: &str, request: desk_core::test_run::Request) -> Result<ExitCode> {
+    use desk_core::test_run::log_file;
     let started = test_runs::start(home, site, &request).await?;
     let log = log_file(home, site);
     let mut offset = 0;

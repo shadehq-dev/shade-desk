@@ -204,3 +204,37 @@ async fn a_folder_serves_its_own_files_only() {
         StatusCode::NOT_FOUND
     );
 }
+
+/// A link to a folder outside: a symbolic link, or on Windows a junction (which needs no rights to make).
+fn link_folder(target: &std::path::Path, link: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, link).is_ok();
+    #[cfg(windows)]
+    return std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .is_ok_and(|out| out.status.success());
+}
+
+#[tokio::test]
+async fn a_folder_never_serves_through_a_link_out_of_it_nor_a_huge_file() {
+    let dir = fixtures::TempDir::new();
+    let report = dir.path().join("playwright-report");
+    fixtures::write(&report, "index.html", "<p>report</p>");
+    fixtures::write(dir.path(), "outside/secret.txt", "secret");
+    if link_folder(&dir.path().join("outside"), &report.join("data")) {
+        assert_eq!(file(&report, "/data/secret.txt").await.status(), StatusCode::NOT_FOUND);
+    } else {
+        eprintln!("no link could be made here: checked the size limit only");
+    }
+
+    let huge = std::fs::File::create(report.join("video.webm")).unwrap();
+    huge.set_len(desk_core::proxy::FILE_LIMIT + 1).unwrap();
+    drop(huge);
+    assert_eq!(
+        file(&report, "/video.webm").await.status(),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+}

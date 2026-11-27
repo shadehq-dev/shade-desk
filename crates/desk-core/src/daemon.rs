@@ -159,6 +159,12 @@ const FOLLOW_START: usize = 200;
 /// How often a followed log is looked at.
 const FOLLOW_EVERY: Duration = Duration::from_millis(300);
 
+/// A site's test run while it goes on: its id, and what stops it.
+struct TestRun {
+    id: String,
+    stop: Arc<Notify>,
+}
+
 /// The processes of one site, while they run.
 #[derive(Default)]
 struct Run {
@@ -172,8 +178,8 @@ pub struct Daemon {
     registry: Mutex<Registry>,
     states: Mutex<HashMap<String, SiteState>>,
     runs: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Run>>>>,
-    /// The test run going on for a site, by its id: one at a time per site.
-    tests: Mutex<HashMap<String, String>>,
+    /// The test run going on for a site: one at a time per site.
+    tests: Mutex<HashMap<String, TestRun>>,
     token: String,
     shutdown: Notify,
     /// Held while Desk's Postgres and Valkey are made or started, so sites started at once never run `initdb` twice.
@@ -852,7 +858,12 @@ impl Daemon {
         test_run::check(&request)?;
         let site = self.site(name)?;
         let started = test_run::now();
-        let mut record = test_run::record(&request, started);
+        let taken: Vec<String> = test_run::history(&self.home, name)?
+            .into_iter()
+            .map(|record| record.id)
+            .collect();
+        let mut record = test_run::record(&request, started, &taken);
+        let stop = Arc::new(Notify::new());
         {
             let mut tests = self.tests.lock().expect("tests");
             if tests.contains_key(name) {
@@ -860,7 +871,13 @@ impl Daemon {
                     "{name}'s tests are running already: wait for them to end"
                 )));
             }
-            tests.insert(name.to_string(), record.id.clone());
+            tests.insert(
+                name.to_string(),
+                TestRun {
+                    id: record.id.clone(),
+                    stop: stop.clone(),
+                },
+            );
         }
         let log = test_run::log_file(&self.home, name);
         let begun = std::fs::create_dir_all(self.home.logs_dir(name))
@@ -874,7 +891,7 @@ impl Daemon {
         let daemon = self.clone();
         let started_record = record.clone();
         tokio::spawn(async move {
-            let outcome = test_run::run(&daemon.home, &site, &request, &e2e_lock::lock_file()).await;
+            let outcome = test_run::run(&daemon.home, &site, &request, &e2e_lock::lock_file(), &stop).await;
             record.seconds = Some(test_run::now().saturating_sub(started));
             match outcome {
                 Ok(outcome) => {
@@ -896,12 +913,24 @@ impl Daemon {
         Ok(started_record)
     }
 
+    /// Stops the test run going on for a site; it ends as a failed run, its programs stopped.
+    pub fn stop_tests(&self, name: &str) -> Result<()> {
+        self.site(name)?;
+        match self.tests.lock().expect("tests").get(name) {
+            Some(run) => {
+                run.stop.notify_one();
+                Ok(())
+            }
+            None => Err(Error::new(format!("{name}'s tests are not running"))),
+        }
+    }
+
     /// A site's tests: its last runs, the one going on, SHADE's lock and slots.
     pub fn tests(&self, name: &str) -> Result<Tests> {
         let site = self.site(name)?;
         Ok(Tests {
             runs: test_run::history(&self.home, name)?,
-            running: self.tests.lock().expect("tests").get(name).cloned(),
+            running: self.tests.lock().expect("tests").get(name).map(|run| run.id.clone()),
             holder: e2e_lock::holder(&e2e_lock::lock_file()),
             slots: e2e_lock::slots(&e2e_lock::slots_dir()),
             report: test_run::report_dir(&site).join("index.html").is_file(),
@@ -1593,6 +1622,9 @@ impl Daemon {
                     .and_then(|record| Ok(serde_json::to_value(record)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::POST, ["sites", name, "tests", "stop"]) => {
+                self.stop_tests(name).map(|()| serde_json::Value::Null)
+            }
             (&Method::POST, ["sites", name, "query"]) => match serde_json::from_slice::<QueryRequest>(&body) {
                 Ok(request) => self.query(name, &request.sql).await.map(serde_json::Value::String),
                 Err(error) => Err(Error::new(error.to_string())),

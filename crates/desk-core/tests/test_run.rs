@@ -7,6 +7,8 @@ use desk_core::home::Home;
 use desk_core::registry::Registry;
 use desk_core::test_run::{Record, Request, Suite, check, check_filter, history, record, remember, report_dir, run};
 use fixtures::{TempDir, write};
+use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 
 fn node() -> bool {
     std::process::Command::new("node")
@@ -72,7 +74,7 @@ fn a_site_keeps_its_last_twenty_runs_newest_first() {
     let home = Home::at(dir.path());
     assert!(history(&home, "blog").unwrap().is_empty());
     for second in 0..25u64 {
-        remember(&home, "blog", &record(&request(Suite::Unit, &[], false), second)).unwrap();
+        remember(&home, "blog", &record(&request(Suite::Unit, &[], false), second, &[])).unwrap();
     }
     let runs = history(&home, "blog").unwrap();
     assert_eq!(runs.len(), 20);
@@ -89,6 +91,50 @@ fn a_site_keeps_its_last_twenty_runs_newest_first() {
     assert_eq!((runs.len(), &runs[0]), (20, &ended));
 }
 
+#[test]
+fn runs_started_in_the_same_second_have_their_own_ids() {
+    let unit = request(Suite::Unit, &[], false);
+    let first = record(&unit, 7, &[]);
+    let second = record(&unit, 7, std::slice::from_ref(&first.id));
+    let third = record(&unit, 7, &[first.id.clone(), second.id.clone()]);
+    assert_eq!(second.id, format!("{}-2", first.id));
+    assert_eq!(third.id, format!("{}-3", first.id));
+    assert_eq!(
+        record(&unit, 8, std::slice::from_ref(&first.id)).id.len(),
+        first.id.len()
+    );
+}
+
+#[tokio::test]
+async fn a_run_stops_when_asked_with_its_programs() {
+    if !node() {
+        eprintln!("skipped: needs Node");
+        return;
+    }
+    let dir = TempDir::new();
+    let folder = dir.path().join("blog");
+    checkout(&folder);
+    write(
+        &folder,
+        "e2e/run.ts",
+        "console.log('hanging')\nsetTimeout(() => {}, 600000)\n",
+    );
+    let home = Home::at(dir.path().join("home"));
+    let site = Registry::default().add(&folder, None).unwrap().clone();
+    let stop = Notify::new();
+    let begun = Instant::now();
+    let browser = request(Suite::Browser, &[], false);
+    let lock = dir.path().join("shade-e2e.lock");
+    let running = run(&home, &site, &browser, &lock, &stop);
+    let stopping = async {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        stop.notify_one();
+    };
+    let (outcome, ()) = tokio::join!(running, stopping);
+    assert!(outcome.unwrap_err().0.contains("Stopped"));
+    assert!(begun.elapsed() < Duration::from_secs(30));
+}
+
 #[tokio::test]
 async fn unit_tests_run_under_the_lock_and_browser_tests_through_shades_runner() {
     if !node() {
@@ -102,20 +148,32 @@ async fn unit_tests_run_under_the_lock_and_browser_tests_through_shades_runner()
     let site = Registry::default().add(&folder, None).unwrap().clone();
     let lock = dir.path().join("shade-e2e.lock");
 
-    let outcome = run(&home, &site, &request(Suite::Unit, &["a.test.ts"], false), &lock)
-        .await
-        .unwrap();
+    let outcome = run(
+        &home,
+        &site,
+        &request(Suite::Unit, &["a.test.ts"], false),
+        &lock,
+        &Notify::new(),
+    )
+    .await
+    .unwrap();
     assert!(outcome.passed, "{}", outcome.tail);
     assert!(outcome.tail.contains("ran run a.test.ts"), "{}", outcome.tail);
     assert!(!lock.exists(), "the lock is let go");
     assert!(!outcome.report, "only browser runs leave a report");
 
-    let outcome = run(&home, &site, &request(Suite::Unit, &["fails"], false), &lock)
-        .await
-        .unwrap();
+    let outcome = run(
+        &home,
+        &site,
+        &request(Suite::Unit, &["fails"], false),
+        &lock,
+        &Notify::new(),
+    )
+    .await
+    .unwrap();
     assert!(!outcome.passed);
 
-    let outcome = run(&home, &site, &request(Suite::Unit, &[], true), &lock)
+    let outcome = run(&home, &site, &request(Suite::Unit, &[], true), &lock, &Notify::new())
         .await
         .unwrap();
     let pid = std::process::id().to_string();
@@ -125,9 +183,15 @@ async fn unit_tests_run_under_the_lock_and_browser_tests_through_shades_runner()
         outcome.tail
     );
 
-    let outcome = run(&home, &site, &request(Suite::Browser, &["tokens"], false), &lock)
-        .await
-        .unwrap();
+    let outcome = run(
+        &home,
+        &site,
+        &request(Suite::Browser, &["tokens"], false),
+        &lock,
+        &Notify::new(),
+    )
+    .await
+    .unwrap();
     assert!(outcome.passed, "{}", outcome.tail);
     assert!(
         outcome.tail.contains("built") && outcome.tail.contains("ran test --reporter=list,html tokens"),
@@ -143,26 +207,44 @@ async fn unit_tests_run_under_the_lock_and_browser_tests_through_shades_runner()
         "require('fs').mkdirSync('playwright-report', { recursive: true }); require('fs').writeFileSync('playwright-report/index.html', 'report')
 ",
     );
-    let outcome = run(&home, &site, &request(Suite::Browser, &[], false), &lock)
-        .await
-        .unwrap();
+    let outcome = run(
+        &home,
+        &site,
+        &request(Suite::Browser, &[], false),
+        &lock,
+        &Notify::new(),
+    )
+    .await
+    .unwrap();
     assert!(outcome.report, "{}", outcome.tail);
     assert!(report_dir(&site).join("index.html").is_file());
 
-    let outcome = run(&home, &site, &request(Suite::Browser, &[], true), &lock)
+    let outcome = run(&home, &site, &request(Suite::Browser, &[], true), &lock, &Notify::new())
         .await
         .unwrap();
     assert!(outcome.tail.contains("affected browser"), "{}", outcome.tail);
 
     std::fs::remove_file(folder.join("e2e/run.ts")).unwrap();
     assert!(
-        run(&home, &site, &request(Suite::Browser, &[], false), &lock)
-            .await
-            .is_err()
+        run(
+            &home,
+            &site,
+            &request(Suite::Browser, &[], false),
+            &lock,
+            &Notify::new()
+        )
+        .await
+        .is_err()
     );
     assert!(
-        run(&home, &site, &request(Suite::Unit, &["--watch"], false), &lock)
-            .await
-            .is_err()
+        run(
+            &home,
+            &site,
+            &request(Suite::Unit, &["--watch"], false),
+            &lock,
+            &Notify::new()
+        )
+        .await
+        .is_err()
     );
 }

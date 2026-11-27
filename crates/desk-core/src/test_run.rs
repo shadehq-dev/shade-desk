@@ -14,10 +14,14 @@ use crate::{Error, Result, snapshot};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::Notify;
 
 /// How long a run waits for another session's checks or browser tests at most, before it says who holds the lock.
 const LOCK_WAIT: Duration = Duration::from_secs(30 * 60);
+/// How long a run may take, from when it holds SHADE's lock (a browser run: from its start, the build included), before
+/// it is stopped, so a hung run never keeps the site's tests busy.
+pub const RUN_LIMIT: Duration = Duration::from_secs(60 * 60);
 /// How many lines of the log the answer ends with.
 const TAIL: usize = 60;
 /// How many runs a site keeps in its list.
@@ -138,9 +142,14 @@ pub fn remember(home: &Home, site: &str, record: &Record) -> Result<()> {
     Ok(())
 }
 
-/// A new run's record and id, from the time it starts.
-pub fn record(request: &Request, seconds: u64) -> Record {
-    let (id, started) = snapshot::id_and_time(seconds);
+/// A new run's record, from the time it starts; its id is that time, with `-2`, `-3`… after it when a run of `taken`
+/// started in the same second.
+pub fn record(request: &Request, seconds: u64, taken: &[String]) -> Record {
+    let (time, started) = snapshot::id_and_time(seconds);
+    let id = std::iter::once(time.clone())
+        .chain((2..).map(|count| format!("{time}-{count}")))
+        .find(|id| !taken.contains(id))
+        .unwrap_or(time);
     Record {
         id,
         suite: request.suite,
@@ -161,13 +170,16 @@ pub fn now() -> u64 {
         .as_secs()
 }
 
-/// Runs one program until it ends, in Desk's job (stopped with Desk), its output added to `log`.
+/// Runs one program until it ends, in Desk's job (stopped with Desk), its output added to `log`; it is stopped, with
+/// its own children, at `deadline` or when `stop` is notified.
 async fn run_one(
     program: &str,
     args: Vec<std::ffi::OsString>,
     cwd: PathBuf,
     env: Vec<(String, String)>,
     log: &Path,
+    deadline: Instant,
+    stop: &Notify,
 ) -> Result<ExitStatus> {
     let spec = Spec {
         name: "tests".into(),
@@ -182,19 +194,33 @@ async fn run_one(
         if let Some(status) = running.exited() {
             return Ok(status);
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        if Instant::now() >= deadline {
+            let _ = running.stop().await;
+            return Err(Error::new(format!(
+                "Stopped: it ran for more than {} minutes",
+                RUN_LIMIT.as_secs() / 60
+            )));
+        }
+        tokio::select! {
+            () = tokio::time::sleep(Duration::from_millis(500)) => {}
+            () = stop.notified() => {
+                let _ = running.stop().await;
+                return Err(Error::new("Stopped by the developer"));
+            }
+        }
     }
 }
 
 /// Runs `request` in `site`'s SHADE folder, adding to its `tests.log` (the caller starts it empty); `lock` is SHADE's
-/// lock file (`e2e_lock::lock_file`).
-pub async fn run(home: &Home, site: &Site, request: &Request, lock: &Path) -> Result<Outcome> {
+/// lock file (`e2e_lock::lock_file`). Notifying `stop` ends it, waiting for the lock too.
+pub async fn run(home: &Home, site: &Site, request: &Request, lock: &Path, stop: &Notify) -> Result<Outcome> {
     check(request)?;
     let shade = site.kind.shade_dir(&site.folder);
     std::fs::create_dir_all(home.logs_dir(&site.name))?;
     let log = log_file(home, &site.name);
     let started = SystemTime::now();
     let filters: Vec<std::ffi::OsString> = request.files.iter().map(Into::into).collect();
+    let mut deadline = Instant::now() + RUN_LIMIT;
     let status = match request.suite {
         Suite::Unit => {
             let owner = Owner {
@@ -214,23 +240,36 @@ pub async fn run(home: &Home, site: &Site, request: &Request, lock: &Path) -> Re
                 args
             };
             let (lock, waiting_log) = (lock.to_path_buf(), log.clone());
-            let held = tokio::task::spawn_blocking(move || {
+            let waiting = tokio::task::spawn_blocking(move || {
                 e2e_lock::acquire(&lock, &owner, LOCK_WAIT, Duration::from_secs(2), |holder| {
                     note(
                         &waiting_log,
                         &format!("waiting for the SHADE checks or browser tests of {holder}"),
                     )
                 })
-            })
-            .await
-            .map_err(|error| Error::new(error.to_string()))??;
+            });
+            // Stopped while it waits, the wait goes on on its own thread and lets the lock go as soon as it has it.
+            let held = tokio::select! {
+                held = waiting => held.map_err(|error| Error::new(error.to_string()))??,
+                () = stop.notified() => return Err(Error::new("Stopped by the developer")),
+            };
+            deadline = Instant::now() + RUN_LIMIT;
             let env = vec![(LOCK_HELD.to_string(), std::process::id().to_string())];
-            let status = run_one("node", program, shade, env, &log).await;
+            let status = run_one("node", program, shade, env, &log, deadline, stop).await;
             drop(held);
             status?
         }
         Suite::Browser if request.affected => {
-            run_one("node", vec!["scripts/e2e-affected.mjs".into()], shade, Vec::new(), &log).await?
+            run_one(
+                "node",
+                vec!["scripts/e2e-affected.mjs".into()],
+                shade,
+                Vec::new(),
+                &log,
+                deadline,
+                stop,
+            )
+            .await?
         }
         Suite::Browser => {
             let runner = shade.join("e2e/run.ts");
@@ -247,6 +286,8 @@ pub async fn run(home: &Home, site: &Site, request: &Request, lock: &Path) -> Re
                 shade.clone(),
                 Vec::new(),
                 &log,
+                deadline,
+                stop,
             )
             .await?;
             if built.success() {
@@ -254,7 +295,7 @@ pub async fn run(home: &Home, site: &Site, request: &Request, lock: &Path) -> Re
                 let mut args = vec!["run.ts".into(), "test".into(), "--reporter=list,html".into()];
                 args.extend(filters);
                 let env = vec![("PLAYWRIGHT_HTML_OPEN".to_string(), "never".to_string())];
-                run_one("node", args, shade.join("e2e"), env, &log).await?
+                run_one("node", args, shade.join("e2e"), env, &log, deadline, stop).await?
             } else {
                 built
             }

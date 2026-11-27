@@ -342,6 +342,30 @@ async fn a_sites_tests_run_one_at_a_time_and_are_listed() {
     assert!(log_tail(&log, 10).contains("ran test --reporter=list,html tokens"));
     assert!(daemon.tests("nope").is_err());
 
+    // A hung run is stopped, and the site's tests are free again.
+    assert!(daemon.stop_tests("blog").unwrap_err().0.contains("not running"));
+    fixtures::write(&folder, "e2e/run.ts", "setTimeout(() => {}, 600000)\n");
+    let hung = daemon.start_tests("blog", request(Vec::new())).unwrap();
+    assert_ne!(hung.id, started.id);
+    daemon.stop_tests("blog").unwrap();
+    let mut tests = daemon.tests("blog").unwrap();
+    for _ in 0..200 {
+        if tests.running.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tests = daemon.tests("blog").unwrap();
+    }
+    assert_eq!(tests.running, None);
+    assert_eq!(tests.runs[0].id, hung.id);
+    assert_eq!(tests.runs[0].passed, Some(false));
+    assert!(
+        tests.runs[0]
+            .message
+            .as_deref()
+            .is_some_and(|message| message.contains("Stopped"))
+    );
+
     // The report's address is the site's folder's report.
     assert!(
         matches!(daemon.route("report.blog.localhost"), Route::Folder(folder) if folder.ends_with("e2e/playwright-report"))
