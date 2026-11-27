@@ -285,3 +285,18 @@ async fn an_agents_action_waits_for_the_app_and_its_typed_name() {
     assert!(late.0.contains("no one confirmed"), "{late}");
     assert!(daemon.answer("nope", Some("blog")).is_err());
 }
+
+#[tokio::test]
+async fn the_bucket_is_reached_only_with_files_on_and_the_site_running() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    let off = daemon.bucket("blog", String::new()).await.unwrap_err();
+    assert!(off.0.contains("files on"), "{}", off.0);
+    daemon
+        .switch_service("blog", desk_core::registry::Service::Files, true)
+        .await
+        .unwrap();
+    let stopped = daemon.delete_object("blog", "a.jpg".into()).await.unwrap_err();
+    assert!(stopped.0.contains("not running"), "{}", stopped.0);
+    assert!(daemon.bucket("nosuch", String::new()).await.is_err());
+}

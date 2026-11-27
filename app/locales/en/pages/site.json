@@ -6,6 +6,8 @@
   "snapshotsTab": "Snapshots",
   "pluginsTab": "Plugins",
   "servicesTab": "Services",
+  "mailTab": "Mail",
+  "bucketTab": "Bucket",
   "missing": "No site is called {name}",
   "missingHint": "It may have been removed.",
   "back": "All sites"

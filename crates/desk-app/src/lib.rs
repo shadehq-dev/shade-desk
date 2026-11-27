@@ -4,6 +4,7 @@
 //! the same commands also answer on 127.0.0.1 for the dev server's page (devbridge.rs).
 
 pub mod api;
+pub mod bucket;
 #[cfg(debug_assertions)]
 mod devbridge;
 pub mod doctor;

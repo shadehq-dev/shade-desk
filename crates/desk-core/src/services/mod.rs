@@ -1,6 +1,7 @@
 //! A site's services beside its own processes (plans/d4-plan-2026-11-14.md): each a container of the site's, started
 //! before its API and stopped after it.
 
+pub mod bucket;
 pub mod files;
 pub mod host;
 pub mod mail;

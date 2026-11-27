@@ -48,6 +48,8 @@ pub struct Site {
     pub message: Option<String>,
     pub admin_url: String,
     pub frontend_url: Option<String>,
+    /// Its Mailpit inbox, with mail on.
+    pub mail_url: Option<String>,
     pub processes: Vec<Process>,
     /// The services switched on for it: `mail`, `files`, `services`.
     pub services: Vec<String>,
@@ -104,6 +106,10 @@ impl Default for Live {
 
 impl From<daemon::SiteState> for Site {
     fn from(site: daemon::SiteState) -> Site {
+        let mail_url = site
+            .services
+            .contains(&desk_core::registry::Service::Mail)
+            .then(|| desk_core::site::mail_url(&site.name));
         Site {
             name: site.name,
             folder: site.folder.to_string_lossy().into_owned(),
@@ -114,6 +120,7 @@ impl From<daemon::SiteState> for Site {
                 daemon::State::Failed => State::Failed,
             },
             message: site.message,
+            mail_url,
             admin_url: site.admin_url,
             frontend_url: site.frontend_url,
             processes: site

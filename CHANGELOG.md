@@ -25,14 +25,16 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 - `shade-desk import <site> <export.tar>` loads a SHADE content export into a site, after a snapshot that is put back
   when SHADE refuses the import.
 - Per site, on request: Mailpit catching every email it sends, RustFS keeping its uploads over S3, and shade-programs
-  running its plugins' services.
+  running its plugins' services. `shade-desk bucket` lists a site's bucket a folder at a time and deletes a file.
 - `shade-desk doctor` checks the tools Desk needs, its own parts and every running site, and says what to do about
   each problem.
 
 ### The app
 
 - A window for the same daemon: the sites with their state, and each site's overview, logs (followed live and
-  searchable), database (one read-only query), snapshots, plugins and services. New site, adding a folder, removing a
+  searchable, filtered by level, an error line linking to the admin's errors), database (one read-only query),
+  snapshots, plugins and services; with mail on, Mailpit's inbox inside the window, and with files on, the bucket's
+  files to open or delete. New site, adding a folder, removing a
   site with or without its data, and opening its folder in your editor.
 - A tray icon to open, start and stop sites; closing the window keeps the app in the tray. A command palette
   (Ctrl+K), light and dark, and SHADE's design language.
