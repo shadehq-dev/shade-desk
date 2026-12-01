@@ -24,6 +24,8 @@
 :root, .light {
   --ui-bg: #ffffff;
   --shade-ground: #ededed;
+  --shade-pill: #ffffff;
+  --shade-tint: #0000000d;
   --ui-bg-muted: #fafafa;
   --ui-bg-elevated: #f5f5f5;
   --ui-bg-accented: #e5e5e5;
@@ -46,6 +48,8 @@
 .dark {
   --ui-bg: #0a0a0a;
   --shade-ground: #171717;
+  --shade-pill: #2f2f2f;
+  --shade-tint: #ffffff0f;
   --ui-bg-muted: #171717;
   --ui-bg-elevated: #171717;
   --ui-bg-accented: #262626;
