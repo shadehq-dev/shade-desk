@@ -5,9 +5,8 @@ site gets an address (`http://blog.localhost:4780`), a database, a Valkey number
 and stopped with one command or from its window.
 
 Version 0.1.0 is being prepared; there is no release yet. What each version changes is in [CHANGELOG.md](CHANGELOG.md).
-`plans/` holds the plans Desk was built from, as they were written. They refer to SHADE's own workspace plan of
-7 November 2026, which is not public, and to Haunt, RG Digital's own desktop app (not public either), whose window shell
-and process handling Desk copied.
+Desk was planned in SHADE's own workspace, which is not public. Its window shell and process handling come from Haunt,
+RG Digital's own desktop app (not public either).
 
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
 
@@ -114,8 +113,7 @@ found (VS Code, Cursor, Zed…) or the file manager. An agent's migrate, restore
 A tray icon lists the sites, to open, start and stop them. It starts the daemon itself (`shade-desk`, beside the app)
 when none answers; closing the window keeps the app in the tray, and quitting it leaves the daemon and the sites
 running. Settings shows Desk's data folder, the editor to open, light or dark, and `doctor`'s checks with what to do
-about each; Ctrl+K opens a command palette over the sites and their actions. Planned in
-`plans/d3-plan-2026-11-14.md`.
+about each; Ctrl+K opens a command palette over the sites and their actions..
 
 ## Use
 
