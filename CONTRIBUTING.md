@@ -16,8 +16,7 @@ A change to SHADE itself (its console commands, its export) belongs in
 ## Pull requests
 
 Pull requests are welcome. For a larger change, open an issue first, so we can agree on the approach before you put
-time into it. The plans Desk was built from are in [`plans/`](plans/): read them before proposing a change of
-direction.
+time into it. The plans Desk was built from are kept in SHADE's workspace, which is not public.
 
 ### Sign off your commits
 
