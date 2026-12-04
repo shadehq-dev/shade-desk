@@ -172,7 +172,7 @@ impl Registry {
     }
 
     /// Adds a plugin folder of the developer's to a site's (`linked`), or takes it out. The folder must hold a
-    /// `plugin.ts`, and may have no comma: `SHADE_DEV_PLUGINS` is a list with commas.
+    /// `plugin.ts`, and may have no comma: `SHADE_DEV_MODULES` is a list with commas.
     pub fn link(&mut self, name: &str, folder: &Path, linked: bool) -> Result<&Site> {
         let folder = std::path::absolute(folder)?;
         let index = self
@@ -190,7 +190,7 @@ impl Registry {
             }
             if folder.to_string_lossy().contains(',') {
                 return Err(Error::new(format!(
-                    "{} has a comma in its path, which SHADE_DEV_PLUGINS cannot take",
+                    "{} has a comma in its path, which SHADE_DEV_MODULES cannot take",
                     folder.display()
                 )));
             }

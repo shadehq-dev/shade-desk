@@ -50,7 +50,7 @@ impl Kind {
         }
     }
 
-    /// `SHADE_DEV_PLUGINS`: every `plugins/<name>` with a `plugin.ts`, relative to SHADE's folder, sorted (as the
+    /// `SHADE_DEV_MODULES`: every `plugins/<name>` with a `plugin.ts`, relative to SHADE's folder, sorted (as the
     /// workspace's `scripts/dev.mjs` lists them). Empty for a SHADE checkout.
     pub fn dev_plugins(self, folder: &Path) -> Result<Vec<String>> {
         if self == Kind::Shade {

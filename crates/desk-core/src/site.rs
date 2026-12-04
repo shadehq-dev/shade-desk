@@ -238,8 +238,8 @@ impl Values {
             ("SHADE_API_ROLE", "all".to_string()),
             // Plugins' migrations run only when the API starts (and core's with them).
             ("MIGRATE_ON_START", "true".to_string()),
-            ("PLUGIN_PACKAGES_DIR", self.plugin_packages.display().to_string()),
-            ("SHADE_DEV_PLUGINS", self.dev_plugins.clone()),
+            ("MODULE_PACKAGES_DIR", self.plugin_packages.display().to_string()),
+            ("SHADE_DEV_MODULES", self.dev_plugins.clone()),
             ("SHADE_LOG_FORMAT", "text".to_string()),
         ]
         .into_iter()
@@ -360,7 +360,7 @@ impl Values {
             ),
             ("SHADE_USER_URL".into(), admin_url(&self.site.name)),
             ("SHADE_MEDIA_BASE_URL".into(), String::new()),
-            ("SHADE_DEV_PLUGINS".into(), self.dev_plugins.clone()),
+            ("SHADE_DEV_MODULES".into(), self.dev_plugins.clone()),
             // Astro's starter: its links' address, instead of asking SHADE for its Site URL.
             ("SITE_URL".into(), frontend_url(&self.site.name)),
         ];
@@ -919,7 +919,7 @@ pub fn status_problems(status: &Status) -> Option<String> {
     (!said.is_empty()).then(|| said.join("; "))
 }
 
-/// `SHADE_DEV_PLUGINS`: the site's own plugin folders (`Kind::dev_plugins`), then those linked to it.
+/// `SHADE_DEV_MODULES`: the site's own plugin folders (`Kind::dev_plugins`), then those linked to it.
 pub fn dev_plugins(site: &Site) -> Result<String> {
     let mut plugins = site.kind.dev_plugins(&site.folder)?;
     plugins.extend(site.plugins.iter().map(|folder| folder.display().to_string()));
