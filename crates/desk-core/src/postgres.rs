@@ -1,6 +1,9 @@
 //! Desk's own Postgres: a cluster in Desk's data folder, made and run with an installed PostgreSQL's `initdb` and
 //! `pg_ctl` on a port of its own, never an installed service's (plans/d1-plan-2026-11-14.md, sections 1 and 5). Each
-//! site has a database and a role of the same name, `desk_<site>`, that owns it and may connect to it alone.
+//! site has a database and the three roles SHADE runs with, as its deployment templates make them: the owner,
+//! `desk_<site>` like the database, which owns it and alone runs migrations; the running role, `deskapp_<site>`, which
+//! owns nothing, so row-level security applies to it; and the backup role, `deskbackup_<site>`, which reads every row
+//! and writes none. Only these may connect to the database (and the read role, `deskread_<site>`).
 
 use crate::command::{output, output_with_input, quiet};
 use crate::{Error, Result, ports, secrets};
@@ -75,6 +78,29 @@ fn check_column(secret: &SecretColumn) -> Result<()> {
 pub fn read_role(database: &str) -> Result<String> {
     check_identifier(database)?;
     Ok(database.replacen("desk_", "deskread_", 1))
+}
+
+/// The role a site's processes run as (SHADE's `DATABASE_URL`): `deskapp_<site>`. It owns nothing.
+pub fn app_role(database: &str) -> Result<String> {
+    check_identifier(database)?;
+    Ok(database.replacen("desk_", "deskapp_", 1))
+}
+
+/// The role SHADE's backups read the database as (its `DATABASE_BACKUP_URL`): `deskbackup_<site>`.
+pub fn backup_role(database: &str) -> Result<String> {
+    check_identifier(database)?;
+    Ok(database.replacen("desk_", "deskbackup_", 1))
+}
+
+/// The passwords of a site's three roles (`ensure_database`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RolePasswords {
+    /// The owner's, `desk_<site>`.
+    pub owner: String,
+    /// The running role's, `deskapp_<site>`.
+    pub app: String,
+    /// The backup role's, `deskbackup_<site>`.
+    pub backup: String,
 }
 
 fn check_password(password: &str) -> Result<()> {
@@ -226,29 +252,72 @@ impl Postgres {
         Ok(self.sql(&format!("SELECT 1 FROM pg_database WHERE datname = '{name}';"))? == "1")
     }
 
-    /// Makes the role `name` with `password` (or gives it that password) and its database, if missing. True when the
-    /// database is new.
-    pub fn ensure_database(&self, name: &str, password: &str) -> Result<bool> {
-        check_identifier(name)?;
-        check_password(password)?;
-        let role_exists = self.sql(&format!("SELECT 1 FROM pg_roles WHERE rolname = '{name}';"))? == "1";
-        let verb = if role_exists { "ALTER" } else { "CREATE" };
-        self.sql(&format!("{verb} ROLE {name} LOGIN PASSWORD '{password}';"))?;
-        if self.database_exists(name)? {
-            return Ok(false);
+    /// Whether the role `role` (one of a site's, `app_role` and the like) exists.
+    pub fn role_exists(&self, role: &str) -> Result<bool> {
+        let plain = role.starts_with("desk")
+            && role
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !plain {
+            return Err(Error::new(format!("\"{role}\" is not a role Desk makes")));
         }
-        // CREATE DATABASE cannot run inside psql's implicit transaction of a multi-statement script: one at a time.
-        self.sql(&format!("CREATE DATABASE {name} OWNER {name};"))?;
-        self.sql(&format!("REVOKE ALL ON DATABASE {name} FROM PUBLIC;"))?;
-        Ok(true)
+        Ok(self.sql(&format!("SELECT 1 FROM pg_roles WHERE rolname = '{role}';"))? == "1")
     }
 
-    /// Removes a site's database, its role and its read role.
+    /// Makes a login role with `attributes`, or gives an existing one those and `password`.
+    fn ensure_role(&self, role: &str, attributes: &str, password: &str) -> Result<()> {
+        let verb = if self.role_exists(role)? { "ALTER" } else { "CREATE" };
+        self.sql(&format!("{verb} ROLE {role} LOGIN {attributes} PASSWORD '{password}';"))?;
+        Ok(())
+    }
+
+    /// Makes the site's three roles and its database, if missing, or gives the roles `passwords`; true when the
+    /// database is new. The roles, their attributes and the default privileges are those of SHADE's deployment
+    /// templates (`databaseRolesSql` in its `shade/kernel/db/roles.ts`): none is a superuser or may create databases or
+    /// roles or replicate; the backup role alone bypasses row-level security, and its transactions are read-only. What
+    /// the owner makes later (migrations, plugins' migrations, a restore) is the running role's to read and write and
+    /// the backup role's to read. Made again each time, so it is safe to repeat.
+    pub fn ensure_database(&self, name: &str, passwords: &RolePasswords) -> Result<bool> {
+        check_identifier(name)?;
+        for password in [&passwords.owner, &passwords.app, &passwords.backup] {
+            check_password(password)?;
+        }
+        let (app, backup) = (app_role(name)?, backup_role(name)?);
+        let plain = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION";
+        self.ensure_role(name, &format!("{plain} NOBYPASSRLS"), &passwords.owner)?;
+        self.ensure_role(&app, &format!("{plain} NOBYPASSRLS"), &passwords.app)?;
+        self.ensure_role(&backup, &format!("{plain} BYPASSRLS"), &passwords.backup)?;
+        self.sql(&format!("ALTER ROLE {backup} SET default_transaction_read_only = on;"))?;
+        let new = !self.database_exists(name)?;
+        if new {
+            // CREATE DATABASE cannot run inside psql's implicit transaction of a multi-statement script: one at a time.
+            self.sql(&format!("CREATE DATABASE {name} OWNER {name};"))?;
+            self.sql(&format!("REVOKE ALL ON DATABASE {name} FROM PUBLIC;"))?;
+        }
+        // What PUBLIC has on a database SHADE's templates make, which Desk's give only to the site's roles.
+        self.sql(&format!(
+            "GRANT CONNECT, TEMPORARY ON DATABASE {name} TO {app}, {backup};"
+        ))?;
+        self.sql_in(
+            name,
+            &format!(
+                "ALTER DEFAULT PRIVILEGES FOR ROLE {name} GRANT USAGE ON SCHEMAS TO {app}, {backup};
+ALTER DEFAULT PRIVILEGES FOR ROLE {name} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {app};
+ALTER DEFAULT PRIVILEGES FOR ROLE {name} GRANT USAGE, SELECT ON SEQUENCES TO {app};
+ALTER DEFAULT PRIVILEGES FOR ROLE {name} GRANT SELECT ON TABLES TO {backup};
+ALTER DEFAULT PRIVILEGES FOR ROLE {name} GRANT SELECT ON SEQUENCES TO {backup};"
+            ),
+        )?;
+        Ok(new)
+    }
+
+    /// Removes a site's database, its three roles and its read role.
     pub fn drop_database(&self, name: &str) -> Result<()> {
         check_identifier(name)?;
         self.sql(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE);"))?;
-        self.sql(&format!("DROP ROLE IF EXISTS {name};"))?;
-        self.sql(&format!("DROP ROLE IF EXISTS {};", read_role(name)?))?;
+        for role in [name.to_string(), app_role(name)?, backup_role(name)?, read_role(name)?] {
+            self.sql(&format!("DROP ROLE IF EXISTS {role};"))?;
+        }
         Ok(())
     }
 
@@ -375,8 +444,13 @@ values; SHADE's `schema --secrets` lists them): name the columns you need instea
         output(&mut pg_restore, "restoring the database (pg_restore)").map(|_| ())
     }
 
-    /// The connection string a site's processes use.
+    /// The connection string of a site's database as its owner, whose name it shares.
     pub fn url(&self, name: &str, password: &str) -> String {
-        format!("postgres://{name}:{password}@127.0.0.1:{}/{name}", self.port)
+        self.role_url(name, name, password)
+    }
+
+    /// The connection string of `database` as `role`.
+    pub fn role_url(&self, role: &str, database: &str, password: &str) -> String {
+        format!("postgres://{role}:{password}@127.0.0.1:{}/{database}", self.port)
     }
 }

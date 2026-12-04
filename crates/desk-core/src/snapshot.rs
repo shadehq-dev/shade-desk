@@ -204,14 +204,12 @@ pub fn restore(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valkey, i
     let text = std::fs::read_to_string(dir.join(INFO))?;
     let kept: Kept = serde_json::from_str(&text)?;
     let mut stored = Stored::load(home, &site.name)?;
-    let password = stored
-        .database_password()
-        .ok_or_else(|| Error::new(format!("{} has no database password in site.env", site.name)))?
-        .to_string();
+    let passwords = stored.role_passwords()?;
     let database = database_name(&site.name);
     postgres.drop_database(&database)?;
-    postgres.ensure_database(&database, &password)?;
-    postgres.restore(&database, &password, &dir.join(DUMP))?;
+    postgres.ensure_database(&database, &passwords)?;
+    // As the owner: what it makes is the running role's to use by the default privileges `ensure_database` gives.
+    postgres.restore(&database, &passwords.owner, &dir.join(DUMP))?;
 
     let uploads = site::uploads_dir(home, &site.name);
     if uploads.is_dir() {

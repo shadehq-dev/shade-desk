@@ -84,9 +84,9 @@ fn a_snapshot_puts_back_the_database_the_uploads_and_the_setup() {
         assert!(snapshot::take(&home, &site, &postgres, "x").is_err());
         assert_eq!(snapshot::take_if_set_up(&home, &site, &postgres, "x").unwrap(), None);
 
-        let password = desk_core::secrets::random_hex(24).unwrap();
-        stored.set("DATABASE_PASSWORD", &password).unwrap();
-        postgres.ensure_database(&database_name("blog"), &password).unwrap();
+        let passwords = stored.role_passwords().unwrap();
+        let password = passwords.owner.clone();
+        postgres.ensure_database(&database_name("blog"), &passwords).unwrap();
         sql(
             &postgres,
             &password,

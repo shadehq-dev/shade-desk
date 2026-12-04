@@ -149,10 +149,21 @@ fn every_process_gets_the_sites_own_values() {
         (&again.database_url, &again.app_secret),
         (&values.database_url, &values.app_secret)
     );
-    assert!(
-        values.database_url.starts_with("postgres://desk_ws:")
-            && values.database_url.ends_with("@127.0.0.1:5480/desk_ws")
-    );
+    // SHADE runs as the role that owns nothing; the owner migrates, the backup role reads for backups.
+    for (url, role) in [
+        (&values.database_url, "deskapp_ws"),
+        (&values.database_owner_url, "desk_ws"),
+        (&values.database_backup_url, "deskbackup_ws"),
+    ] {
+        assert!(
+            url.starts_with(&format!("postgres://{role}:")) && url.ends_with("@127.0.0.1:5480/desk_ws"),
+            "{role}"
+        );
+    }
+    let passwords = Stored::load(&home, &site.name).unwrap().role_passwords().unwrap();
+    assert!(passwords.owner != passwords.app && passwords.app != passwords.backup);
+    assert_eq!(again.database_owner_url, values.database_owner_url);
+    assert_eq!(again.database_backup_url, values.database_backup_url);
     assert!(values.redis_url.ends_with("@127.0.0.1:5481/0"));
 
     let api = values.api();
@@ -164,6 +175,9 @@ fn every_process_gets_the_sites_own_values() {
     assert_eq!(env(&api, "SHADE_API_URL"), "http://admin.ws.localhost:4780");
     assert_eq!(env(&api, "SHADE_DEV_MODULES"), "../plugins/website");
     assert_eq!(env(&api, "MIGRATE_ON_START"), "true");
+    assert_eq!(env(&api, "DATABASE_URL"), values.database_url);
+    assert_eq!(env(&api, "DATABASE_OWNER_URL"), values.database_owner_url);
+    assert_eq!(env(&api, "DATABASE_BACKUP_URL"), values.database_backup_url);
     assert!(env(&api, "STORAGE_LOCAL_ROOT").contains("ws"));
     assert_eq!(api.log, home.logs_dir("ws").join("api.log"));
 
@@ -171,13 +185,27 @@ fn every_process_gets_the_sites_own_values() {
     assert!(admin.args[0].to_string_lossy().ends_with("bin/nuxt.mjs"));
     assert_eq!((env(&admin, "NUXT_PORT"), env(&admin, "PORT")), ("5501", "5501"));
     assert_eq!(env(&admin, "SHADE_API_DEV_URL"), "http://localhost:5500");
+    // The admin's dev server gets the running role's address only.
+    assert_eq!(env(&admin, "DATABASE_URL"), values.database_url);
+    for owner_or_backup in ["DATABASE_OWNER_URL", "DATABASE_BACKUP_URL"] {
+        assert!(
+            admin.env.iter().all(|(key, _)| key != owner_or_backup),
+            "{owner_or_backup}"
+        );
+    }
 
     let frontend = values.frontend(&stored).unwrap().unwrap();
     assert!(frontend.args.iter().any(|arg| arg == "5502"));
     assert_eq!(env(&frontend, "SHADE_API_URL"), "http://localhost:5500");
     assert_eq!(env(&frontend, "SHADE_USER_URL"), "http://admin.ws.localhost:4780");
     // The frontend never gets SHADE's secrets: its build runs plugins' site code.
-    for secret in ["DATABASE_URL", "APP_SECRET", "REDIS_URL"] {
+    for secret in [
+        "DATABASE_URL",
+        "DATABASE_OWNER_URL",
+        "DATABASE_BACKUP_URL",
+        "APP_SECRET",
+        "REDIS_URL",
+    ] {
         assert!(frontend.env.iter().all(|(key, _)| key != secret), "{secret}");
     }
 }

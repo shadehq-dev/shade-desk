@@ -7,7 +7,7 @@ use crate::command::{output, output_with_input, quiet};
 use crate::error::Context;
 use crate::home::Home;
 use crate::layout::Kind;
-use crate::postgres::{Postgres, SecretColumn, database_name};
+use crate::postgres::{Postgres, RolePasswords, SecretColumn, app_role, backup_role, database_name};
 use crate::process::{Spec, node_bin};
 use crate::registry::{Service, Site};
 use crate::valkey::Valkey;
@@ -17,14 +17,19 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The database addresses only the API and SHADE's console commands get.
+const OWNER_AND_BACKUP: [&str; 2] = ["DATABASE_OWNER_URL", "DATABASE_BACKUP_URL"];
+
 /// The admin every site gets; its password is generated and kept in the site's `.env` only.
 pub const ADMIN_EMAIL: &str = "admin@example.org";
 const ADMIN_NAME: &str = "Desk Admin";
 /// How the block in the site's `.env` gives the admin's password.
 const PASSWORD_LINE: &str = "# Admin password: ";
 
-/// The keys of `site.env`.
+/// The keys of `site.env`. The database's roles' passwords: its owner's, the running role's and the backup role's.
 const DATABASE_PASSWORD: &str = "DATABASE_PASSWORD";
+const DATABASE_APP_PASSWORD: &str = "DATABASE_APP_PASSWORD";
+const DATABASE_BACKUP_PASSWORD: &str = "DATABASE_BACKUP_PASSWORD";
 const APP_SECRET: &str = "APP_SECRET";
 /// The `APP_SECRET` before a rotation, kept until SHADE has sealed everything again with the new one.
 const APP_SECRET_PREVIOUS: &str = "APP_SECRET_PREVIOUS";
@@ -159,6 +164,15 @@ impl Stored {
         self.get(DATABASE_PASSWORD)
     }
 
+    /// The passwords of the database's three roles (`postgres::ensure_database`), each made the first time.
+    pub fn role_passwords(&mut self) -> Result<RolePasswords> {
+        Ok(RolePasswords {
+            owner: self.get_or_generate(DATABASE_PASSWORD, 24)?,
+            app: self.get_or_generate(DATABASE_APP_PASSWORD, 24)?,
+            backup: self.get_or_generate(DATABASE_BACKUP_PASSWORD, 24)?,
+        })
+    }
+
     pub fn build_token(&self) -> Option<&str> {
         self.get(BUILD_TOKEN)
     }
@@ -191,7 +205,12 @@ pub struct Values {
     pub site: Site,
     pub ports: Ports,
     pub shade_dir: PathBuf,
+    /// The database as the running role, which owns nothing (SHADE's `DATABASE_URL`).
     pub database_url: String,
+    /// The database as its owner, for the migrations (`DATABASE_OWNER_URL`).
+    pub database_owner_url: String,
+    /// The database as the backup role (`DATABASE_BACKUP_URL`).
+    pub database_backup_url: String,
     pub redis_url: String,
     pub app_secret: String,
     /// The `APP_SECRET` before a rotation, while one is unfinished.
@@ -207,13 +226,16 @@ pub struct Values {
 impl Values {
     /// The site's values, its secrets made the first time.
     pub fn new(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valkey, stored: &mut Stored) -> Result<Values> {
-        let database_password = stored.get_or_generate(DATABASE_PASSWORD, 24)?;
+        let passwords = stored.role_passwords()?;
         let app_secret = stored.get_or_generate(APP_SECRET, 48)?;
         let dir = home.site_dir(&site.name);
+        let database = database_name(&site.name);
         Ok(Values {
             ports: Ports::of(site),
             shade_dir: site.kind.shade_dir(&site.folder),
-            database_url: postgres.url(&database_name(&site.name), &database_password),
+            database_url: postgres.role_url(&app_role(&database)?, &database, &passwords.app),
+            database_owner_url: postgres.url(&database, &passwords.owner),
+            database_backup_url: postgres.role_url(&backup_role(&database)?, &database, &passwords.backup),
             redis_url: valkey.url(site.slot)?,
             app_secret,
             app_secret_previous: stored.get(APP_SECRET_PREVIOUS).map(str::to_string),
@@ -226,10 +248,13 @@ impl Values {
         })
     }
 
-    /// What SHADE's API, its console commands and the admin's dev server all get; it wins over the site's `.env`.
+    /// What SHADE's API and its console commands get; it wins over the site's `.env`. The API runs every role
+    /// (`all`): it migrates as the owner and backs up as the backup role, and runs everything else as the running role.
     pub fn shade_env(&self) -> Vec<(String, String)> {
         let mut env = [
             ("DATABASE_URL", self.database_url.clone()),
+            ("DATABASE_OWNER_URL", self.database_owner_url.clone()),
+            ("DATABASE_BACKUP_URL", self.database_backup_url.clone()),
             ("REDIS_URL", self.redis_url.clone()),
             ("APP_SECRET", self.app_secret.clone()),
             ("SHADE_API_URL", admin_url(&self.site.name)),
@@ -318,7 +343,9 @@ impl Values {
     pub fn admin(&self) -> Result<Spec> {
         let dir = self.shade_dir.join("apps/admin");
         let nuxt = node_bin(&dir, "nuxt", "nuxt")?;
+        // The admin's dev server gets SHADE's environment but the owner's and the backup role's addresses.
         let mut env = self.shade_env();
+        env.retain(|(name, _)| !OWNER_AND_BACKUP.contains(&name.as_str()));
         env.push(("NUXT_PORT".into(), self.ports.admin.to_string()));
         env.push(("NUXT_HOST".into(), "127.0.0.1".into()));
         // Nuxt's own port would else follow the API's PORT from SHADE's .env.
@@ -1152,20 +1179,19 @@ pub fn remove_data(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valke
 /// threads.
 pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey: &Valkey) -> Result<()> {
     let name = database_name(&values.site.name);
-    let password = stored
-        .get(DATABASE_PASSWORD)
-        .map(str::to_string)
-        .ok_or_else(|| Error::new("no database password"))?;
-    if stored.is_set_up() && postgres.database_exists(&name)? {
-        // The role's password follows site.env, should someone have changed one of them.
-        postgres.ensure_database(&name, &password)?;
+    let passwords = stored.role_passwords()?;
+    // A database an older Desk made has no running role: SHADE refuses to run as its owner, so it is made again from
+    // scratch (nothing is converted).
+    if stored.is_set_up() && postgres.database_exists(&name)? && postgres.role_exists(&app_role(&name)?)? {
+        // The roles' passwords follow site.env, should someone have changed one of them.
+        postgres.ensure_database(&name, &passwords)?;
         return Ok(());
     }
     for key in SETUP_KEYS {
         stored.unset(key)?;
     }
     postgres.drop_database(&name)?;
-    postgres.ensure_database(&name, &password)?;
+    postgres.ensure_database(&name, &passwords)?;
     valkey.flush(values.site.slot)?;
 
     values.migrate()?;
