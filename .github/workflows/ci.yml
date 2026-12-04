@@ -79,4 +79,7 @@ jobs:
 
       # The two crates the window's program is built from; the Tauri app (crates/desk-app) needs the desktop libraries and
       # is built by release.yml.
+      # The tests make a Postgres cluster with `initdb`; the runner has PostgreSQL installed, but not on PATH.
       - run: cargo test -p desk-core -p shade-desk
+        env:
+          SHADE_DESK_PG_BIN: /usr/lib/postgresql/16/bin

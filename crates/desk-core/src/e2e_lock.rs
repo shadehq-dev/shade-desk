@@ -139,8 +139,9 @@ pub fn is_running(pid: u32) -> bool {
         return false;
     }
     // SAFETY: signal 0 only checks; nothing is sent.
-    unsafe { kill(pid, 0) == 0 }
-    || std::io::Error::last_os_error().raw_os_error() == Some(1)
+    let alive = unsafe { kill(pid, 0) == 0 };
+    // EPERM (1): the process exists but belongs to someone else.
+    alive || std::io::Error::last_os_error().raw_os_error() == Some(1)
 }
 
 /// The lock's text and its owner's pid, if it can be read; None when there is no lock.
