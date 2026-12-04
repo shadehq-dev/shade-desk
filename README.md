@@ -41,6 +41,7 @@ updates* looks again), and a newer version is offered under the title bar. Nothi
 the app starts again. Start your sites again afterwards. An update is installed only when it carries a signature
 from Desk's own update key; that key is not an operating-system certificate, so the warnings above stay. On Windows,
 close agent sessions that run `shade-desk mcp` first, since a running `shade-desk` cannot be replaced.
+GitHub's "latest release" skips pre-releases, so updates start working from the first stable release.
 
 ## First run
 
