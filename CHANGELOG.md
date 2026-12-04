@@ -3,6 +3,11 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.0-next.0 (not released yet)
+
+The first pre-release, on the same line as SHADE's `next` packages. It has everything listed under 0.1.0 below. Updates
+start working from the first stable release.
+
 ## 0.1.0 (not released yet)
 
 The first release. Windows is the supported system; the macOS and Linux builds are made but not tried. The installers
