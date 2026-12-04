@@ -3,12 +3,26 @@
 
 mod fixtures;
 
-use desk_core::postgres::{Postgres, SecretColumn, bin_dir, database_name, read_role};
+use desk_core::postgres::{
+    Postgres, RolePasswords, SecretColumn, app_role, backup_role, bin_dir, database_name, read_role,
+};
 use desk_core::secrets::random_hex;
+
+/// New passwords for a site's three roles.
+fn passwords() -> RolePasswords {
+    RolePasswords {
+        owner: random_hex(24).unwrap(),
+        app: random_hex(24).unwrap(),
+        backup: random_hex(24).unwrap(),
+    }
+}
 
 #[test]
 fn names_and_urls() {
     assert_eq!(database_name("shade-workspace"), "desk_shade_workspace");
+    assert_eq!(app_role("desk_blog").unwrap(), "deskapp_blog");
+    assert_eq!(backup_role("desk_blog").unwrap(), "deskbackup_blog");
+    assert!(app_role("blog").is_err());
     let postgres = Postgres::with("bin".into(), "dir".into(), 5480);
     assert_eq!(
         postgres.url("desk_blog", "ab"),
@@ -35,16 +49,35 @@ fn a_cluster_with_a_database_per_site() {
     postgres.start().unwrap();
     let result = std::panic::catch_unwind(|| {
         assert!(postgres.is_running());
-        let password = random_hex(24).unwrap();
-        assert!(postgres.ensure_database("desk_blog", &password).unwrap());
-        assert!(!postgres.ensure_database("desk_blog", &password).unwrap());
+        let passwords = passwords();
+        assert!(postgres.ensure_database("desk_blog", &passwords).unwrap());
+        assert!(!postgres.ensure_database("desk_blog", &passwords).unwrap());
         assert!(postgres.database_exists("desk_blog").unwrap());
         // Only names Desk makes and hex passwords reach SQL.
-        assert!(postgres.ensure_database("desk_x; DROP ROLE desk", &password).is_err());
-        assert!(postgres.ensure_database("desk_x", "x' OR '1").is_err());
+        assert!(postgres.ensure_database("desk_x; DROP ROLE desk", &passwords).is_err());
+        for wrong in [
+            RolePasswords {
+                owner: "x' OR '1".into(),
+                ..passwords.clone()
+            },
+            RolePasswords {
+                app: "x' OR '1".into(),
+                ..passwords.clone()
+            },
+            RolePasswords {
+                backup: "x' OR '1".into(),
+                ..passwords.clone()
+            },
+        ] {
+            assert!(postgres.ensure_database("desk_x", &wrong).is_err());
+        }
+        assert!(postgres.role_exists("postgres'; --").is_err());
         assert!(postgres.database_exists("postgres").is_err());
         postgres.drop_database("desk_blog").unwrap();
         assert!(!postgres.database_exists("desk_blog").unwrap());
+        for role in ["desk_blog", "deskapp_blog", "deskbackup_blog"] {
+            assert!(!postgres.role_exists(role).unwrap(), "{role}");
+        }
     });
     postgres.stop().unwrap();
     assert!(!postgres.is_running());
@@ -90,13 +123,10 @@ fn the_read_role_reads_its_sites_database_and_nothing_else() {
     postgres.init().unwrap();
     postgres.start().unwrap();
     let result = std::panic::catch_unwind(|| {
-        let (blog, shop, read) = (
-            random_hex(24).unwrap(),
-            random_hex(24).unwrap(),
-            random_hex(24).unwrap(),
-        );
+        let (blog, read) = (passwords(), random_hex(24).unwrap());
         postgres.ensure_database("desk_blog", &blog).unwrap();
-        postgres.ensure_database("desk_shop", &shop).unwrap();
+        postgres.ensure_database("desk_shop", &passwords()).unwrap();
+        let blog = blog.owner;
         psql_as(
             &postgres,
             "desk_blog",
@@ -206,6 +236,89 @@ fn the_read_role_reads_its_sites_database_and_nothing_else() {
                 .unwrap(),
             "0"
         );
+    });
+    postgres.stop().unwrap();
+    result.unwrap();
+}
+
+#[test]
+fn the_running_role_owns_nothing_and_uses_what_the_owner_makes() {
+    let installed = std::process::Command::new(bin_dir().join("initdb"))
+        .arg("--version")
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if !installed {
+        eprintln!("skipped: no PostgreSQL 18 installed");
+        return;
+    }
+    let dir = fixtures::TempDir::new();
+    let postgres = Postgres::with(bin_dir(), dir.path().join("postgres"), fixtures::free_port());
+    postgres.init().unwrap();
+    postgres.start().unwrap();
+    let result = std::panic::catch_unwind(|| {
+        let blog = passwords();
+        let shop = passwords();
+        postgres.ensure_database("desk_blog", &blog).unwrap();
+        postgres.ensure_database("desk_shop", &shop).unwrap();
+        let owner = |sql: &str| psql_as(&postgres, "desk_blog", "desk_blog", &blog.owner, sql);
+        let app = |sql: &str| psql_as(&postgres, "deskapp_blog", "desk_blog", &blog.app, sql);
+        let backup = |sql: &str| psql_as(&postgres, "deskbackup_blog", "desk_blog", &blog.backup, sql);
+
+        // The roles' attributes, as SHADE's deployment templates make them.
+        assert_eq!(
+            postgres
+                .sql(
+                    "SELECT string_agg(rolname || ':' || rolsuper::int || rolcreatedb::int || rolcreaterole::int || rolreplication::int || rolbypassrls::int, ',' ORDER BY rolname) \
+                     FROM pg_roles WHERE rolname IN ('desk_blog', 'deskapp_blog', 'deskbackup_blog');"
+                )
+                .unwrap(),
+            "desk_blog:00000,deskapp_blog:00000,deskbackup_blog:00001"
+        );
+
+        // A table a migration makes as the owner, after the roles: the running role reads and writes it, the backup
+        // role reads it and writes nothing.
+        owner("CREATE SCHEMA drizzle; CREATE TABLE drizzle.history (id serial PRIMARY KEY); CREATE TABLE pages (id serial PRIMARY KEY, title text); INSERT INTO pages (title) VALUES ('Home');").unwrap();
+        app("INSERT INTO pages (title) VALUES ('About'); UPDATE pages SET title = 'Start' WHERE title = 'Home'; DELETE FROM pages WHERE title = 'About';").unwrap();
+        assert_eq!(app("SELECT title FROM pages").unwrap(), "Start");
+        assert_eq!(app("SELECT count(*) FROM drizzle.history").unwrap(), "0");
+        assert_eq!(backup("SELECT title FROM pages").unwrap(), "Start");
+        assert!(backup("SELECT count(*) FROM drizzle.history").is_ok());
+        assert!(backup("INSERT INTO pages (title) VALUES ('x')").is_err());
+
+        // The running role owns nothing and may make or change nothing: SHADE refuses to start otherwise.
+        for change in [
+            "CREATE TABLE more (x int)",
+            "ALTER TABLE pages ADD COLUMN x int",
+            "TRUNCATE pages",
+            "DROP TABLE pages",
+            "CREATE SCHEMA more",
+        ] {
+            assert!(app(change).is_err(), "{change}");
+        }
+        assert_eq!(
+            owner("SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname IN ('deskapp_blog', 'deskbackup_blog')").unwrap(),
+            "0"
+        );
+
+        // Another site's database is not its to connect to.
+        assert!(psql_as(&postgres, "deskapp_blog", "desk_shop", &blog.app, "SELECT 1").is_err());
+        assert!(psql_as(&postgres, "deskbackup_blog", "desk_shop", &blog.backup, "SELECT 1").is_err());
+
+        // Again, with new passwords: the roles take them, the database and its rows stay.
+        let changed = passwords();
+        assert!(!postgres.ensure_database("desk_blog", &changed).unwrap());
+        assert_eq!(
+            psql_as(
+                &postgres,
+                "deskapp_blog",
+                "desk_blog",
+                &changed.app,
+                "SELECT title FROM pages"
+            )
+            .unwrap(),
+            "Start"
+        );
+        assert!(psql_as(&postgres, "deskapp_blog", "desk_blog", &blog.app, "SELECT 1").is_err());
     });
     postgres.stop().unwrap();
     result.unwrap();

@@ -141,6 +141,11 @@ shade-desk list
   the site's `.env` (`shade/.env` in the workspace). Nothing else in that file changes, so `pnpm dev` keeps working.
   A workspace also gets the sample site Voorbeeld (`scripts/screenshots/sample.mjs`: the website and analytics plugins
   switched on, pages in Dutch and English), so its frontend has something to show.
+- Each site's database has the three roles SHADE runs with, made as its deployment templates make them: the owner
+  `desk_<site>` (`DATABASE_OWNER_URL`, the migrations), the running role `deskapp_<site>`, which owns nothing
+  (`DATABASE_URL`), and the backup role `deskbackup_<site>` (`DATABASE_BACKUP_URL`). The API and SHADE's console commands
+  get all three addresses, the admin's dev server only `DATABASE_URL`. A site an older Desk set up with one role is set
+  up again from scratch on its next `up`.
 - `shade-desk logs <site> [api|admin|site|setup|tests] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
 - `shade-desk files <site> [path] [--all]` lists one folder of the site's checkout, without what git ignores, `.git`
   and `node_modules` unless `--all`; `shade-desk git <site>` says its branch, how far ahead of and behind its
