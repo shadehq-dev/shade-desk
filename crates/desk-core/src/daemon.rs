@@ -538,7 +538,7 @@ impl Daemon {
             refused.clear();
             let before = left.len();
             for plugin in std::mem::take(&mut left) {
-                let path = format!("/api/plugins/catalog/{}/enabled", import::plugin_path(&plugin)?);
+                let path = format!("/api/packages/catalog/{}/enabled", import::plugin_path(&plugin)?);
                 let answer = http::request(
                     Method::PUT,
                     api,
@@ -1361,7 +1361,7 @@ impl Daemon {
         Ok(plugin_dev::Made { folder, install_error })
     }
 
-    /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_PLUGINS`, or takes it out; a running site is
+    /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_MODULES`, or takes it out; a running site is
     /// started again to load it.
     pub async fn link_plugin(self: &Arc<Daemon>, name: &str, folder: &Path, linked: bool) -> Result<SiteState> {
         {

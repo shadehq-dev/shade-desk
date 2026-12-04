@@ -222,7 +222,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `migrate`, `reset` | core's migrations, then the plugins' as the site starts again; a site set up again from empty |
 | `site_doctor` | SHADE's doctor on a site: its checks (env, secrets, Redis, migrations, last upgrade) as JSON |
 | `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), all, some files or what the changes reach, under SHADE's test lock, never beside another session's checks or browser tests; listed in the window with the other runs |
-| `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_PLUGINS`) |
+| `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_MODULES`) |
 | `site_bucket` | one folder of the site's file bucket (with files on), as `shade-desk bucket` (read only) |
 | `site_git` | where the site's checkout stands in git, as `shade-desk git` (read only) |
 | `site_env` | the site's `.env` against SHADE's variables, and the problems SHADE finds, as `shade-desk env` (read only, no secret's value) |

@@ -111,7 +111,7 @@ fn plugin_folders_are_linked_and_taken_out_again() {
     fixtures::write(&comma, "plugin.ts", "");
     assert!(
         registry.link("blog", &comma, true).is_err(),
-        "a comma would split SHADE_DEV_PLUGINS"
+        "a comma would split SHADE_DEV_MODULES"
     );
 
     let file = dir.path().join("sites.json");

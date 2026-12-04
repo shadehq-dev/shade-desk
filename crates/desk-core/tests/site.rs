@@ -162,7 +162,7 @@ fn every_process_gets_the_sites_own_values() {
     assert_eq!(api.cwd, site.folder.join("shade/apps/api"));
     assert_eq!(env(&api, "PORT"), "5500");
     assert_eq!(env(&api, "SHADE_API_URL"), "http://admin.ws.localhost:4780");
-    assert_eq!(env(&api, "SHADE_DEV_PLUGINS"), "../plugins/website");
+    assert_eq!(env(&api, "SHADE_DEV_MODULES"), "../plugins/website");
     assert_eq!(env(&api, "MIGRATE_ON_START"), "true");
     assert!(env(&api, "STORAGE_LOCAL_ROOT").contains("ws"));
     assert_eq!(api.log, home.logs_dir("ws").join("api.log"));
