@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/desk-core", "crates/shade-desk", "crates/desk-app"]
 
 [workspace.package]
-version = "0.1.0-next.0"
+version = "0.1.0-next.1"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
