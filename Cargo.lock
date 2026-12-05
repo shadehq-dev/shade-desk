@@ -886,7 +886,7 @@ dependencies = [
 
 [[package]]
 name = "desk-app"
-version = "0.1.0-next.0"
+version = "0.1.0-next.1"
 dependencies = [
  "desk-core",
  "hyper",
@@ -908,7 +908,7 @@ dependencies = [
 
 [[package]]
 name = "desk-core"
-version = "0.1.0-next.0"
+version = "0.1.0-next.1"
 dependencies = [
  "getrandom 0.4.3",
  "http-body-util",
@@ -3833,7 +3833,7 @@ dependencies = [
 
 [[package]]
 name = "shade-desk"
-version = "0.1.0-next.0"
+version = "0.1.0-next.1"
 dependencies = [
  "clap",
  "desk-core",
