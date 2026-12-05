@@ -4,7 +4,8 @@ Shade Desk is a developer tool for people building on SHADE. It runs SHADE sites
 site gets an address (`http://blog.localhost:4780`), a database, a Valkey number, its processes and their logs, started
 and stopped with one command or from its window.
 
-Version 0.1.0 is being prepared; there is no release yet. What each version changes is in [CHANGELOG.md](CHANGELOG.md).
+Version 0.1.0 isn't out yet; [0.1.0-next.0](https://github.com/shadehq-dev/shade-desk/releases/tag/v0.1.0-next.0) is a
+pre-release. What each version changes is in [CHANGELOG.md](CHANGELOG.md).
 Desk was planned in SHADE's own workspace, which is not public. Its window shell and process handling come from Haunt,
 RG Digital's own desktop app (not public either).
 
@@ -26,7 +27,8 @@ Windows is the supported system for 0.1.0. macOS and Linux builds are made, but 
 
 ## Install
 
-The installers will be on the repository's releases page. They are not signed:
+The installers of the pre-release are on the repository's
+[releases page](https://github.com/shadehq-dev/shade-desk/releases). They are not signed:
 
 - **Windows**: SmartScreen says it protected your PC. Choose *More info*, then *Run anyway*.
 - **macOS**: Gatekeeper refuses to open the app the first time. Open *System Settings*, *Privacy & Security*, and
