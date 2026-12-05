@@ -20,6 +20,9 @@ pub struct Site {
     /// The services switched on for the site (plans/d4-plan-2026-11-14.md), in `Service::ALL`'s order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<Service>,
+    /// True when Desk cloned the site's folder as a new site (`new_site`): only then is the folder Desk's to delete.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cloned: bool,
 }
 
 /// A service a site can have beside its own processes, each a container of the site's.
@@ -167,6 +170,7 @@ impl Registry {
             slot,
             plugins: Vec::new(),
             services: Vec::new(),
+            cloned: false,
         });
         Ok(self.sites.last().expect("just pushed"))
     }
@@ -218,6 +222,17 @@ impl Registry {
             services.push(service);
             services.sort();
         }
+        Ok(&self.sites[index])
+    }
+
+    /// Marks a site as one whose folder Desk cloned (`new_site`).
+    pub fn mark_cloned(&mut self, name: &str) -> Result<&Site> {
+        let index = self
+            .sites
+            .iter()
+            .position(|site| site.name == name)
+            .ok_or_else(|| Error::new(format!("No site is called \"{name}\"")))?;
+        self.sites[index].cloned = true;
         Ok(&self.sites[index])
     }
 

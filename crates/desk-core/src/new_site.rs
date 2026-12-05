@@ -36,11 +36,11 @@ pub fn folder(home: &Home, name: &str) -> Result<PathBuf> {
     Ok(folder)
 }
 
-/// Deletes `site`'s folder when it is the checkout Desk cloned for it (`checkouts/<name>`, made by `clone`), so the
-/// name can be used for a new site again; a folder added from anywhere else is never touched. True when one went.
+/// Deletes `site`'s folder when Desk cloned it as a new site (`Site::cloned`, in `checkouts/<name>`), so the name can
+/// be used for a new site again; an added folder is never touched, even one in `checkouts/`. True when one went.
 pub fn remove_checkout(home: &Home, site: &Site) -> Result<bool> {
     let own = std::path::absolute(home.checkouts_dir().join(&site.name))?;
-    if site.folder != own || !own.is_dir() {
+    if !site.cloned || site.folder != own || !own.is_dir() {
         return Ok(false);
     }
     std::fs::remove_dir_all(&own).map_err(|error| Error::new(format!("removing {}: {error}", own.display())))?;

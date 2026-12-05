@@ -30,7 +30,6 @@ fn removing_takes_only_the_checkout_desk_cloned() {
     fixtures::shade_checkout(&own);
     let added = dir.path().join("blog");
     fixtures::shade_checkout(&added);
-    let shop = registry.add(&own, None).unwrap().clone();
     let blog = registry.add(&added, None).unwrap().clone();
     // A folder added from elsewhere is never touched, even under a name a new site could have had.
     assert!(!remove_checkout(&home, &blog).unwrap());
@@ -38,7 +37,12 @@ fn removing_takes_only_the_checkout_desk_cloned() {
     std::fs::create_dir_all(home.checkouts_dir().join("blog")).unwrap();
     assert!(!remove_checkout(&home, &blog).unwrap());
     assert!(home.checkouts_dir().join("blog").is_dir());
+    // Nor is a folder in checkouts/ that was added as it is (shade-desk add), as the refused new site suggests.
+    let added_there = registry.add(&own, None).unwrap().clone();
+    assert!(!remove_checkout(&home, &added_there).unwrap());
+    assert!(own.is_dir());
     // Desk's own checkout goes, so the name can be used for a new site again.
+    let shop = registry.mark_cloned("shop").unwrap().clone();
     assert!(remove_checkout(&home, &shop).unwrap());
     assert!(!own.exists());
     assert_eq!(folder(&home, "shop").unwrap(), own);

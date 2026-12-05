@@ -141,6 +141,7 @@ fn a_workspace_has_its_shortcuts() {
         slot: 0,
         plugins: Vec::new(),
         services: Vec::new(),
+        cloned: false,
     };
     let found = listing(&site, "", false).unwrap();
     let shortcuts: Vec<(&str, &str)> = found

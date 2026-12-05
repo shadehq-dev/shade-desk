@@ -417,7 +417,11 @@ impl Daemon {
         let folder = new_site::folder(&self.home, name)?;
         let target = folder.clone();
         blocking(move || new_site::clone(&target, starter.as_deref())).await?;
-        self.add(&folder, Some(name))
+        let state = self.add(&folder, Some(name))?;
+        let mut registry = self.registry.lock().expect("registry");
+        registry.mark_cloned(name)?;
+        registry.save(&self.home.sites_file())?;
+        Ok(state)
     }
 
     /// Import: an export of SHADE's content and settings (`export --content`, never people or secrets) already on this
