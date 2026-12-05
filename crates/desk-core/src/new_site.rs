@@ -7,7 +7,7 @@
 
 use crate::command::{output, pnpm, quiet};
 use crate::home::Home;
-use crate::registry::check_name;
+use crate::registry::{Site, check_name};
 use crate::{Error, Result};
 use std::path::{Path, PathBuf};
 
@@ -34,6 +34,17 @@ pub fn folder(home: &Home, name: &str) -> Result<PathBuf> {
         )));
     }
     Ok(folder)
+}
+
+/// Deletes `site`'s folder when Desk cloned it as a new site (`Site::cloned`, in `checkouts/<name>`), so the name can
+/// be used for a new site again; an added folder is never touched, even one in `checkouts/`. True when one went.
+pub fn remove_checkout(home: &Home, site: &Site) -> Result<bool> {
+    let own = std::path::absolute(home.checkouts_dir().join(&site.name))?;
+    if !site.cloned || site.folder != own || !own.is_dir() {
+        return Ok(false);
+    }
+    std::fs::remove_dir_all(&own).map_err(|error| Error::new(format!("removing {}: {error}", own.display())))?;
+    Ok(true)
 }
 
 /// Clones SHADE into `folder` and installs its packages; when a starter is named, clones the frontend kit into its

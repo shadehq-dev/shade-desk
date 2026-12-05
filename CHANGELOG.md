@@ -3,7 +3,12 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
-## 0.1.0-next.0 (not released yet)
+## Not released yet
+
+- `remove --data`, and Remove with its data in the app, also deletes the checkout Desk cloned for a site made with
+  `new`, so the name can be used for a new site again. A folder you added yourself still stays.
+
+## 0.1.0-next.0 (4 December 2026)
 
 The first pre-release, on the same line as SHADE's `next` packages. It has everything listed under 0.1.0 below. Updates
 start working from the first stable release.

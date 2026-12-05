@@ -86,8 +86,8 @@ Outside it, Desk keeps:
 
 1. Stop every site: `shade-desk down`.
 2. Remove each site with its data: `shade-desk remove <site> --data`. This drops its database, deletes its uploads,
-   logs and secrets, its services' containers, and takes Desk's lines out of its folder. The site's folder itself
-   stays.
+   logs and secrets, its services' containers, and takes Desk's lines out of its folder. A site made with New site
+   loses its checkout in `checkouts/` too; a folder you added yourself stays.
 3. Stop the daemon: `shade-desk daemon stop`.
 4. Remove the Valkey container: `docker rm -f shade-desk-valkey-<hash>` (`docker ps -a --filter name=shade-desk-`
    lists what is left). The images Desk pulled (Valkey, Mailpit, RustFS) can go with `docker image rm`.
