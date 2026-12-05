@@ -42,11 +42,12 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Forgets a stopped site. Its folder stays; its database, logs and secrets stay too unless --data is given.
+    /// Forgets a stopped site. Its folder, database, logs and secrets stay unless --data is given (a folder you added
+    /// yourself stays even then).
     Remove {
         site: String,
-        /// Also drop its database, empty its Valkey number, and delete its uploads, logs, secrets and the block in its
-        /// .env.
+        /// Also drop its database, empty its Valkey number, and delete its uploads, logs, secrets, the block in its
+        /// .env and the checkout Desk cloned for it with `new`.
         #[arg(long)]
         data: bool,
         /// Do not ask (needed without a terminal).
@@ -363,13 +364,13 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             if data {
                 confirm(
                     &site,
-                    "drops its database and deletes its uploads, logs and secrets",
+                    "drops its database and deletes its uploads, logs and secrets, and the checkout Desk cloned for it as a new site",
                     yes,
                 )?;
             }
             client::call(&home, Method::DELETE, &format!("/sites/{site}?data={data}"), None).await?;
             if data {
-                println!("Removed {site} and its data; its folder is kept.");
+                println!("Removed {site} and its data; a folder Desk did not clone is kept.");
             } else {
                 println!("Removed {site}; its folder, database and logs are kept (--data removes them).");
             }

@@ -581,7 +581,8 @@ impl Daemon {
         Ok(())
     }
 
-    /// Forgets a stopped site; with `data`, also everything Desk keeps of it (`site::remove_data`).
+    /// Forgets a stopped site; with `data`, also everything Desk keeps of it (`site::remove_data`) and the checkout it
+    /// cloned for it (`new_site::remove_checkout`).
     pub async fn remove(&self, name: &str, data: bool) -> Result<()> {
         let running = self
             .states
@@ -608,7 +609,8 @@ impl Daemon {
             let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
             tokio::task::spawn_blocking(move || {
                 services::remove(&home, &site)?;
-                site::remove_data(&home, &site, &postgres, &valkey)
+                site::remove_data(&home, &site, &postgres, &valkey)?;
+                new_site::remove_checkout(&home, &site).map(|_| ())
             })
             .await
             .map_err(|error| Error::new(error.to_string()))??;
