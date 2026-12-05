@@ -11,14 +11,14 @@ publish = false
 # Exact versions, as Haunt pins its own: an update is a change of its own, never a side effect of a build.
 # Approved by Dimitri on 13 November 2026 (plans/d1-plan-2026-11-14.md, section 3).
 [workspace.dependencies]
-clap = { version = "=4.6.9", features = ["derive"] }
+clap = { version = "=4.6.10", features = ["derive"] }
 getrandom = "=0.4.3"
 http-body-util = "=0.1.5"
-hyper = { version = "=1.12.0", features = ["http1", "server", "client"] }
+hyper = { version = "=1.13.0", features = ["http1", "server", "client"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
 # The official Rust SDK of the Model Context Protocol, for `shade-desk mcp`. Approved by Dimitri on 14 November 2026
 # (plans/d2-plan-2026-11-14.md, section 1).
-rmcp = { version = "=3.11.0", default-features = false, features = ["server", "macros", "elicitation", "transport-io"] }
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "macros", "elicitation", "transport-io"] }
 # Typed commands for the app's window (crates/desk-app); the three move together. Approved by Dimitri on 14 November
 # 2026 (plans/d3-plan-2026-11-14.md, section 3), as are the Tauri crates below.
 specta = { version = "=2.0.0-rc.26", features = ["derive"] }
@@ -26,7 +26,7 @@ specta-typescript = "=0.0.13"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "process", "net", "io-util", "fs", "time", "sync", "signal"] }
-tauri = { version = "=2.12.5", features = ["tray-icon"] }
+tauri = { version = "=2.12.7", features = ["tray-icon"] }
 tauri-build = { version = "=2.7.6", features = [] }
 tauri-plugin-dialog = "=2.8.4"
 tauri-plugin-notification = "=2.8.1"
