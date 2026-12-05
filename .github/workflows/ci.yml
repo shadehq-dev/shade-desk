@@ -13,10 +13,6 @@ on:
       - 'plans/**'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - '**/*.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - 'plans/**'
   workflow_dispatch:
 
 concurrency:
