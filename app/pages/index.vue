@@ -10,7 +10,8 @@ const beingMade = computed(() => Object.keys(working.value).filter(name => !live
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-3 p-4">
+  <div class="h-full overflow-auto">
+    <div class="grid grid-cols-1 gap-3 p-4">
     <UEmpty
       v-if="live.daemon.state === 'connecting'"
       icon="i-lucide-loader-circle"
@@ -59,5 +60,6 @@ const beingMade = computed(() => Object.keys(working.value).filter(name => !live
         </UCard>
       </li>
     </ul>
+    </div>
   </div>
 </template>

@@ -25,8 +25,8 @@ useHead({ title: 'Shade Desk', htmlAttrs: { lang: useLanguage() }, link: [{ rel:
         <AppSidebar />
         <div class="flex min-w-0 flex-1 flex-col">
           <AppToolbar />
-          <!-- Relative, so what is positioned inside a screen (sr-only texts) is clipped by it, never by the page. -->
-          <main class="relative min-h-0 flex-1 overflow-auto">
+          <!-- Relative, so what is positioned inside a screen (sr-only texts) is clipped by it, never by the page. One scroller per screen: this one stays put, the screens scroll. -->
+          <main class="relative min-h-0 flex-1 overflow-hidden">
             <NuxtPage />
           </main>
         </div>
