@@ -23,5 +23,8 @@
   "deleteDescription": "{key} is removed from the bucket for good. Pages that show it will show nothing in its place.",
   "deleteConfirm": "Delete it",
   "deleted": "Deleted {name}",
-  "failed": "The bucket did not answer"
+  "failed": "The bucket did not answer",
+  "upload": "Upload…",
+  "pick": "Choose a file to upload",
+  "uploaded": "{name} is in the bucket"
 }

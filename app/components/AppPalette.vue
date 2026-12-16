@@ -10,8 +10,14 @@ const router = useRouter()
 const { live } = useLive()
 const { run: act, open: openSite } = useSiteActions()
 const { editor, name: editorName } = useEditor()
-const { add, create } = useSites()
+const { add, create, remove } = useSites()
 const { link } = useSiteTabs()
+const route = useRoute()
+// The site whose screen is open, if any: its screens go into the palette too.
+const here = computed(() => {
+  const match = /^\/sites\/([^/]+)/.exec(route.path)
+  return match ? live.value.sites.find(site => site.name === match[1]) : undefined
+})
 
 defineShortcuts({ meta_k: () => { open.value = !open.value } })
 watch(open, (now) => { if (!now) term.value = '' })
@@ -37,6 +43,13 @@ const groups = computed(() => [
     label: t('AppPalette.goTo'),
     items: live.value.sites.map(site => ({ label: site.name, suffix: t(`SiteStateBadge.${site.state}`), icon: 'i-lucide-globe', onSelect: () => run(() => router.push(link(site.name))) }))
   },
+  ...here.value
+    ? [{
+        id: 'screens-here',
+        label: t('AppPalette.hereScreens', { site: here.value.name }),
+        items: siteScreens(here.value.name, here.value.services).map(tab => ({ label: tab.label as string, icon: tab.icon, onSelect: () => run(() => router.push(String(tab.to))) }))
+      }]
+    : [],
   {
     id: 'actions',
     label: t('AppPalette.actions'),
@@ -51,7 +64,8 @@ const groups = computed(() => [
           : [{ label: t('AppPalette.start', { site: site.name }), icon: 'i-lucide-play', onSelect: () => run(() => act(site.name, 'up')) }],
         ...site.frontendUrl ? [{ label: t('AppPalette.frontend', { site: site.name }), icon: 'i-lucide-external-link', onSelect: () => run(() => openSite(site.name, false)) }] : [],
         { label: t('AppPalette.admin', { site: site.name }), icon: 'i-lucide-external-link', onSelect: () => run(() => openSite(site.name, true)) },
-        ...editor.value ? [{ label: t('AppPalette.editor', { site: site.name, editor: editorName(editor.value) }), icon: 'i-lucide-code', onSelect: () => run(() => desk.openInEditor(site.name, editor.value!)) }] : []
+        ...editor.value ? [{ label: t('AppPalette.editor', { site: site.name, editor: editorName(editor.value) }), icon: 'i-lucide-code', onSelect: () => run(() => desk.openInEditor(site.name, editor.value!)) }] : [],
+        ...site.state === 'stopped' || site.state === 'failed' ? [{ label: t('AppPalette.remove', { site: site.name }), icon: 'i-lucide-trash-2', onSelect: () => run(() => remove(site.name)) }] : []
       ]
     })
   }

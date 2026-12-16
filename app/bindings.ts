@@ -89,6 +89,8 @@ export const commands = {
 	openService: (site: string, service: string) => __TAURI_INVOKE<null>("open_service", { site, service }),
 	/**  One folder of a site's file bucket (RustFS): its folders and files. */
 	bucket: (site: string, prefix: string) => __TAURI_INVOKE<BucketListing>("bucket", { site, prefix }),
+	/**  Uploads the file at `path` into a site's bucket at `key` (read here, sent as a JSON byte array, at most 10 MiB). */
+	uploadFile: (site: string, key: string, path: string) => __TAURI_INVOKE<null>("upload_file", { site, key, path }),
 	/**  Deletes one file from a site's bucket (the window asks first). */
 	deleteObject: (site: string, key: string) => __TAURI_INVOKE<null>("delete_object", { site, key }),
 	/**  Opens one file of a site's bucket in the browser, at its address on the site's files host. */
@@ -104,6 +106,8 @@ export const commands = {
 	openInEditor: (site: string, editor: string) => __TAURI_INVOKE<null>("open_in_editor", { site, editor }),
 	/**  One folder of a site's checkout (empty: its root) with the site's shortcuts; with `all`, what git ignores too. */
 	files: (site: string, path: string, all: boolean) => __TAURI_INVOKE<Listing>("files", { site, path, all }),
+	/**  A file of a site's checkout as text, to preview it in the window (at most 256 KiB, text only). */
+	fileContent: (site: string, path: string) => __TAURI_INVOKE<string>("file_content", { site, path }),
 	/**
 	 *  Where a site's checkout stands in git: its branch, ahead and behind, what is not committed, the submodules not
 	 *  as pinned.

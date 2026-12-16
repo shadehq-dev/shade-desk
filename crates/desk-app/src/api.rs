@@ -312,6 +312,12 @@ commands! {
         let listing: desk_core::services::bucket::Listing = serde_json::from_value(answer).map_err(|error| error.to_string())?;
         Ok(crate::bucket::from(&site.name, listing))
     }
+    /// Uploads the file at `path` into a site's bucket at `key` (read here, sent as a JSON byte array, at most 10 MiB).
+    fn upload_file(desk, site: String, key: String, path: String) -> () {
+        let site = self::site(&desk, &site)?;
+        let data = std::fs::read(&path).map_err(|error| format!("reading {path}: {error}"))?;
+        desk.link.call(Method::POST, &format!("/sites/{}/bucket/upload", site.name), Some(&serde_json::json!({ "key": key, "data": data }))).await.map(|_| ())
+    }
     /// Deletes one file from a site's bucket (the window asks first).
     fn delete_object(desk, site: String, key: String) -> () {
         let site = self::site(&desk, &site)?;
@@ -347,6 +353,12 @@ commands! {
         let site = self::site(&desk, &site)?;
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/files", site.name), Some(&serde_json::json!({ "path": path, "all": all }))).await?;
         serde_json::from_value::<desk_core::files::Listing>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
+    /// A file of a site's checkout as text, to preview it in the window (at most 256 KiB, text only).
+    fn file_content(desk, site: String, path: String) -> String {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/files/content", site.name), Some(&serde_json::json!({ "path": path }))).await?;
+        answer.get("content").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no content.".to_string())
     }
     /// Where a site's checkout stands in git: its branch, ahead and behind, what is not committed, the submodules not
     /// as pinned.

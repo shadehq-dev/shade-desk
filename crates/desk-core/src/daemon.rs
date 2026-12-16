@@ -1778,6 +1778,21 @@ impl Daemon {
         blocking(move || services::bucket::delete(&container, &key)).await
     }
 
+    /// Puts one object into the site's bucket (its bytes as a JSON array in `data`, at most 10 MiB).
+    pub async fn upload_object(&self, name: &str, key: String, data: Vec<u8>) -> Result<()> {
+        if data.len() > 10 * 1024 * 1024 {
+            return Err(Error::new("the upload is over 10 MiB".to_string()));
+        }
+        let container = self.files_container(name)?;
+        blocking(move || services::bucket::put(&container, &key, &data)).await
+    }
+
+    /// A file of the site's checkout as text, to preview it in the app (at most `files::MAX_CONTENT` bytes).
+    pub fn file_content(&self, name: &str, path: &str) -> Result<String> {
+        let site = self.site(name)?;
+        crate::files::content(&site, path)
+    }
+
     fn message(&self, name: &str, message: &str) {
         self.set_state(name, |state| state.message = Some(message.to_string()));
     }
@@ -2178,6 +2193,23 @@ impl Daemon {
                     Err(error) => Err(Error::new(error.to_string())),
                 }
             }
+            (&Method::POST, ["sites", name, "bucket", "upload"]) => {
+                match serde_json::from_slice::<UploadObjectRequest>(&body) {
+                    Ok(request) => self
+                        .upload_object(name, request.key, request.data)
+                        .await
+                        .map(|()| serde_json::json!({})),
+                    Err(error) => Err(Error::new(error.to_string())),
+                }
+            }
+            (&Method::POST, ["sites", name, "files", "content"]) => {
+                match serde_json::from_slice::<ContentRequest>(&body) {
+                    Ok(request) => self
+                        .file_content(name, &request.path)
+                        .map(|content| serde_json::json!({ "content": content })),
+                    Err(error) => Err(Error::new(error.to_string())),
+                }
+            }
             (&Method::POST, ["sites", name, "migrate"]) => self
                 .migrate(name)
                 .await
@@ -2238,6 +2270,20 @@ pub struct BucketRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DeleteObjectRequest {
     pub key: String,
+}
+
+/// One object uploaded to the site's bucket: its key and its bytes as a JSON array (no new crate for base64), at
+/// most 10 MiB.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UploadObjectRequest {
+    pub key: String,
+    pub data: Vec<u8>,
+}
+
+/// A file of the site's checkout whose text the window previews.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ContentRequest {
+    pub path: String,
 }
 
 /// One variable of a site's `.env` whose value the window shows.
