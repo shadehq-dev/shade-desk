@@ -224,6 +224,52 @@ pub fn list(container: &Container, prefix: &str) -> Result<Listing> {
     parse_listing(prefix, &body)
 }
 
+/// Puts one object into the bucket, its bytes on curl's stdin (the signing config goes through a temp file, so
+/// stdin is the body). Blocking.
+pub fn put(container: &Container, key: &str, data: &[u8]) -> Result<()> {
+    check_key(key)?;
+    let url = format!("http://127.0.0.1:9000/{FILES_BUCKET}/{}", encode(key, true));
+    let config = std::env::temp_dir().join(format!("shade-desk-upload-{}.cfg", crate::secrets::random_hex(8)?));
+    let user = container
+        .secrets
+        .iter()
+        .map(|(_, value)| value.as_str())
+        .collect::<Vec<_>>()
+        .join(":");
+    std::fs::write(&config, format!("user = \"{user}\"\n"))
+        .map_err(|error| Error::new(format!("writing {}: {error}", config.display())))?;
+    let mut command = quiet("docker");
+    command
+        .args([
+            "exec",
+            "-i",
+            &container.name,
+            "curl",
+            "-sS",
+            "-K",
+            &config.to_string_lossy(),
+        ])
+        .args(["--max-time", &CURL_SECONDS.to_string()])
+        .args(["--aws-sigv4", "aws:amz:us-east-1:s3", "-X", "PUT"])
+        .args(["--data-binary", "@-"])
+        .args(["-w", "\n%{http_code}", &url]);
+    let output = output_within(
+        &mut command,
+        data.to_vec(),
+        Duration::from_secs(CURL_SECONDS + 10),
+        "uploading to the bucket",
+    );
+    let _ = std::fs::remove_file(&config);
+    let output = output?;
+    let answer = finish(Ok(output), "uploading to the bucket")?;
+    let (_, status) = answer.rsplit_once('\n').unwrap_or(("", answer.as_str()));
+    let status = status.trim().parse().unwrap_or(0);
+    if !(200..300).contains(&status) {
+        return Err(Error::new(format!("RustFS answered {status} to uploading {key}")));
+    }
+    Ok(())
+}
+
 /// Deletes one object. Blocking.
 pub fn delete(container: &Container, key: &str) -> Result<()> {
     check_key(key)?;

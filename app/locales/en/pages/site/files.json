@@ -10,6 +10,7 @@
   },
   "showIgnored": "Show ignored files",
   "refresh": "Refresh",
+  "noPreview": "Not previewed (a folder, over 256 KiB, or not text) — open it in the editor.",
   "reading": "Reading…",
   "empty": "Empty",
   "cut": "Only the first 1,000 are listed",

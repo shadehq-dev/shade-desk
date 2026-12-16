@@ -86,6 +86,20 @@ const selected = computed<Node | undefined>({
   set: (node) => { chosen.value = node?.path ?? null }
 })
 
+// A chosen file's text, previewed in the side panel (folders and files over the limit are not previewed).
+const preview = ref<string | null>(null)
+const previewProblem = ref<string | null>(null)
+watch(selected, async (node) => {
+  preview.value = null
+  previewProblem.value = null
+  if (!node || node.folder) return
+  try {
+    preview.value = await desk.fileContent(props.site.name, node.path)
+  } catch (error) {
+    previewProblem.value = failure(error)
+  }
+})
+
 /** Opens the folders on the way to `path` (and `path` itself when it is a folder), then chooses it. */
 async function go(shortcut: Shortcut): Promise<void> {
   const parts = shortcut.path.split('/')
@@ -200,6 +214,10 @@ const SHORTCUT_ICONS: Record<string, string> = {
           <UButton color="neutral" variant="outline" icon="i-lucide-folder-open" :label="t('pages.site.files.reveal')" @click="reveal" />
           <UButton v-if="selected.folder" color="neutral" variant="outline" icon="i-lucide-square-terminal" :label="t('pages.site.files.terminal')" @click="terminal" />
           <UButton color="neutral" variant="outline" icon="i-lucide-clipboard" :label="t('pages.site.files.copy')" @click="copy" />
+          <pre v-if="preview !== null" class="max-h-64 overflow-auto rounded-sm border border-default bg-muted p-2 font-mono text-label whitespace-pre-wrap break-all">{{ preview }}</pre>
+          <p v-else-if="previewProblem" class="text-label text-muted">
+            {{ t('pages.site.files.noPreview') }}
+          </p>
         </template>
         <p v-else class="text-ui text-muted">
           {{ t('pages.site.files.chooseHint') }}

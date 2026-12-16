@@ -14,5 +14,7 @@
   "restart": "Restart {site}",
   "frontend": "Open {site}'s frontend",
   "admin": "Open {site}'s admin",
-  "editor": "Open {site} in {editor}"
+  "editor": "Open {site} in {editor}",
+  "hereScreens": "{site}'s screens",
+  "remove": "Remove {site}…"
 }

@@ -11,21 +11,7 @@ const { remember } = useSiteTabs()
 watch(() => route.path, () => {
   if (name.value) remember(name.value, route.path.split('/')[3] ?? null)
 }, { immediate: true })
-const tabs = computed<NavigationMenuItem[]>(() => [
-  { label: t('pages.site.overviewTab'), icon: 'i-lucide-gauge', to: `/sites/${name.value}`, exact: true },
-  { label: t('pages.site.logsTab'), icon: 'i-lucide-scroll-text', to: `/sites/${name.value}/logs` },
-  { label: t('pages.site.filesTab'), icon: 'i-lucide-folder-tree', to: `/sites/${name.value}/files` },
-  { label: t('pages.site.envTab'), icon: 'i-lucide-file-key', to: `/sites/${name.value}/env` },
-  { label: t('pages.site.databaseTab'), icon: 'i-lucide-database', to: `/sites/${name.value}/database` },
-  { label: t('pages.site.snapshotsTab'), icon: 'i-lucide-history', to: `/sites/${name.value}/snapshots` },
-  { label: t('pages.site.modulesTab'), icon: 'i-lucide-puzzle', to: `/sites/${name.value}/modules` },
-  { label: t('pages.site.servicesTab'), icon: 'i-lucide-container', to: `/sites/${name.value}/services` },
-  { label: t('pages.site.consoleTab'), icon: 'i-lucide-terminal', to: `/sites/${name.value}/console` },
-  { label: t('pages.site.testsTab'), icon: 'i-lucide-flask-conical', to: `/sites/${name.value}/tests` },
-  { label: t('pages.site.queueTab'), icon: 'i-lucide-list-ordered', to: `/sites/${name.value}/queue` },
-  ...(current.value?.services.includes('mail') ? [{ label: t('pages.site.mailTab'), icon: 'i-lucide-mail', to: `/sites/${name.value}/mail` }] : []),
-  ...(current.value?.services.includes('files') ? [{ label: t('pages.site.bucketTab'), icon: 'i-lucide-hard-drive', to: `/sites/${name.value}/bucket` }] : [])
-])
+const tabs = computed<NavigationMenuItem[]>(() => siteScreens(name.value, current.value?.services ?? []))
 </script>
 
 <template>

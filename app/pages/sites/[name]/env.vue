@@ -4,7 +4,35 @@ import type { EnvProblem, EnvVariable, Site, SiteEnv } from '~/bindings'
 // A site's .env as a form: SHADE's variables with their descriptions, then the file's others. A secret's value is never
 // loaded with the list: Show asks for it and hides it again after a few seconds. Changes are checked by SHADE before
 // they are saved (Save anyway past its problems), a copy of the old file is kept, and a running site is offered a
-// restart. Desk's own block is shown read only.
+// restart. Desk's own block is shown read only, its password masked until Show asks for it (then hidden again
+// after a few seconds, like any secret's).
+const adminPassword = ref<string | null>(null)
+let adminTimer: ReturnType<typeof setTimeout> | undefined
+async function showAdmin(): Promise<void> {
+  if (adminPassword.value !== null) {
+    adminPassword.value = null
+    clearTimeout(adminTimer)
+    return
+  }
+  try {
+    adminPassword.value = await desk.adminPassword(props.site.name)
+    clearTimeout(adminTimer)
+    adminTimer = setTimeout(() => { adminPassword.value = null }, SHOWN_FOR)
+  } catch (error) {
+    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.env.passwordFailed'), description: failure(error) })
+  }
+}
+async function copyAdmin(): Promise<void> {
+  try {
+    const password = adminPassword.value ?? await desk.adminPassword(props.site.name)
+    await navigator.clipboard.writeText(password)
+    toast.add({ color: 'success', icon: 'i-lucide-clipboard-check', title: t('pages.site.env.passwordCopied') })
+  } catch (error) {
+    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.env.copyFailed'), description: failure(error) })
+  }
+}
+// The block as shown: the password's masked line opened while it is shown.
+const blockShown = computed(() => (env.value?.block ?? []).map(line => adminPassword.value !== null && line.includes('••••••••') ? line.replace('••••••••', adminPassword.value) : line))
 const props = defineProps<{ site: Site }>()
 const toast = useToast()
 const dialog = useDialog()
@@ -292,10 +320,14 @@ async function save(force = false): Promise<void> {
         <h2 id="env-block" class="text-sm font-semibold text-highlighted">
           {{ t('pages.site.env.block') }}
         </h2>
-        <p class="text-ui text-muted">
-          {{ t('pages.site.env.blockHint') }}
-        </p>
-        <pre class="overflow-x-auto rounded-md border border-default bg-elevated p-3 font-mono text-label">{{ env.block.join('\n') }}</pre>
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="min-w-0 flex-1 text-ui text-muted">
+            {{ t('pages.site.env.blockHint') }}
+          </p>
+          <UButton size="sm" color="neutral" variant="outline" :icon="adminPassword !== null ? 'i-lucide-eye-off' : 'i-lucide-eye'" :label="adminPassword !== null ? t('pages.site.env.hidePassword') : t('pages.site.env.showPassword')" @click="showAdmin" />
+          <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-clipboard" :label="t('pages.site.env.copyPassword')" @click="copyAdmin" />
+        </div>
+        <pre class="overflow-x-auto rounded-md border border-default bg-elevated p-3 font-mono text-label" aria-live="polite">{{ blockShown.join('\n') }}</pre>
       </section>
     </template>
   </div>

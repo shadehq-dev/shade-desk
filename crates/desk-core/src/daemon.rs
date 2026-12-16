@@ -187,6 +187,8 @@ pub struct Daemon {
     runs: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Run>>>>,
     /// The test run going on for a site: one at a time per site.
     tests: Mutex<HashMap<String, TestRun>>,
+    /// A new site's clone stop flag, set by `POST /sites/<name>/cancel`: checked between the clone's steps.
+    cancels: Mutex<HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>>,
     token: String,
     shutdown: Notify,
     /// Held while Desk's Postgres and Valkey are made or started, so sites started at once never run `initdb` twice.
@@ -308,6 +310,7 @@ impl Daemon {
             states: Mutex::new(states),
             runs: Mutex::new(HashMap::new()),
             tests: Mutex::new(HashMap::new()),
+            cancels: Mutex::new(HashMap::new()),
             token: secrets::random_hex(32)?,
             shutdown: Notify::new(),
             services: tokio::sync::Mutex::new(()),
@@ -430,7 +433,14 @@ impl Daemon {
                 message: Some(step.to_string()),
             });
         };
-        let result = blocking(move || new_site::clone(&target, starter.as_deref(), &progress)).await;
+        let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.cancels
+            .lock()
+            .expect("cancels")
+            .insert(name.to_string(), cancelled.clone());
+        let flag = cancelled.clone();
+        let result = blocking(move || new_site::clone(&target, starter.as_deref(), &progress, flag.as_ref())).await;
+        self.cancels.lock().expect("cancels").remove(name);
         self.announce(Event::Working {
             name: name.to_string(),
             message: None,
@@ -453,6 +463,10 @@ impl Daemon {
             .map_or(0, |since| since.as_secs());
         let (_, tomorrow) = snapshot::id_and_time(seconds + 86_400);
         self.import_log(name, &format!("import: loading {}", file.display()))?;
+        self.announce(Event::Working {
+            name: name.to_string(),
+            message: Some("importing: taking a snapshot first".into()),
+        });
         let checked = file.clone();
         let manifest = match blocking(move || import::manifest(&checked)).await {
             Ok(manifest) => manifest,
@@ -468,6 +482,10 @@ impl Daemon {
             site::forget_setup(&self.home, name, &mut stored)?;
             site::skip_sample(&mut stored)?;
         }
+        self.announce(Event::Working {
+            name: name.to_string(),
+            message: Some("importing: loading the export".into()),
+        });
         let loaded = match self.up(name).await {
             Ok(state) if state.state == State::Running => {
                 self.load_import(&site, &file, &manifest.enabled(), &tomorrow).await
@@ -477,7 +495,7 @@ impl Daemon {
             )),
             Err(error) => Err(error),
         };
-        match loaded {
+        let answered = match loaded {
             Ok((switched_on, notes)) => {
                 self.import_log(
                     name,
@@ -505,7 +523,12 @@ impl Daemon {
                 self.import_log(name, &said)?;
                 Err(Error::new(said))
             }
-        }
+        };
+        self.announce(Event::Working {
+            name: name.to_string(),
+            message: None,
+        });
+        answered
     }
 
     /// Loads an export into the running, empty site, then makes it local again: its address, its email (when Mailpit
@@ -604,6 +627,51 @@ impl Daemon {
         Ok(())
     }
 
+    /// Cancels a new site's clone: the flag is checked between the clone's steps, so it stops at the next one and
+    /// cleans its half-made folder up.
+    pub fn cancel(&self, name: &str) -> Result<serde_json::Value> {
+        match self.cancels.lock().expect("cancels").get(name) {
+            Some(flag) => {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok(serde_json::json!({ "cancelled": true }))
+            }
+            None => Err(Error::new(format!("{name} is not being made right now"))),
+        }
+    }
+
+    /// Writes a content export of the site (never people or secrets) into Desk's data folder for it, and returns the
+    /// file. The site must run.
+    pub async fn export_content(self: &Arc<Self>, name: &str) -> Result<PathBuf> {
+        let site = self.site(name)?;
+        if !self.is_running(name) {
+            return Err(Error::new(format!("{name} is not running: shade-desk up {name}")));
+        }
+        if !Stored::load(&self.home, name)?.is_set_up() {
+            return Err(Error::new(format!("{name} is not set up yet: start it first")));
+        }
+        let exports = self.home.site_dir(name).join("exports");
+        std::fs::create_dir_all(&exports).context(format!("making {}", exports.display()))?;
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        let (id, _) = snapshot::id_and_time(seconds);
+        let file = exports.join(format!("{name}-{id}.tar"));
+        let (home, site, postgres, valkey, file) = (
+            self.home.clone(),
+            site,
+            self.postgres.clone(),
+            self.valkey.clone(),
+            file.clone(),
+        );
+        blocking(move || {
+            let mut stored = Stored::load(&home, &site.name)?;
+            let values = Values::new(&home, &site, &postgres, &valkey, &mut stored)?;
+            values.export_content(&file)?;
+            Ok(file)
+        })
+        .await
+    }
+
     /// Forgets a stopped site; with `data`, also everything Desk keeps of it (`site::remove_data`) and the checkout it
     /// cloned for it (`new_site::remove_checkout`).
     pub async fn remove(&self, name: &str, data: bool) -> Result<()> {
@@ -634,17 +702,18 @@ impl Daemon {
             });
             let _services = self.services.lock().await;
             let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
-            tokio::task::spawn_blocking(move || {
+            let result = tokio::task::spawn_blocking(move || {
                 services::remove(&home, &site)?;
                 site::remove_data(&home, &site, &postgres, &valkey)?;
                 new_site::remove_checkout(&home, &site).map(|_| ())
             })
             .await
-            .map_err(|error| Error::new(error.to_string()))??;
+            .map_err(|error| Error::new(error.to_string()));
             self.announce(Event::Working {
                 name: name.to_string(),
                 message: None,
             });
+            result??;
         }
         let mut registry = self.registry.lock().expect("registry");
         registry.remove(name)?;
@@ -1764,6 +1833,21 @@ impl Daemon {
         blocking(move || services::bucket::delete(&container, &key)).await
     }
 
+    /// Puts one object into the site's bucket (its bytes as a JSON array in `data`, at most 10 MiB).
+    pub async fn upload_object(&self, name: &str, key: String, data: Vec<u8>) -> Result<()> {
+        if data.len() > 10 * 1024 * 1024 {
+            return Err(Error::new("the upload is over 10 MiB".to_string()));
+        }
+        let container = self.files_container(name)?;
+        blocking(move || services::bucket::put(&container, &key, &data)).await
+    }
+
+    /// A file of the site's checkout as text, to preview it in the app (at most `files::MAX_CONTENT` bytes).
+    pub fn file_content(&self, name: &str, path: &str) -> Result<String> {
+        let site = self.site(name)?;
+        crate::files::content(&site, path)
+    }
+
     fn message(&self, name: &str, message: &str) {
         self.set_state(name, |state| state.message = Some(message.to_string()));
     }
@@ -1996,6 +2080,11 @@ impl Daemon {
                 let data = request_query.split('&').any(|pair| pair == "data=true");
                 self.remove(name, data).await.map(|()| serde_json::json!({}))
             }
+            (&Method::POST, ["sites", name, "cancel"]) => self.cancel(name),
+            (&Method::POST, ["sites", name, "export"]) => self
+                .export_content(name)
+                .await
+                .map(|file| serde_json::json!({ "file": file })),
             (&Method::POST, ["sites", name, "reset"]) => self
                 .reset(name)
                 .await
@@ -2067,6 +2156,9 @@ impl Daemon {
                     Err(error) => Err(Error::new(error.to_string())),
                 }
             }
+            (&Method::GET, ["sites", name, "env", "admin-password"]) => self
+                .site(name)
+                .and_then(|site| site::admin_password(&site).map(|password| serde_json::json!({ "value": password }))),
             (&Method::POST, ["sites", name, "import"]) => match serde_json::from_slice::<ImportRequest>(&body) {
                 Ok(request) => self
                     .import(name, request.file)
@@ -2161,6 +2253,23 @@ impl Daemon {
                     Err(error) => Err(Error::new(error.to_string())),
                 }
             }
+            (&Method::POST, ["sites", name, "bucket", "upload"]) => {
+                match serde_json::from_slice::<UploadObjectRequest>(&body) {
+                    Ok(request) => self
+                        .upload_object(name, request.key, request.data)
+                        .await
+                        .map(|()| serde_json::json!({})),
+                    Err(error) => Err(Error::new(error.to_string())),
+                }
+            }
+            (&Method::POST, ["sites", name, "files", "content"]) => {
+                match serde_json::from_slice::<ContentRequest>(&body) {
+                    Ok(request) => self
+                        .file_content(name, &request.path)
+                        .map(|content| serde_json::json!({ "content": content })),
+                    Err(error) => Err(Error::new(error.to_string())),
+                }
+            }
             (&Method::POST, ["sites", name, "migrate"]) => self
                 .migrate(name)
                 .await
@@ -2221,6 +2330,20 @@ pub struct BucketRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DeleteObjectRequest {
     pub key: String,
+}
+
+/// One object uploaded to the site's bucket: its key and its bytes as a JSON array (no new crate for base64), at
+/// most 10 MiB.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UploadObjectRequest {
+    pub key: String,
+    pub data: Vec<u8>,
+}
+
+/// A file of the site's checkout whose text the window previews.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ContentRequest {
+    pub path: String,
 }
 
 /// One variable of a site's `.env` whose value the window shows.

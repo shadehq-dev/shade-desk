@@ -51,20 +51,25 @@ pub fn remove_checkout(home: &Home, site: &Site) -> Result<bool> {
 /// `frontend/`, the modules whose client packages the starter uses into its `modules/`, and copies the starter
 /// (`copy_starter`). A new site that fails halfway is removed. `progress` hears each step before it runs, so the app
 /// can show what is happening. Blocking: minutes.
-pub fn clone(folder: &Path, starter: Option<&str>, progress: &dyn Fn(&str)) -> Result<()> {
+pub fn clone(
+    folder: &Path,
+    starter: Option<&str>,
+    progress: &dyn Fn(&str),
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<()> {
     if let Some(starter) = starter {
         check_starter(starter)?;
     }
     let parent = folder.parent().expect("checkouts/<name> has a parent");
     std::fs::create_dir_all(parent)?;
-    let result = step(progress, "cloning SHADE", || {
+    let result = step(progress, cancelled, "cloning SHADE", || {
         output(
             quiet("git").args(["clone", "--depth", "1", REPOSITORY]).arg(folder),
             "cloning SHADE (git uses your own access to shadehq-dev/shade)",
         )
     })
     .and_then(|_| {
-        step(progress, "installing SHADE's packages", || {
+        step(progress, cancelled, "installing SHADE's packages", || {
             output(
                 pnpm().args(["install", "--frozen-lockfile"]).current_dir(folder),
                 "installing SHADE's packages (pnpm install)",
@@ -72,7 +77,7 @@ pub fn clone(folder: &Path, starter: Option<&str>, progress: &dyn Fn(&str)) -> R
         })
     })
     .and_then(|_| match starter {
-        Some(starter) => step(progress, "cloning the frontend kit", || {
+        Some(starter) => step(progress, cancelled, "cloning the frontend kit", || {
             output(
                 quiet("git")
                     .args(["clone", "--depth", "1", FRONTEND_REPOSITORY])
@@ -80,8 +85,8 @@ pub fn clone(folder: &Path, starter: Option<&str>, progress: &dyn Fn(&str)) -> R
                 "cloning the frontend kit (git uses your own access to shadehq-dev/shade-frontend)",
             )
         })
-        .and_then(|_| clone_module_clients(folder, starter, progress))
-        .and_then(|_| copy_starter(folder, starter, progress).map(|()| String::new())),
+        .and_then(|_| clone_module_clients(folder, starter, progress, cancelled))
+        .and_then(|_| copy_starter(folder, starter, progress, cancelled).map(|()| String::new())),
         None => Ok(String::new()),
     });
     if result.is_err() && folder.exists() {
@@ -91,17 +96,30 @@ pub fn clone(folder: &Path, starter: Option<&str>, progress: &dyn Fn(&str)) -> R
 }
 
 /// `progress` hears `what`, then `work` runs.
-fn step<T>(progress: &dyn Fn(&str), what: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
+fn step<T>(
+    progress: &dyn Fn(&str),
+    cancelled: &std::sync::atomic::AtomicBool,
+    what: &str,
+    work: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(Error::new("cancelled".to_string()));
+    }
     progress(what);
     work()
 }
 
 /// Clones each module whose client package `starter` uses (`module_clients`) into the checkout's `modules/<module>`.
-fn clone_module_clients(folder: &Path, starter: &str, progress: &dyn Fn(&str)) -> Result<String> {
+fn clone_module_clients(
+    folder: &Path,
+    starter: &str,
+    progress: &dyn Fn(&str),
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<String> {
     let package = std::fs::read_to_string(starter_folder(folder, starter)?.join("package.json"))?;
     for module in module_clients(&package)? {
         let repository = module_repository(&module);
-        step(progress, &format!("cloning the {module} module"), || {
+        step(progress, cancelled, &format!("cloning the {module} module"), || {
             output(
                 quiet("git")
                     .args(["clone", "--depth", "1", &repository])
@@ -219,7 +237,12 @@ pub fn site_workspace(shade: &str) -> String {
 /// kept out of the checkout's git), with the kit's packages and the modules' client packages as its workspace's, and
 /// installs it. Refused when `frontend/` holds no kit or `modules/` lacks a client package the starter uses.
 /// Blocking: minutes.
-pub fn copy_starter(folder: &Path, starter: &str, progress: &dyn Fn(&str)) -> Result<()> {
+pub fn copy_starter(
+    folder: &Path,
+    starter: &str,
+    progress: &dyn Fn(&str),
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<()> {
     check_starter(starter)?;
     let from = starter_folder(folder, starter)?;
     check_module_clients(folder, &std::fs::read_to_string(from.join("package.json"))?)?;
@@ -227,7 +250,7 @@ pub fn copy_starter(folder: &Path, starter: &str, progress: &dyn Fn(&str)) -> Re
     if site.exists() {
         return Err(Error::new(format!("{} exists already", site.display())));
     }
-    step(progress, &format!("copying the {starter} starter"), || {
+    step(progress, cancelled, &format!("copying the {starter} starter"), || {
         copy_dir(&from, &site)
     })?;
     let shade_workspace = std::fs::read_to_string(folder.join("pnpm-workspace.yaml"))?;
@@ -248,6 +271,7 @@ pub fn copy_starter(folder: &Path, starter: &str, progress: &dyn Fn(&str)) -> Re
     }
     step(
         progress,
+        cancelled,
         &format!("installing the {starter} starter's packages"),
         || {
             output(

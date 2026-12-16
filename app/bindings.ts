@@ -89,6 +89,8 @@ export const commands = {
 	openService: (site: string, service: string) => __TAURI_INVOKE<null>("open_service", { site, service }),
 	/**  One folder of a site's file bucket (RustFS): its folders and files. */
 	bucket: (site: string, prefix: string) => __TAURI_INVOKE<BucketListing>("bucket", { site, prefix }),
+	/**  Uploads the file at `path` into a site's bucket at `key` (read here, sent as a JSON byte array, at most 10 MiB). */
+	uploadFile: (site: string, key: string, path: string) => __TAURI_INVOKE<null>("upload_file", { site, key, path }),
 	/**  Deletes one file from a site's bucket (the window asks first). */
 	deleteObject: (site: string, key: string) => __TAURI_INVOKE<null>("delete_object", { site, key }),
 	/**  Opens one file of a site's bucket in the browser, at its address on the site's files host. */
@@ -104,6 +106,8 @@ export const commands = {
 	openInEditor: (site: string, editor: string) => __TAURI_INVOKE<null>("open_in_editor", { site, editor }),
 	/**  One folder of a site's checkout (empty: its root) with the site's shortcuts; with `all`, what git ignores too. */
 	files: (site: string, path: string, all: boolean) => __TAURI_INVOKE<Listing>("files", { site, path, all }),
+	/**  A file of a site's checkout as text, to preview it in the window (at most 256 KiB, text only). */
+	fileContent: (site: string, path: string) => __TAURI_INVOKE<string>("file_content", { site, path }),
 	/**
 	 *  Where a site's checkout stands in git: its branch, ahead and behind, what is not committed, the submodules not
 	 *  as pinned.
@@ -127,8 +131,25 @@ export const commands = {
 	 *  value, Desk's block, and what SHADE's `env --check` finds with Desk's values in.
 	 */
 	siteEnv: (site: string) => __TAURI_INVOKE<SiteEnv>("site_env", { site }),
+	/**  The site's admin password from Desk's block in its `.env`, asked for only to show it for a few seconds. */
+	adminPassword: (site: string) => __TAURI_INVOKE<string>("admin_password", { site }),
 	/**  One variable's value in a site's `.env`, a secret's too, which the window shows for a few seconds. */
 	envValue: (site: string, name: string) => __TAURI_INVOKE<string>("env_value", { site, name }),
+	/**
+	 *  Cancels a new site's clone: it stops at the next step and cleans up. The site may not be registered yet, so
+	 *  the name goes as it is.
+	 */
+	cancelSite: (site: string) => __TAURI_INVOKE<boolean>("cancel_site", { site }),
+	/**  Writes a content export of the site (never people or secrets) into Desk's data folder; answers the file. */
+	exportContent: (site: string) => __TAURI_INVOKE<string>("export_content", { site }),
+	/**  Shows any file or folder on this machine in the file manager. */
+	revealAny: (path: string) => __TAURI_INVOKE<null>("reveal_any", { path }),
+	/**
+	 *  Loads a SHADE content export (a .tar `export --content` wrote) into the site: a snapshot first, the site set
+	 *  up from empty, the export loaded, the site made local again; a refused import puts the snapshot back. The
+	 *  daemon reports each step as a `working` news while this runs.
+	 */
+	importContent: (site: string, file: string) => __TAURI_INVOKE<Imported>("import_content", { site, file }),
 	/**
 	 *  Changes a site's `.env`: `set` changes or adds variables, `unset` takes them out. Saved once SHADE finds no
 	 *  problem with it, or with `force`; a copy of the file as it was is kept beside the site's snapshots.
@@ -302,6 +323,15 @@ export type Holder = {
 	checkout: string,
 	command: string,
 	seconds: number | null,
+};
+
+export type Imported = {
+	/**  The export loaded. */
+	file: string,
+	/**  The modules switched on, as they were where it was exported. */
+	switchedOn: string[],
+	/**  What SHADE's import left as it was, and modules that would not switch on, with why. */
+	notes: string[],
 };
 
 export type Listing = {
