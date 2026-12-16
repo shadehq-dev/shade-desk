@@ -90,9 +90,13 @@ const total = computed(() => (report.value?.queues ?? []).reduce((sum, each) => 
         <h2 id="queue-queues" class="text-sm font-semibold text-highlighted">
           {{ t('pages.site.queue.queues') }}
         </h2>
-        <p v-if="!total" class="text-ui text-muted">
-          {{ t('pages.site.queue.none') }}
-        </p>
+        <UEmpty
+          v-if="!total"
+          icon="i-lucide-list-checks"
+          :title="t('pages.site.queue.none')"
+          variant="naked"
+          class="rounded-md border border-dashed border-default"
+        />
         <div v-else class="overflow-x-auto rounded-md border border-default">
           <table class="w-full text-ui">
             <thead class="text-start text-muted">
@@ -171,9 +175,13 @@ const total = computed(() => (report.value?.queues ?? []).reduce((sum, each) => 
             <pre class="overflow-x-auto rounded-sm border border-default p-2 font-mono text-label whitespace-pre-wrap break-words text-error">{{ job.error ?? t('pages.site.queue.noError') }}</pre>
           </li>
         </ul>
-        <p v-else class="text-ui text-muted">
-          {{ t('pages.site.queue.noneFailed') }}
-        </p>
+        <UEmpty
+          v-else
+          icon="i-lucide-circle-check"
+          :title="t('pages.site.queue.noneFailed')"
+          variant="naked"
+          class="rounded-md border border-dashed border-default"
+        />
       </section>
     </template>
   </div>

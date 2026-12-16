@@ -5,7 +5,27 @@ import type { Site } from '~/bindings'
 // is or why it failed (with its log), its addresses and folder, and start, stop and restart.
 const props = defineProps<{ site: Site }>()
 const { link } = useSiteTabs()
+const { startedAt } = useLive()
 const log = computed(() => `/sites/${props.site.name}/logs?process=${failedLog(props.site.message)}`)
+
+// A one-line summary under the addresses: how many processes run and which services are on, plus how long it has run.
+const now = ref(Date.now())
+const timer = setInterval(() => { now.value = Date.now() }, 1000)
+onBeforeUnmount(() => clearInterval(timer))
+const summary = computed(() => {
+  const parts: string[] = []
+  if (props.site.state === 'running') {
+    parts.push(t('SiteCard.processes', { count: props.site.processes.length }))
+    const since = startedAt.value[props.site.name]
+    if (since) {
+      const seconds = Math.max(0, Math.round((now.value - since) / 1000))
+      const time = seconds < 60 ? t('StartProgress.seconds', { count: seconds }) : t('StartProgress.minutes', { minutes: Math.floor(seconds / 60), seconds: String(seconds % 60).padStart(2, '0') })
+      parts.push(t('SiteCard.runningFor', { time }))
+    }
+  }
+  if (props.site.services.length) parts.push(props.site.services.join(', '))
+  return parts.join(' · ')
+})
 </script>
 
 <template>
@@ -33,5 +53,8 @@ const log = computed(() => `/sites/${props.site.name}/logs?process=${failedLog(p
       {{ site.message }}
     </p>
     <SiteAddresses :site="site" />
+    <p v-if="summary" class="text-label text-muted">
+      {{ summary }}
+    </p>
   </UCard>
 </template>
