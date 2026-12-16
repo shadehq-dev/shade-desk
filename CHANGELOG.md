@@ -3,6 +3,15 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.1 (16 December 2026)
+
+- Making a new site or removing a site's data shows what it is doing: the daemon reports each step (cloning SHADE,
+  installing packages, the frontend kit and starter) and the app shows it on a "Being made" card and on the site's
+  card while it works.
+- The site tab bar wraps instead of scrolling sideways; the New site dialog no longer shows a name error before
+  anything is typed; each screen scrolls on its own, so a page never shows two scrollbars. The .env editor's
+  variables are compact name-and-value rows, and a console answer shows under a `shade <command>` prompt.
+
 ## 0.1.0-next.2 (16 December 2026)
 
 - Desk follows SHADE's module rename: the check, the SDK, the dev-modules variable, the packages folder, the
