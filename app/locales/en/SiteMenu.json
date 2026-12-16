@@ -13,5 +13,8 @@
   "importConfirm": "Import",
   "importFailed": "The import did not work",
   "imported": "Imported into {site}",
-  "importedOn": "Switched on: {modules}"
+  "importedOn": "Switched on: {modules}",
+  "export": "Export content…",
+  "exportFailed": "The export did not work",
+  "exported": "Exported {site}"
 }

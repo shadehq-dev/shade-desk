@@ -187,6 +187,8 @@ pub struct Daemon {
     runs: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Run>>>>,
     /// The test run going on for a site: one at a time per site.
     tests: Mutex<HashMap<String, TestRun>>,
+    /// A new site's clone stop flag, set by `POST /sites/<name>/cancel`: checked between the clone's steps.
+    cancels: Mutex<HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>>,
     token: String,
     shutdown: Notify,
     /// Held while Desk's Postgres and Valkey are made or started, so sites started at once never run `initdb` twice.
@@ -308,6 +310,7 @@ impl Daemon {
             states: Mutex::new(states),
             runs: Mutex::new(HashMap::new()),
             tests: Mutex::new(HashMap::new()),
+            cancels: Mutex::new(HashMap::new()),
             token: secrets::random_hex(32)?,
             shutdown: Notify::new(),
             services: tokio::sync::Mutex::new(()),
@@ -430,7 +433,14 @@ impl Daemon {
                 message: Some(step.to_string()),
             });
         };
-        let result = blocking(move || new_site::clone(&target, starter.as_deref(), &progress)).await;
+        let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.cancels
+            .lock()
+            .expect("cancels")
+            .insert(name.to_string(), cancelled.clone());
+        let flag = cancelled.clone();
+        let result = blocking(move || new_site::clone(&target, starter.as_deref(), &progress, flag.as_ref())).await;
+        self.cancels.lock().expect("cancels").remove(name);
         self.announce(Event::Working {
             name: name.to_string(),
             message: None,
@@ -615,6 +625,51 @@ impl Daemon {
             .open(dir.join("import.log"))?;
         writeln!(file, "[shade-desk] {line}")?;
         Ok(())
+    }
+
+    /// Cancels a new site's clone: the flag is checked between the clone's steps, so it stops at the next one and
+    /// cleans its half-made folder up.
+    pub fn cancel(&self, name: &str) -> Result<serde_json::Value> {
+        match self.cancels.lock().expect("cancels").get(name) {
+            Some(flag) => {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok(serde_json::json!({ "cancelled": true }))
+            }
+            None => Err(Error::new(format!("{name} is not being made right now"))),
+        }
+    }
+
+    /// Writes a content export of the site (never people or secrets) into Desk's data folder for it, and returns the
+    /// file. The site must run.
+    pub async fn export_content(self: &Arc<Self>, name: &str) -> Result<PathBuf> {
+        let site = self.site(name)?;
+        if !self.is_running(name) {
+            return Err(Error::new(format!("{name} is not running: shade-desk up {name}")));
+        }
+        if !Stored::load(&self.home, name)?.is_set_up() {
+            return Err(Error::new(format!("{name} is not set up yet: start it first")));
+        }
+        let exports = self.home.site_dir(name).join("exports");
+        std::fs::create_dir_all(&exports).context(format!("making {}", exports.display()))?;
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        let (id, _) = snapshot::id_and_time(seconds);
+        let file = exports.join(format!("{name}-{id}.tar"));
+        let (home, site, postgres, valkey, file) = (
+            self.home.clone(),
+            site,
+            self.postgres.clone(),
+            self.valkey.clone(),
+            file.clone(),
+        );
+        blocking(move || {
+            let mut stored = Stored::load(&home, &site.name)?;
+            let values = Values::new(&home, &site, &postgres, &valkey, &mut stored)?;
+            values.export_content(&file)?;
+            Ok(file)
+        })
+        .await
     }
 
     /// Forgets a stopped site; with `data`, also everything Desk keeps of it (`site::remove_data`) and the checkout it
@@ -2025,6 +2080,11 @@ impl Daemon {
                 let data = request_query.split('&').any(|pair| pair == "data=true");
                 self.remove(name, data).await.map(|()| serde_json::json!({}))
             }
+            (&Method::POST, ["sites", name, "cancel"]) => self.cancel(name),
+            (&Method::POST, ["sites", name, "export"]) => self
+                .export_content(name)
+                .await
+                .map(|file| serde_json::json!({ "file": file })),
             (&Method::POST, ["sites", name, "reset"]) => self
                 .reset(name)
                 .await

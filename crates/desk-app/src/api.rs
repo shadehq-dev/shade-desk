@@ -421,6 +421,22 @@ commands! {
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/env/value", site.name), Some(&serde_json::json!({ "name": name }))).await?;
         answer.get("value").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no value.".to_string())
     }
+    /// Cancels a new site's clone: it stops at the next step and cleans up. The site may not be registered yet, so
+    /// the name goes as it is.
+    fn cancel_site(desk, site: String) -> bool {
+        let answer = desk.link.call(Method::POST, &format!("/sites/{site}/cancel"), None).await?;
+        Ok(answer.get("cancelled").and_then(Value::as_bool).unwrap_or(false))
+    }
+    /// Writes a content export of the site (never people or secrets) into Desk's data folder; answers the file.
+    fn export_content(desk, site: String) -> String {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/export", site.name), None).await?;
+        answer.get("file").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no file.".to_string())
+    }
+    /// Shows any file or folder on this machine in the file manager.
+    fn reveal_any(_desk, path: String) -> () {
+        crate::editor::reveal_file(std::path::Path::new(&path))
+    }
     /// Loads a SHADE content export (a .tar `export --content` wrote) into the site: a snapshot first, the site set
     /// up from empty, the export loaded, the site made local again; a refused import puts the snapshot back. The
     /// daemon reports each step as a `working` news while this runs.

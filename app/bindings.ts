@@ -136,6 +136,15 @@ export const commands = {
 	/**  One variable's value in a site's `.env`, a secret's too, which the window shows for a few seconds. */
 	envValue: (site: string, name: string) => __TAURI_INVOKE<string>("env_value", { site, name }),
 	/**
+	 *  Cancels a new site's clone: it stops at the next step and cleans up. The site may not be registered yet, so
+	 *  the name goes as it is.
+	 */
+	cancelSite: (site: string) => __TAURI_INVOKE<boolean>("cancel_site", { site }),
+	/**  Writes a content export of the site (never people or secrets) into Desk's data folder; answers the file. */
+	exportContent: (site: string) => __TAURI_INVOKE<string>("export_content", { site }),
+	/**  Shows any file or folder on this machine in the file manager. */
+	revealAny: (path: string) => __TAURI_INVOKE<null>("reveal_any", { path }),
+	/**
 	 *  Loads a SHADE content export (a .tar `export --content` wrote) into the site: a snapshot first, the site set
 	 *  up from empty, the export loaded, the site made local again; a refused import puts the snapshot back. The
 	 *  daemon reports each step as a `working` news while this runs.
