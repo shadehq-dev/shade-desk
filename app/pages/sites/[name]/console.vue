@@ -11,7 +11,8 @@ const dialog = useDialog()
 const busy = ref<string | null>(null)
 const health = ref<ConsoleAnswer | null>(null)
 const healthFailed = ref<string | null>(null)
-const answer = ref<ConsoleAnswer | null>(null)
+const answers = ref<ConsoleAnswer[]>([])
+const SCROLLBACK = 20
 const token = ref<string | null>(null)
 const ready = computed(() => props.site.state === 'running')
 
@@ -54,7 +55,7 @@ watch(() => props.site.state, (state, before) => {
 async function show(command: string, args: string[] = [], input: string | null = null, typed = ''): Promise<boolean> {
   const said = await run(command, args, input, typed)
   if (!said) return false
-  answer.value = said
+  answers.value = [...answers.value.slice(-(SCROLLBACK - 1)), said]
   if (!said.ok) toast.add({ color: 'warning', icon: 'i-lucide-triangle-alert', title: t('pages.site.console.notOk', { command }) })
   return said.ok
 }
@@ -110,7 +111,7 @@ async function makeToken(): Promise<void> {
     token.value = typeof made === 'string' ? made : null
     said.json = JSON.stringify(rest)
   }
-  answer.value = said
+  answers.value = [...answers.value.slice(-(SCROLLBACK - 1)), said]
   if (said.ok) tokenForm.name = ''
 }
 async function copyToken(): Promise<void> {
@@ -240,16 +241,21 @@ async function copyToken(): Promise<void> {
       </template>
     </UAlert>
 
-    <section v-if="answer" class="grid grid-cols-1 gap-2" aria-labelledby="console-answer" aria-live="polite">
-      <h2 id="console-answer" class="text-sm font-semibold text-highlighted">
-        {{ t('pages.site.console.answer', { command: answer.command }) }}
-      </h2>
-      <div class="overflow-hidden rounded-md border border-default bg-muted">
-        <p class="border-b border-default px-3 py-1.5 font-mono text-label text-muted">
-          <span class="text-success" aria-hidden="true">❯</span> shade {{ answer.command }}
-        </p>
-        <div class="p-3">
-          <ConsoleResult :answer="answer" />
+    <section v-if="answers.length" class="grid grid-cols-1 gap-2" aria-labelledby="console-answer">
+      <div class="flex items-center gap-2">
+        <h2 id="console-answer" class="text-sm font-semibold text-highlighted">
+          {{ t('pages.site.console.answers') }}
+        </h2>
+        <UButton class="ms-auto" size="xs" color="neutral" variant="outline" icon="i-lucide-eraser" :label="t('pages.site.console.clearAnswers')" @click="answers = []" />
+      </div>
+      <div class="grid grid-cols-1 gap-3" aria-live="polite">
+        <div v-for="(one, index) in answers" :key="`${one.command}-${index}`" class="overflow-hidden rounded-md border border-default bg-muted">
+          <p class="border-b border-default px-3 py-1.5 font-mono text-label text-muted">
+            <span class="text-success" aria-hidden="true">❯</span> shade {{ one.command }}
+          </p>
+          <div class="p-3">
+            <ConsoleResult :answer="one" />
+          </div>
         </div>
       </div>
     </section>

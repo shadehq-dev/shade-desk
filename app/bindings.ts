@@ -127,6 +127,8 @@ export const commands = {
 	 *  value, Desk's block, and what SHADE's `env --check` finds with Desk's values in.
 	 */
 	siteEnv: (site: string) => __TAURI_INVOKE<SiteEnv>("site_env", { site }),
+	/**  The site's admin password from Desk's block in its `.env`, asked for only to show it for a few seconds. */
+	adminPassword: (site: string) => __TAURI_INVOKE<string>("admin_password", { site }),
 	/**  One variable's value in a site's `.env`, a secret's too, which the window shows for a few seconds. */
 	envValue: (site: string, name: string) => __TAURI_INVOKE<string>("env_value", { site, name }),
 	/**

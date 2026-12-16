@@ -1,6 +1,7 @@
 {
   "failed": "It did not start",
   "showLog": "Show the log",
+  "tryAgain": "Try again",
   "processes": {
     "one": "{count} process",
     "other": "{count} processes"

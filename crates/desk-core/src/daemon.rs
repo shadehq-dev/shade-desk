@@ -634,17 +634,18 @@ impl Daemon {
             });
             let _services = self.services.lock().await;
             let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
-            tokio::task::spawn_blocking(move || {
+            let result = tokio::task::spawn_blocking(move || {
                 services::remove(&home, &site)?;
                 site::remove_data(&home, &site, &postgres, &valkey)?;
                 new_site::remove_checkout(&home, &site).map(|_| ())
             })
             .await
-            .map_err(|error| Error::new(error.to_string()))??;
+            .map_err(|error| Error::new(error.to_string()));
             self.announce(Event::Working {
                 name: name.to_string(),
                 message: None,
             });
+            result??;
         }
         let mut registry = self.registry.lock().expect("registry");
         registry.remove(name)?;
@@ -2067,6 +2068,9 @@ impl Daemon {
                     Err(error) => Err(Error::new(error.to_string())),
                 }
             }
+            (&Method::GET, ["sites", name, "env", "admin-password"]) => self
+                .site(name)
+                .and_then(|site| site::admin_password(&site).map(|password| serde_json::json!({ "value": password }))),
             (&Method::POST, ["sites", name, "import"]) => match serde_json::from_slice::<ImportRequest>(&body) {
                 Ok(request) => self
                     .import(name, request.file)

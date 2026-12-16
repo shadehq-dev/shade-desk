@@ -12,6 +12,8 @@
   "failed": "{command} could not run",
   "notOk": "{command} reported a problem",
   "answer": "What {command} said",
+  "answers": "Answers",
+  "clearAnswers": "Clear",
   "migrateTitle": "Apply migrations to {site}?",
   "migrateDescription": "A snapshot is taken first, so this can be undone from Snapshots. A running site starts again afterwards.",
   "migrateConfirm": "Snapshot and apply",

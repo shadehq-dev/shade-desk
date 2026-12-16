@@ -396,6 +396,12 @@ commands! {
         let answer = desk.link.call(Method::GET, &format!("/sites/{}/env", site.name), None).await?;
         serde_json::from_value::<desk_core::env_editor::Env>(answer).map(Into::into).map_err(|error| error.to_string())
     }
+    /// The site's admin password from Desk's block in its `.env`, asked for only to show it for a few seconds.
+    fn admin_password(desk, site: String) -> String {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::GET, &format!("/sites/{}/env/admin-password", site.name), None).await?;
+        answer.get("value").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no password.".to_string())
+    }
     /// One variable's value in a site's `.env`, a secret's too, which the window shows for a few seconds.
     fn env_value(desk, site: String, name: String) -> String {
         let site = self::site(&desk, &site)?;

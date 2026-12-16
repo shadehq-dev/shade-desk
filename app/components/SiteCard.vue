@@ -6,6 +6,7 @@ import type { Site } from '~/bindings'
 const props = defineProps<{ site: Site }>()
 const { link } = useSiteTabs()
 const { startedAt, workingStep } = useLive()
+const { run } = useSiteActions()
 const log = computed(() => `/sites/${props.site.name}/logs?process=${failedLog(props.site.message)}`)
 // What a site being taken apart is at right now, as a label.
 const working = computed(() => workingStep(props.site.name))
@@ -49,7 +50,7 @@ const summary = computed(() => {
       icon="i-lucide-circle-x"
       :title="t('SiteCard.failed')"
       :description="site.message ?? undefined"
-      :actions="[{ label: t('SiteCard.showLog'), icon: 'i-lucide-scroll-text', to: log, color: 'neutral', variant: 'outline', size: 'xs' }]"
+      :actions="[{ label: t('SiteCard.showLog'), icon: 'i-lucide-scroll-text', to: log, color: 'neutral', variant: 'outline', size: 'xs' }, { label: t('SiteCard.tryAgain'), icon: 'i-lucide-rotate-cw', color: 'primary', variant: 'solid', size: 'xs', onClick: () => run(site.name, 'up') }]"
     />
     <p v-else-if="site.message" class="text-ui text-muted">
       {{ site.message }}
