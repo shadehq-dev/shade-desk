@@ -409,6 +409,15 @@ commands! {
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/env/value", site.name), Some(&serde_json::json!({ "name": name }))).await?;
         answer.get("value").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no value.".to_string())
     }
+    /// Loads a SHADE content export (a .tar `export --content` wrote) into the site: a snapshot first, the site set
+    /// up from empty, the export loaded, the site made local again; a refused import puts the snapshot back. The
+    /// daemon reports each step as a `working` news while this runs.
+    fn import_content(desk, site: String, file: String) -> crate::import::Imported {
+        let site = self::site(&desk, &site)?;
+        let file = std::path::PathBuf::from(&file);
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/import", site.name), Some(&serde_json::json!({ "file": file }))).await?;
+        serde_json::from_value::<desk_core::daemon::Imported>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
     /// Changes a site's `.env`: `set` changes or adds variables, `unset` takes them out. Saved once SHADE finds no
     /// problem with it, or with `force`; a copy of the file as it was is kept beside the site's snapshots.
     fn save_env(desk, site: String, set: std::collections::BTreeMap<String, String>, unset: Vec<String>, force: bool) -> crate::env::EnvSaved {

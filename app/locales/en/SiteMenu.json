@@ -5,5 +5,13 @@
   "remove": "Remove the site…",
   "editorFailed": "The editor did not open",
   "revealFailed": "The folder did not open",
-  "removeRunning": "Remove the site (stop it first)"
+  "removeRunning": "Remove the site (stop it first)",
+  "import": "Import content…",
+  "importPick": "Choose a SHADE content export (.tar)",
+  "importTitle": "Import into {site}?",
+  "importDescription": "{file} replaces {site}'s content and settings. A snapshot is taken first, and a refused import puts it back. Secrets never come over: set the SMTP password, payment keys and modules' secret settings again.",
+  "importConfirm": "Import",
+  "importFailed": "The import did not work",
+  "imported": "Imported into {site}",
+  "importedOn": "Switched on: {modules}"
 }

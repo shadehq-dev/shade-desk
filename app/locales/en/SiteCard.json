@@ -13,5 +13,6 @@
   "stepModule": "Cloning a module for its client package",
   "stepStarter": "Copying the starter",
   "stepStarterPackages": "Installing the starter's packages",
-  "stepRemovingData": "Removing the site's data"
+  "stepRemovingData": "Removing the site's data",
+  "stepImport": "Importing content"
 }

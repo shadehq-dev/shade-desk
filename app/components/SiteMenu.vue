@@ -24,9 +24,32 @@ async function removeSite(): Promise<void> {
   if (await remove(props.site.name)) await navigateTo('/')
 }
 
+// A SHADE content export (.tar) loaded into the site: a snapshot is taken first, the site set up from empty, the
+// export loaded; a refused import puts the snapshot back. The daemon reports each step on the site's card.
+async function importContent(): Promise<void> {
+  const file = await pickFile(t('SiteMenu.importPick'), ['tar'])
+  if (!file) return
+  const yes = await useDialog().confirm({
+    title: t('SiteMenu.importTitle', { site: props.site.name }),
+    description: t('SiteMenu.importDescription', { site: props.site.name, file }),
+    confirm: t('SiteMenu.importConfirm')
+  })
+  if (!yes) return
+  await run(async () => {
+    const imported = await desk.importContent(props.site.name, file)
+    toast.add({
+      color: 'success',
+      icon: 'i-lucide-circle-check',
+      title: t('SiteMenu.imported', { site: props.site.name }),
+      description: [imported.switchedOn.length ? t('SiteMenu.importedOn', { modules: imported.switchedOn.join(', ') }) : null, ...imported.notes].filter(Boolean).join('\n') || undefined
+    })
+  }, t('SiteMenu.importFailed'))
+}
+
 const items = computed<DropdownMenuItem[][]>(() => [
   (found.value ?? []).map(which => ({ label: t('SiteMenu.openIn', { editor: name(which) }), icon: 'i-lucide-code', onSelect: () => openIn(which) })),
   [{ label: t('SiteMenu.reveal'), icon: 'i-lucide-folder-open', onSelect: () => run(() => desk.revealSite(props.site.name), t('SiteMenu.revealFailed')) }],
+  [{ label: t('SiteMenu.import'), icon: 'i-lucide-file-input', onSelect: importContent }],
   props.site.state === 'running' || props.site.state === 'starting'
     ? [{ label: t('SiteMenu.removeRunning'), icon: 'i-lucide-trash-2', disabled: true }]
     : [{ label: t('SiteMenu.remove'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: removeSite }]

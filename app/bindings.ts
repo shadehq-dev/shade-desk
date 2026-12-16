@@ -132,6 +132,12 @@ export const commands = {
 	/**  One variable's value in a site's `.env`, a secret's too, which the window shows for a few seconds. */
 	envValue: (site: string, name: string) => __TAURI_INVOKE<string>("env_value", { site, name }),
 	/**
+	 *  Loads a SHADE content export (a .tar `export --content` wrote) into the site: a snapshot first, the site set
+	 *  up from empty, the export loaded, the site made local again; a refused import puts the snapshot back. The
+	 *  daemon reports each step as a `working` news while this runs.
+	 */
+	importContent: (site: string, file: string) => __TAURI_INVOKE<Imported>("import_content", { site, file }),
+	/**
 	 *  Changes a site's `.env`: `set` changes or adds variables, `unset` takes them out. Saved once SHADE finds no
 	 *  problem with it, or with `force`; a copy of the file as it was is kept beside the site's snapshots.
 	 */
@@ -304,6 +310,15 @@ export type Holder = {
 	checkout: string,
 	command: string,
 	seconds: number | null,
+};
+
+export type Imported = {
+	/**  The export loaded. */
+	file: string,
+	/**  The modules switched on, as they were where it was exported. */
+	switchedOn: string[],
+	/**  What SHADE's import left as it was, and modules that would not switch on, with why. */
+	notes: string[],
 };
 
 export type Listing = {

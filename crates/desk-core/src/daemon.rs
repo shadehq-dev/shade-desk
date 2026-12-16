@@ -453,6 +453,10 @@ impl Daemon {
             .map_or(0, |since| since.as_secs());
         let (_, tomorrow) = snapshot::id_and_time(seconds + 86_400);
         self.import_log(name, &format!("import: loading {}", file.display()))?;
+        self.announce(Event::Working {
+            name: name.to_string(),
+            message: Some("importing: taking a snapshot first".into()),
+        });
         let checked = file.clone();
         let manifest = match blocking(move || import::manifest(&checked)).await {
             Ok(manifest) => manifest,
@@ -468,6 +472,10 @@ impl Daemon {
             site::forget_setup(&self.home, name, &mut stored)?;
             site::skip_sample(&mut stored)?;
         }
+        self.announce(Event::Working {
+            name: name.to_string(),
+            message: Some("importing: loading the export".into()),
+        });
         let loaded = match self.up(name).await {
             Ok(state) if state.state == State::Running => {
                 self.load_import(&site, &file, &manifest.enabled(), &tomorrow).await
@@ -477,7 +485,7 @@ impl Daemon {
             )),
             Err(error) => Err(error),
         };
-        match loaded {
+        let answered = match loaded {
             Ok((switched_on, notes)) => {
                 self.import_log(
                     name,
@@ -505,7 +513,12 @@ impl Daemon {
                 self.import_log(name, &said)?;
                 Err(Error::new(said))
             }
-        }
+        };
+        self.announce(Event::Working {
+            name: name.to_string(),
+            message: None,
+        });
+        answered
     }
 
     /// Loads an export into the running, empty site, then makes it local again: its address, its email (when Mailpit

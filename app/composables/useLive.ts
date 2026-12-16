@@ -69,6 +69,7 @@ export function useLive() {
     if (raw.startsWith('copying the ')) return t('SiteCard.stepStarter')
     if (raw.startsWith('installing the ')) return t('SiteCard.stepStarterPackages')
     if (raw === "removing the site's data") return t('SiteCard.stepRemovingData')
+    if (raw.startsWith('importing: ')) return t('SiteCard.stepImport')
     return raw
   }
   return { live, problems, site, startedAt, working, workingStep }
