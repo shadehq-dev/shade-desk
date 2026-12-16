@@ -5,8 +5,10 @@ import type { Site } from '~/bindings'
 // is or why it failed (with its log), its addresses and folder, and start, stop and restart.
 const props = defineProps<{ site: Site }>()
 const { link } = useSiteTabs()
-const { startedAt } = useLive()
+const { startedAt, workingStep } = useLive()
 const log = computed(() => `/sites/${props.site.name}/logs?process=${failedLog(props.site.message)}`)
+// What a site being taken apart is at right now, as a label.
+const working = computed(() => workingStep(props.site.name))
 
 // A one-line summary under the addresses: how many processes run and which services are on, plus how long it has run.
 const now = ref(Date.now())
@@ -53,7 +55,11 @@ const summary = computed(() => {
       {{ site.message }}
     </p>
     <SiteAddresses :site="site" />
-    <p v-if="summary" class="text-label text-muted">
+    <p v-if="working" class="flex items-center gap-1.5 text-label text-muted" aria-live="polite">
+      <UIcon name="i-lucide-loader-circle" class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      {{ working }}…
+    </p>
+    <p v-else-if="summary" class="text-label text-muted">
       {{ summary }}
     </p>
   </UCard>

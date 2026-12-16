@@ -5,5 +5,12 @@
     "one": "{count} process",
     "other": "{count} processes"
   },
-  "runningFor": "running for {time}"
+  "runningFor": "running for {time}",
+  "stepShade": "Cloning SHADE",
+  "stepInstall": "Installing SHADE's packages",
+  "stepFrontendKit": "Cloning the frontend kit",
+  "stepModule": "Cloning a module for its client package",
+  "stepStarter": "Copying the starter",
+  "stepStarterPackages": "Installing the starter's packages",
+  "stepRemovingData": "Removing the site's data"
 }

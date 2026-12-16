@@ -18,6 +18,7 @@ export type News =
   | { type: 'snapshots', site: string }
   | { type: 'log', follow: string, lines: string[] }
   | { type: 'logEnd', follow: string }
+  | { type: 'working', name: string, message: string | null }
 
 interface Tauri {
   event: { listen: <T>(name: string, handler: (event: { payload: T }) => void) => Promise<() => void> }

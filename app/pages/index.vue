@@ -3,8 +3,10 @@
 // the daemon is not running there is nothing to show but that; with no sites, how to add one. A site is added from a
 // folder.
 definePageMeta({ title: 'pages.index.title' })
-const { live } = useLive()
+const { live, working, workingStep } = useLive()
 const { add, create } = useSites()
+// A site being made is not in the list yet: shown with its step while the clone runs.
+const beingMade = computed(() => Object.keys(working.value).filter(name => !live.value.sites.some(site => site.name === name)))
 </script>
 
 <template>
@@ -22,7 +24,7 @@ const { add, create } = useSites()
       :description="live.daemon.problem ?? t('pages.index.stoppedHint')"
     />
     <UEmpty
-      v-else-if="!live.sites.length"
+      v-else-if="!live.sites.length && !beingMade.length"
       icon="i-lucide-server"
       :title="t('pages.index.empty')"
       :actions="[{ label: t('pages.index.add'), icon: 'i-lucide-folder-plus', onClick: add }, { label: t('pages.index.new'), icon: 'i-lucide-git-branch-plus', color: 'neutral', variant: 'outline', onClick: create }]"
@@ -38,9 +40,23 @@ const { add, create } = useSites()
         <UButton size="sm" icon="i-lucide-folder-plus" :label="t('pages.index.add')" color="neutral" variant="outline" @click="add" />
       </div>
     </Teleport>
-    <ul v-if="live.daemon.state === 'running' && live.sites.length" class="grid grid-cols-1 gap-3" :aria-label="t('pages.index.title')">
+    <ul v-if="live.daemon.state === 'running' && (live.sites.length || beingMade.length)" class="grid grid-cols-1 gap-3" :aria-label="t('pages.index.title')">
       <li v-for="site in live.sites" :key="site.name">
         <SiteCard :site="site" />
+      </li>
+      <li v-for="name in beingMade" :key="name">
+        <UCard :ui="{ body: 'grid gap-2 sm:p-4' }">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 class="text-base font-semibold text-highlighted">
+              {{ name }}
+            </h2>
+            <UBadge size="sm" color="primary" variant="subtle" :label="t('pages.index.making')" />
+          </div>
+          <p class="flex items-center gap-1.5 text-label text-muted" aria-live="polite">
+            <UIcon name="i-lucide-loader-circle" class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            {{ workingStep(name) }}…
+          </p>
+        </UCard>
       </li>
     </ul>
   </div>

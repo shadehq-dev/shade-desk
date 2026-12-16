@@ -49,32 +49,39 @@ pub fn remove_checkout(home: &Home, site: &Site) -> Result<bool> {
 
 /// Clones SHADE into `folder` and installs its packages; when a starter is named, clones the frontend kit into its
 /// `frontend/`, the modules whose client packages the starter uses into its `modules/`, and copies the starter
-/// (`copy_starter`). A new site that fails halfway is removed. Blocking: minutes.
-pub fn clone(folder: &Path, starter: Option<&str>) -> Result<()> {
+/// (`copy_starter`). A new site that fails halfway is removed. `progress` hears each step before it runs, so the app
+/// can show what is happening. Blocking: minutes.
+pub fn clone(folder: &Path, starter: Option<&str>, progress: &dyn Fn(&str)) -> Result<()> {
     if let Some(starter) = starter {
         check_starter(starter)?;
     }
     let parent = folder.parent().expect("checkouts/<name> has a parent");
     std::fs::create_dir_all(parent)?;
-    let result = output(
-        quiet("git").args(["clone", "--depth", "1", REPOSITORY]).arg(folder),
-        "cloning SHADE (git uses your own access to shadehq-dev/shade)",
-    )
-    .and_then(|_| {
+    let result = step(progress, "cloning SHADE", || {
         output(
-            pnpm().args(["install", "--frozen-lockfile"]).current_dir(folder),
-            "installing SHADE's packages (pnpm install)",
+            quiet("git").args(["clone", "--depth", "1", REPOSITORY]).arg(folder),
+            "cloning SHADE (git uses your own access to shadehq-dev/shade)",
         )
     })
+    .and_then(|_| {
+        step(progress, "installing SHADE's packages", || {
+            output(
+                pnpm().args(["install", "--frozen-lockfile"]).current_dir(folder),
+                "installing SHADE's packages (pnpm install)",
+            )
+        })
+    })
     .and_then(|_| match starter {
-        Some(starter) => output(
-            quiet("git")
-                .args(["clone", "--depth", "1", FRONTEND_REPOSITORY])
-                .arg(folder.join("frontend")),
-            "cloning the frontend kit (git uses your own access to shadehq-dev/shade-frontend)",
-        )
-        .and_then(|_| clone_module_clients(folder, starter))
-        .and_then(|_| copy_starter(folder, starter).map(|()| String::new())),
+        Some(starter) => step(progress, "cloning the frontend kit", || {
+            output(
+                quiet("git")
+                    .args(["clone", "--depth", "1", FRONTEND_REPOSITORY])
+                    .arg(folder.join("frontend")),
+                "cloning the frontend kit (git uses your own access to shadehq-dev/shade-frontend)",
+            )
+        })
+        .and_then(|_| clone_module_clients(folder, starter, progress))
+        .and_then(|_| copy_starter(folder, starter, progress).map(|()| String::new())),
         None => Ok(String::new()),
     });
     if result.is_err() && folder.exists() {
@@ -83,17 +90,27 @@ pub fn clone(folder: &Path, starter: Option<&str>) -> Result<()> {
     result.map(|_| ())
 }
 
+/// `progress` hears `what`, then `work` runs.
+fn step<T>(progress: &dyn Fn(&str), what: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    progress(what);
+    work()
+}
+
 /// Clones each module whose client package `starter` uses (`module_clients`) into the checkout's `modules/<module>`.
-fn clone_module_clients(folder: &Path, starter: &str) -> Result<String> {
+fn clone_module_clients(folder: &Path, starter: &str, progress: &dyn Fn(&str)) -> Result<String> {
     let package = std::fs::read_to_string(starter_folder(folder, starter)?.join("package.json"))?;
     for module in module_clients(&package)? {
         let repository = module_repository(&module);
-        output(
-            quiet("git")
-                .args(["clone", "--depth", "1", &repository])
-                .arg(folder.join("modules").join(&module)),
-            &format!("cloning the {module} module for its client package (git uses your own access to {repository})"),
-        )?;
+        step(progress, &format!("cloning the {module} module"), || {
+            output(
+                quiet("git")
+                    .args(["clone", "--depth", "1", &repository])
+                    .arg(folder.join("modules").join(&module)),
+                &format!(
+                    "cloning the {module} module for its client package (git uses your own access to {repository})"
+                ),
+            )
+        })?;
     }
     Ok(String::new())
 }
@@ -202,7 +219,7 @@ pub fn site_workspace(shade: &str) -> String {
 /// kept out of the checkout's git), with the kit's packages and the modules' client packages as its workspace's, and
 /// installs it. Refused when `frontend/` holds no kit or `modules/` lacks a client package the starter uses.
 /// Blocking: minutes.
-pub fn copy_starter(folder: &Path, starter: &str) -> Result<()> {
+pub fn copy_starter(folder: &Path, starter: &str, progress: &dyn Fn(&str)) -> Result<()> {
     check_starter(starter)?;
     let from = starter_folder(folder, starter)?;
     check_module_clients(folder, &std::fs::read_to_string(from.join("package.json"))?)?;
@@ -210,7 +227,9 @@ pub fn copy_starter(folder: &Path, starter: &str) -> Result<()> {
     if site.exists() {
         return Err(Error::new(format!("{} exists already", site.display())));
     }
-    copy_dir(&from, &site)?;
+    step(progress, &format!("copying the {starter} starter"), || {
+        copy_dir(&from, &site)
+    })?;
     let shade_workspace = std::fs::read_to_string(folder.join("pnpm-workspace.yaml"))?;
     std::fs::write(site.join("pnpm-workspace.yaml"), site_workspace(&shade_workspace))?;
     let exclude = folder.join(".git/info/exclude");
@@ -227,9 +246,15 @@ pub fn copy_starter(folder: &Path, starter: &str) -> Result<()> {
         }
         std::fs::write(&exclude, text)?;
     }
-    output(
-        pnpm().arg("install").current_dir(&site),
-        &format!("installing the {starter} starter's packages (pnpm install)"),
+    step(
+        progress,
+        &format!("installing the {starter} starter's packages"),
+        || {
+            output(
+                pnpm().arg("install").current_dir(&site),
+                &format!("installing the {starter} starter's packages (pnpm install)"),
+            )
+        },
     )
     .map(|_| ())
 }

@@ -134,6 +134,12 @@ pub enum Event {
         id: String,
         confirmed: bool,
     },
+    /// A site is being made or taken apart (a new site's clone, a removal's data): `message` is the step running, or
+    /// `None` when it is done. Not a state: the site may not be in the list yet.
+    Working {
+        name: String,
+        message: Option<String>,
+    },
 }
 
 /// One line of a followed log (`GET /sites/<site>/logs`).
@@ -410,13 +416,26 @@ impl Daemon {
 
     /// A new site: SHADE cloned into Desk's `checkouts/<name>` with its packages and, when one is named, a starter as its
     /// frontend, then added (`new_site`). Minutes.
-    pub async fn new_site(&self, name: &str, starter: Option<String>) -> Result<SiteState> {
+    pub async fn new_site(self: &Arc<Self>, name: &str, starter: Option<String>) -> Result<SiteState> {
         if self.site(name).is_ok() {
             return Err(Error::new(format!("A site is called \"{name}\" already")));
         }
         let folder = new_site::folder(&self.home, name)?;
         let target = folder.clone();
-        blocking(move || new_site::clone(&target, starter.as_deref())).await?;
+        let progress_name = name.to_string();
+        let this = self.clone();
+        let progress = move |step: &str| {
+            this.announce(Event::Working {
+                name: progress_name.clone(),
+                message: Some(step.to_string()),
+            });
+        };
+        let result = blocking(move || new_site::clone(&target, starter.as_deref(), &progress)).await;
+        self.announce(Event::Working {
+            name: name.to_string(),
+            message: None,
+        });
+        result?;
         let state = self.add(&folder, Some(name))?;
         let mut registry = self.registry.lock().expect("registry");
         registry.mark_cloned(name)?;
@@ -609,6 +628,10 @@ impl Daemon {
             .collect();
         agent::remove(&site, &others)?;
         if data {
+            self.announce(Event::Working {
+                name: name.to_string(),
+                message: Some("removing the site's data".into()),
+            });
             let _services = self.services.lock().await;
             let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
             tokio::task::spawn_blocking(move || {
@@ -618,6 +641,10 @@ impl Daemon {
             })
             .await
             .map_err(|error| Error::new(error.to_string()))??;
+            self.announce(Event::Working {
+                name: name.to_string(),
+                message: None,
+            });
         }
         let mut registry = self.registry.lock().expect("registry");
         registry.remove(name)?;

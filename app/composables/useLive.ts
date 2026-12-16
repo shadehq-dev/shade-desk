@@ -11,6 +11,8 @@ const problems = ref<string[]>([])
 const listeners = new Set<(news: News) => void>()
 /** When the window saw each starting site start (Date.now()), for how long it has been at it. */
 const startedAt = shallowRef<Record<string, number>>({})
+/** A site being made or taken apart right now, by name: the step it is at (a `working` news with no message clears it). */
+const working = shallowRef<Record<string, string>>({})
 
 function noteStarts(next: Live): void {
   const before = startedAt.value
@@ -33,6 +35,12 @@ export async function startLive(): Promise<void> {
       noteStarts(news.live)
       live.value = news.live
     }
+    if (news.type === 'working') {
+      const next = { ...working.value }
+      if (news.message === null) delete next[news.name]
+      else next[news.name] = news.message
+      working.value = next
+    }
     for (const listener of listeners) listener(news)
   })
   // Asked again until the app answers: in a browser the development bridge may still be starting.
@@ -50,5 +58,18 @@ export async function startLive(): Promise<void> {
 
 export function useLive() {
   const site = (name: string): Site | undefined => live.value.sites.find(one => one.name === name)
-  return { live, problems, site, startedAt }
+  /** The step a site being made or taken apart is at, as a label (the daemon's `working` news). */
+  const workingStep = (name: string): string | null => {
+    const raw = working.value[name]
+    if (!raw) return null
+    if (raw === 'cloning SHADE') return t('SiteCard.stepShade')
+    if (raw === "installing SHADE's packages") return t('SiteCard.stepInstall')
+    if (raw === 'cloning the frontend kit') return t('SiteCard.stepFrontendKit')
+    if (raw.startsWith('cloning the ') && raw.endsWith(' module')) return t('SiteCard.stepModule')
+    if (raw.startsWith('copying the ')) return t('SiteCard.stepStarter')
+    if (raw.startsWith('installing the ')) return t('SiteCard.stepStarterPackages')
+    if (raw === "removing the site's data") return t('SiteCard.stepRemovingData')
+    return raw
+  }
+  return { live, problems, site, startedAt, working, workingStep }
 }
