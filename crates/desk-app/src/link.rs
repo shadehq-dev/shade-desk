@@ -171,6 +171,11 @@ impl Link {
                 self.events
                     .send(&serde_json::json!({ "type": "snapshots", "site": site }));
             }
+            // A site being made or taken apart: the window shows the step on the site's card.
+            if let Event::Working { name, message } = &event {
+                self.events
+                    .send(&serde_json::json!({ "type": "working", "name": name, "message": message }));
+            }
             self.update(|live| live.apply(event));
         }
     }

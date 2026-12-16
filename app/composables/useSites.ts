@@ -13,7 +13,7 @@ export function useSites() {
     const named = await dialog.prompt({
       title: t('useSites.addTitle'),
       description: t('useSites.addDescription', { folder }),
-      input: { label: t('useSites.name'), value: await desk.suggestName(folder).catch(() => ''), check: name => desk.checkSiteName(name) },
+      input: { label: t('useSites.name'), value: await desk.suggestName(folder).catch(() => ''), check: name => (name ? desk.checkSiteName(name) : Promise.resolve(null)) },
       confirm: t('useSites.add')
     })
     if (!named) return
@@ -30,7 +30,7 @@ export function useSites() {
     const named = await dialog.prompt({
       title: t('useSites.newTitle'),
       description: t('useSites.newDescription'),
-      input: { label: t('useSites.name'), value: '', check: name => desk.checkSiteName(name) },
+      input: { label: t('useSites.name'), value: '', check: name => (name ? desk.checkSiteName(name) : Promise.resolve(null)) },
       confirm: t('useSites.next')
     })
     if (!named?.text) return

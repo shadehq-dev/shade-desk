@@ -55,7 +55,8 @@ const icon = (check: Check) => check.notStarted ? 'i-lucide-circle-dashed' : che
 </script>
 
 <template>
-  <div class="grid max-w-3xl grid-cols-1 gap-6 p-4">
+  <div class="h-full overflow-auto">
+    <div class="grid max-w-3xl grid-cols-1 gap-6 p-4">
     <section class="grid grid-cols-1 gap-2" aria-labelledby="data">
       <h2 id="data" class="text-sm font-semibold text-highlighted">
         {{ t('pages.settings.data') }}
@@ -131,5 +132,6 @@ const icon = (check: Check) => check.notStarted ? 'i-lucide-circle-dashed' : che
         </ul>
       </div>
     </section>
+    </div>
   </div>
 </template>

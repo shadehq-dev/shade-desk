@@ -37,13 +37,20 @@ const tabs = computed<NavigationMenuItem[]>(() => [
         <SiteButtons :site="current" />
       </div>
     </Teleport>
-    <!-- Whole labels, scrolling sideways in the smallest window rather than cut short. -->
-    <UNavigationMenu
-      :items="tabs"
-      :aria-label="t('pages.site.tabs')"
-      class="overflow-x-auto border-b border-default px-1"
-      :ui="{ root: '[&>div]:min-w-max', item: 'shrink-0', link: 'px-2' }"
-    />
+    <!-- Whole labels, wrapping to another row in the smallest window: every screen stays visible and in reach. -->
+    <nav class="flex flex-wrap gap-1 border-b border-default px-2 py-1" :aria-label="t('pages.site.tabs')">
+      <ULink
+        v-for="tab in tabs"
+        :key="String(tab.to)"
+        :to="tab.to"
+        :aria-current="route.path === tab.to || (tab.exact !== true && route.path.startsWith(tab.to + '/')) ? 'page' : undefined"
+        class="flex items-center gap-1.5 rounded-md px-2 py-1 text-ui text-muted hover:bg-elevated hover:text-highlighted"
+        :class="{ 'bg-elevated text-highlighted font-medium': route.path === tab.to || (tab.exact !== true && route.path.startsWith(tab.to + '/')) }"
+      >
+        <UIcon :name="tab.icon ?? 'i-lucide-circle'" class="size-4" aria-hidden="true" />
+        {{ tab.label }}
+      </ULink>
+    </nav>
     <div class="min-h-0 flex-1 overflow-auto">
       <NuxtPage :site="current" />
     </div>

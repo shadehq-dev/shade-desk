@@ -176,7 +176,7 @@ impl Live {
                 self.confirmations.push(confirmation);
             }
             Event::Answered { id, .. } => self.confirmations.retain(|confirmation| confirmation.id != id),
-            Event::Snapshot { .. } | Event::SnapshotDeleted { .. } => return false,
+            Event::Snapshot { .. } | Event::SnapshotDeleted { .. } | Event::Working { .. } => return false,
         }
         true
     }
