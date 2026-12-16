@@ -3,6 +3,13 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.0-next.2 (16 December 2026)
+
+- Desk follows SHADE's module rename: the check, the SDK, the dev-modules variable, the packages folder, the
+  catalogue route and the official repositories have their module names, and a site's own modules live in
+  `modules/`. A site made before keeps its `plugins/` folder, which Desk reads as before. The screen's Modules
+  tab and the `shade-desk modules` command follow.
+
 ## 0.1.0-next.1 (5 December 2026)
 
 - `remove --data`, and Remove with its data in the app, also deletes the checkout Desk cloned for a site made with
@@ -27,7 +34,7 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   the site's `.env` only. The API restarts only when one of the site's own sources changes.
 - Desk sets a site up and reads it through SHADE's own console commands (`migrate`, `create-admin`, `create-token`,
   `status`, `schema`), so it needs a SHADE checkout that has them. Once the API answers, SHADE's status is asked: a
-  plugin left out, a pending migration or background work that is not running shows as the site's warning.
+  module left out, a pending migration or background work that is not running shows as the site's warning.
 - `shade-desk new <name>` clones SHADE into Desk's data folder and adds it as a site, with a starter from SHADE's
   frontend kit (Astro, Next, Nuxt, SvelteKit, a content site, or a shop and booking site) or without a frontend.
 - Snapshots of a site's database and uploads: take, restore after the site's name is typed, delete. `reset` starts a
@@ -35,7 +42,7 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 - `shade-desk import <site> <export.tar>` loads a SHADE content export into a site, after a snapshot that is put back
   when SHADE refuses the import.
 - Per site, on request: Mailpit catching every email it sends, RustFS keeping its uploads over S3, and shade-programs
-  running its plugins' services. `shade-desk bucket` lists a site's bucket a folder at a time and deletes a file.
+  running its modules' services. `shade-desk bucket` lists a site's bucket a folder at a time and deletes a file.
 - `shade-desk files <site> [path]` lists a folder of a site's checkout, and `shade-desk git <site>` where it stands in
   git: its branch, ahead and behind, what is not committed, and the workspace's submodules not as pinned.
 - `shade-desk doctor` checks the tools Desk needs, its own parts and every running site, and says what to do about
@@ -48,14 +55,14 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   `--unset` change it once SHADE's check finds no problem, after keeping a copy of the old file.
 - `shade-desk queue <site>` lists a site's queue and its failed jobs from SHADE's `queue`; `--run-again` sends a
   failed event delivery again.
-- `shade-desk plugins <site>` lists a site's plugins with SHADE's check of the linked ones and the API's last start for
-  a change in each; `link`, `unlink`, and `new` for a plugin from the plugin SDK's template, linked to the site.
+- `shade-desk modules <site>` lists a site's modules with SHADE's check of the linked ones and the API's last start for
+  a change in each; `link`, `unlink`, and `new` for a module from the module SDK's template, linked to the site.
 
 ### The app
 
 - A window for the same daemon: the sites with their state, and each site's overview, logs (followed live and
   searchable, filtered by level, an error line linking to the admin's errors), files, database (one read-only query),
-  snapshots, plugins, services, `.env`, queue, console (SHADE's doctor as Health, with Apply migrations beside a failed migrations
+  snapshots, modules, services, `.env`, queue, console (SHADE's doctor as Health, with Apply migrations beside a failed migrations
   check, and its console commands as buttons, a token made there shown once) and tests (SHADE's tests run with their
   output as it comes, the last runs, Playwright's report, and who holds SHADE's test lock and slots); with mail on,
   Mailpit's inbox inside the window, and with files on, the bucket's files to open or delete. New site, adding a
@@ -66,11 +73,11 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 - Queue: each queue's jobs waiting, in flight, failed and finished in the last 1, 7 or 30 days, and the newest failed
   jobs with their error, from SHADE's queue command, looked at again every 15 seconds while the site runs; *Run again*
   for a failed event delivery. A job's data never shows.
-- Plugins: *New plugin* from the plugin SDK's template, in a folder you choose, with the site's SDK, installed and
-  linked; linking and unlinking folders; each plugin with whether SHADE loaded it, the problems SHADE's plugin check
+- Modules: *New module* from the module SDK's template, in a folder you choose, with the site's SDK, installed and
+  linked; linking and unlinking folders; each module with whether SHADE loaded it, the problems SHADE's module check
   finds in a linked one, and when the API last started again for a change in it, a failed start with what the API
   said. A problem or failure that names a file opens it in your editor at its line.
-- Files: a site's checkout as a tree, read a folder at a time, with shortcuts to its plugins, frontend, migrations,
+- Files: a site's checkout as a tree, read a folder at a time, with shortcuts to its modules, frontend, migrations,
   `.env` and `CLAUDE.local.md`; each file opens in your editor, shows in the file manager or has its path copied, and a
   folder also opens in the system's own terminal. The overview says where the checkout stands in git.
 - A tray icon to open, start and stop sites; closing the window keeps the app in the tray. A command palette
@@ -85,7 +92,7 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
 
 - `shade-desk mcp` is an MCP server for coding agents: the sites, their status and logs, a read-only database query
   (every column but those SHADE marks secret), snapshots, migrations, tests under SHADE's test lock, SHADE's doctor,
-  linking a plugin folder and the site's plugins checked, the site's queue, where the checkout stands in git, the file bucket read a
+  linking a module folder and the site's modules checked, the site's queue, where the checkout stands in git, the file bucket read a
   folder at a time, and the site's `.env` against SHADE's variables (no secret's value). Restoring, migrating and resetting ask you to type the site's
   name first.
 - Each site gets a `.mcp.json` and a section in its `CLAUDE.local.md`, both kept out of git; the tracked `CLAUDE.md` is
