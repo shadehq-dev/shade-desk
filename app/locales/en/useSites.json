@@ -18,11 +18,11 @@
   "created": "{site} is ready to start",
   "newFailed": "The new site was not made",
   "removeTitle": "Remove {site}?",
-  "removeDescription": "Desk forgets {site}; its folder stays as it is. Keep its database, uploads, logs and snapshots in Desk's data folder, or remove them too. Stop it first if it runs.",
+  "removeDescription": "Desk forgets {site}. Keep its database, uploads, logs and snapshots in Desk's data folder, or remove them too, with the checkout Desk cloned when {site} was made as a new site. A folder you added stays as it is. Stop it first if it runs.",
   "keepData": "Remove, keep its data",
   "removeData": "Remove with its data",
   "removeDataTitle": "Remove {site} and its data?",
-  "removeDataDescription": "{site}'s database, Valkey number, uploads, logs and snapshots are deleted. This cannot be undone. Its folder stays.",
+  "removeDataDescription": "{site}'s database, Valkey number, uploads, logs and snapshots are deleted, and its folder too when Desk cloned it as a new site. This cannot be undone. A folder you added stays.",
   "typeName": "Type {site} to confirm",
   "removed": "{site} removed",
   "removeFailed": "{site} was not removed"

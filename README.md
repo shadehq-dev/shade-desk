@@ -4,7 +4,8 @@ Shade Desk is a developer tool for people building on SHADE. It runs SHADE sites
 site gets an address (`http://blog.localhost:4780`), a database, a Valkey number, its processes and their logs, started
 and stopped with one command or from its window.
 
-Version 0.1.0 is being prepared; there is no release yet. What each version changes is in [CHANGELOG.md](CHANGELOG.md).
+Version 0.1.0 isn't out yet; [0.1.0-next.1](https://github.com/shadehq-dev/shade-desk/releases/tag/v0.1.0-next.1) is a
+pre-release. What each version changes is in [CHANGELOG.md](CHANGELOG.md).
 Desk was planned in SHADE's own workspace, which is not public. Its window shell and process handling come from Haunt,
 RG Digital's own desktop app (not public either).
 
@@ -26,7 +27,8 @@ Windows is the supported system for 0.1.0. macOS and Linux builds are made, but 
 
 ## Install
 
-The installers will be on the repository's releases page. They are not signed:
+The installers of the pre-release are on the repository's
+[releases page](https://github.com/shadehq-dev/shade-desk/releases). They are not signed:
 
 - **Windows**: SmartScreen says it protected your PC. Choose *More info*, then *Run anyway*.
 - **macOS**: Gatekeeper refuses to open the app the first time. Open *System Settings*, *Privacy & Security*, and
@@ -41,6 +43,7 @@ updates* looks again), and a newer version is offered under the title bar. Nothi
 the app starts again. Start your sites again afterwards. An update is installed only when it carries a signature
 from Desk's own update key; that key is not an operating-system certificate, so the warnings above stay. On Windows,
 close agent sessions that run `shade-desk mcp` first, since a running `shade-desk` cannot be replaced.
+GitHub's "latest release" skips pre-releases, so updates start working from the first stable release.
 
 ## First run
 
@@ -85,8 +88,8 @@ Outside it, Desk keeps:
 
 1. Stop every site: `shade-desk down`.
 2. Remove each site with its data: `shade-desk remove <site> --data`. This drops its database, deletes its uploads,
-   logs and secrets, its services' containers, and takes Desk's lines out of its folder. The site's folder itself
-   stays.
+   logs and secrets, its services' containers, and takes Desk's lines out of its folder. A site made with New site
+   loses its checkout in `checkouts/` too; a folder you added yourself stays.
 3. Stop the daemon: `shade-desk daemon stop`.
 4. Remove the Valkey container: `docker rm -f shade-desk-valkey-<hash>` (`docker ps -a --filter name=shade-desk-`
    lists what is left). The images Desk pulled (Valkey, Mailpit, RustFS) can go with `docker image rm`.
@@ -141,6 +144,11 @@ shade-desk list
   the site's `.env` (`shade/.env` in the workspace). Nothing else in that file changes, so `pnpm dev` keeps working.
   A workspace also gets the sample site Voorbeeld (`scripts/screenshots/sample.mjs`: the website and analytics plugins
   switched on, pages in Dutch and English), so its frontend has something to show.
+- Each site's database has the three roles SHADE runs with, made as its deployment templates make them: the owner
+  `desk_<site>` (`DATABASE_OWNER_URL`, the migrations), the running role `deskapp_<site>`, which owns nothing
+  (`DATABASE_URL`), and the backup role `deskbackup_<site>` (`DATABASE_BACKUP_URL`). The API and SHADE's console commands
+  get all three addresses, the admin's dev server only `DATABASE_URL`. A site an older Desk set up with one role is set
+  up again from scratch on its next `up`.
 - `shade-desk logs <site> [api|admin|site|setup|tests] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
 - `shade-desk files <site> [path] [--all]` lists one folder of the site's checkout, without what git ignores, `.git`
   and `node_modules` unless `--all`; `shade-desk git <site>` says its branch, how far ahead of and behind its
@@ -222,7 +230,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | `migrate`, `reset` | core's migrations, then the plugins' as the site starts again; a site set up again from empty |
 | `site_doctor` | SHADE's doctor on a site: its checks (env, secrets, Redis, migrations, last upgrade) as JSON |
 | `run_tests` | SHADE's unit tests (vitest) or browser tests (Playwright), all, some files or what the changes reach, under SHADE's test lock, never beside another session's checks or browser tests; listed in the window with the other runs |
-| `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_PLUGINS`) |
+| `link_plugin` | a plugin folder from elsewhere loaded into the site (`SHADE_DEV_MODULES`) |
 | `site_bucket` | one folder of the site's file bucket (with files on), as `shade-desk bucket` (read only) |
 | `site_git` | where the site's checkout stands in git, as `shade-desk git` (read only) |
 | `site_env` | the site's `.env` against SHADE's variables, and the problems SHADE finds, as `shade-desk env` (read only, no secret's value) |

@@ -1,6 +1,7 @@
-# Copied from Haunt (plans/d3-plan-2026-11-14.md, section 7): builds the app for Windows, macOS (Apple silicon and
-# Intel) and Linux, with the shade-desk program beside it, and attaches the installers to a draft release. Runs on a
-# version tag (v0.1.0) or by hand. It has not run yet: Windows is built and tried locally (pnpm app:build). The apps are not signed: Windows SmartScreen and macOS Gatekeeper warn on first open.
+# Builds the app for Windows, macOS (Apple silicon and Intel) and Linux, with the shade-desk program beside it, and
+# attaches the installers to a release. A version tag (v0.1.0, v0.1.0-next.0) publishes the release at once, as a
+# pre-release when the tag has a hyphen; a manual run makes a draft. Windows is also built locally (pnpm app:build).
+# The apps are not signed: Windows SmartScreen and macOS Gatekeeper warn on first open.
 # The updates are: each installer gets a .sig from Desk's own update key (crates/desk-app/tauri.release.json), and the
 # release gets latest.json, the feed the app looks at (plugins.updater in crates/desk-app/tauri.conf.json). The private
 # key and its password are the repository secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
@@ -90,7 +91,8 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: Shade Desk __VERSION__
           releaseBody: 'Install the file for your system. Shade Desk needs Node 26, pnpm 12, Docker and PostgreSQL 18 for the sites it runs.'
-          releaseDraft: true
+          releaseDraft: ${{ github.ref_type != 'tag' }}
+          prerelease: ${{ github.ref_type == 'tag' && contains(github.ref_name, '-') }}
           # latest.json points Windows at the NSIS installer, which installs for the user alone.
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
