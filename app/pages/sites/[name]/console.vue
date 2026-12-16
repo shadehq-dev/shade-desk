@@ -244,7 +244,14 @@ async function copyToken(): Promise<void> {
       <h2 id="console-answer" class="text-sm font-semibold text-highlighted">
         {{ t('pages.site.console.answer', { command: answer.command }) }}
       </h2>
-      <ConsoleResult :answer="answer" />
+      <div class="overflow-hidden rounded-md border border-default bg-muted">
+        <p class="border-b border-default px-3 py-1.5 font-mono text-label text-muted">
+          <span class="text-success" aria-hidden="true">❯</span> shade {{ answer.command }}
+        </p>
+        <div class="p-3">
+          <ConsoleResult :answer="answer" />
+        </div>
+      </div>
     </section>
   </div>
 </template>

@@ -212,35 +212,39 @@ async function save(force = false): Promise<void> {
         <p v-if="!shades.length" class="text-ui text-muted">
           {{ t('pages.site.env.none') }}
         </p>
-        <div v-for="variable in shades" :key="variable.name" class="grid gap-1 rounded-md border border-default p-2" :class="{ 'border-warning': problemOf(variable.name) }">
-          <div class="flex flex-wrap items-center gap-2">
-            <label :for="`env-${variable.name}`" class="font-mono text-label font-semibold text-highlighted">{{ variable.name }}</label>
-            <UBadge v-if="variable.required" size="sm" color="neutral" variant="subtle" :label="t('pages.site.env.required')" />
-            <UBadge v-if="variable.secret" size="sm" color="warning" variant="subtle" icon="i-lucide-lock" :label="t('pages.site.env.secret')" />
-            <UBadge v-if="variable.desk" size="sm" color="info" variant="subtle" :label="t('pages.site.env.desks')" />
-            <UBadge v-if="variable.name in edits || removed.includes(variable.name)" size="sm" color="primary" variant="subtle" :label="t('pages.site.env.changed')" />
+        <div v-for="variable in shades" :key="variable.name" class="grid gap-1 rounded-md border border-default p-2 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] sm:gap-x-4" :class="{ 'border-warning': problemOf(variable.name) }">
+          <div class="grid content-start gap-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <label :for="`env-${variable.name}`" class="font-mono text-label font-semibold text-highlighted">{{ variable.name }}</label>
+              <UBadge v-if="variable.required" size="sm" color="neutral" variant="subtle" :label="t('pages.site.env.required')" />
+              <UBadge v-if="variable.secret" size="sm" color="warning" variant="subtle" icon="i-lucide-lock" :label="t('pages.site.env.secret')" />
+              <UBadge v-if="variable.desk" size="sm" color="info" variant="subtle" :label="t('pages.site.env.desks')" />
+              <UBadge v-if="variable.name in edits || removed.includes(variable.name)" size="sm" color="primary" variant="subtle" :label="t('pages.site.env.changed')" />
+            </div>
+            <p class="text-label text-muted">
+              {{ variable.description || t('pages.site.env.noDescription') }}
+            </p>
+            <p v-if="variable.desk" class="text-label text-muted">
+              {{ t('pages.site.env.desksHint') }}
+            </p>
           </div>
-          <p class="text-label text-muted">
-            {{ variable.description || t('pages.site.env.noDescription') }}
-          </p>
-          <p v-if="variable.desk" class="text-label text-muted">
-            {{ t('pages.site.env.desksHint') }}
-          </p>
-          <EnvField
-            :id="`env-${variable.name}`"
-            :variable="variable"
-            :value="valueOf(variable)"
-            :is-set="isSet(variable)"
-            :shown="shown[variable.name] ?? null"
-            :edited="variable.name in edits"
-            @edit="edit(variable, $event)"
-            @show="show(variable)"
-            @hide="hide(variable.name)"
-            @take-out="takeOut(variable)"
-          />
-          <p v-if="problemOf(variable.name)" class="text-ui text-error">
-            {{ problemOf(variable.name) }}
-          </p>
+          <div class="grid content-start gap-1">
+            <EnvField
+              :id="`env-${variable.name}`"
+              :variable="variable"
+              :value="valueOf(variable)"
+              :is-set="isSet(variable)"
+              :shown="shown[variable.name] ?? null"
+              :edited="variable.name in edits"
+              @edit="edit(variable, $event)"
+              @show="show(variable)"
+              @hide="hide(variable.name)"
+              @take-out="takeOut(variable)"
+            />
+            <p v-if="problemOf(variable.name)" class="text-ui text-error">
+              {{ problemOf(variable.name) }}
+            </p>
+          </div>
         </div>
       </section>
 
