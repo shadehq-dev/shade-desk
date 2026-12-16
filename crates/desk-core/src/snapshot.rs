@@ -29,6 +29,9 @@ pub struct Snapshot {
     pub label: String,
     /// The same time as `2026-11-14T15:30:12Z`.
     pub taken_at: String,
+    /// The snapshot folder's size in bytes (0 when it cannot be read).
+    #[serde(default)]
+    pub size: u64,
 }
 
 /// `snapshot.json`: the snapshot and what `restore` puts back besides the database and the uploads.
@@ -111,15 +114,33 @@ pub fn list(home: &Home, site: &str) -> Result<Vec<Snapshot>> {
     };
     let mut snapshots = Vec::new();
     for entry in entries {
-        let info = entry?.path().join(INFO);
+        let entry = entry?;
+        let info = entry.path().join(INFO);
         // A folder without its snapshot.json is one whose taking failed half way: not a snapshot.
         if let Ok(text) = std::fs::read_to_string(&info) {
             let kept: Kept = serde_json::from_str(&text).context(format!("reading {}", info.display()))?;
-            snapshots.push(kept.snapshot);
+            let mut snapshot = kept.snapshot;
+            snapshot.size = dir_size(&entry.path()).unwrap_or(0);
+            snapshots.push(snapshot);
         }
     }
     snapshots.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(snapshots)
+}
+
+/// A folder's size in bytes, walking it; 0 on error.
+fn dir_size(path: &std::path::Path) -> std::io::Result<u64> {
+    let mut total = 0;
+    for entry in std::fs::read_dir(path)? {
+        let entry = entry?;
+        let meta = entry.metadata()?;
+        total += if meta.is_dir() {
+            dir_size(&entry.path())?
+        } else {
+            meta.len()
+        };
+    }
+    Ok(total)
 }
 
 /// Takes a snapshot of a site that is set up, labelled `label`, while it runs or not. Blocking.
@@ -152,6 +173,7 @@ pub fn take(home: &Home, site: &Site, postgres: &Postgres, label: &str) -> Resul
         id,
         label: label.to_string(),
         taken_at,
+        size: 0,
     };
     let result = (|| -> Result<()> {
         postgres.dump(&database, password, &dir.join(DUMP))?;

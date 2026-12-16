@@ -421,6 +421,12 @@ commands! {
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/env/value", site.name), Some(&serde_json::json!({ "name": name }))).await?;
         answer.get("value").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no value.".to_string())
     }
+    /// Starts a stopped site again from an empty database with a new admin, after a snapshot of what was there.
+    fn reset_site(desk, site: String) -> crate::live::Site {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/reset", site.name), None).await?;
+        serde_json::from_value::<desk_core::daemon::SiteState>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
     /// Cancels a new site's clone: it stops at the next step and cleans up. The site may not be registered yet, so
     /// the name goes as it is.
     fn cancel_site(desk, site: String) -> bool {

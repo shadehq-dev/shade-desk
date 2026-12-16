@@ -135,6 +135,8 @@ export const commands = {
 	adminPassword: (site: string) => __TAURI_INVOKE<string>("admin_password", { site }),
 	/**  One variable's value in a site's `.env`, a secret's too, which the window shows for a few seconds. */
 	envValue: (site: string, name: string) => __TAURI_INVOKE<string>("env_value", { site, name }),
+	/**  Starts a stopped site again from an empty database with a new admin, after a snapshot of what was there. */
+	resetSite: (site: string) => __TAURI_INVOKE<Site>("reset_site", { site }),
 	/**
 	 *  Cancels a new site's clone: it stops at the next step and cleans up. The site may not be registered yet, so
 	 *  the name goes as it is.
@@ -457,6 +459,8 @@ export type Snapshot = {
 	label: string,
 	/**  `2026-11-14T15:30:12Z`. */
 	takenAt: string,
+	/**  The snapshot folder's size in bytes (capped at u32::MAX for the bindings). */
+	size: number,
 };
 
 export type Startup = {

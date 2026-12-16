@@ -24,6 +24,23 @@ async function removeSite(): Promise<void> {
   if (await remove(props.site.name)) await navigateTo('/')
 }
 
+// Starts the site again from an empty database with a new admin, after a snapshot of what was there; the site's
+// name typed first, as for an agent.
+async function resetSite(): Promise<void> {
+  const site = props.site.name
+  const answer = await useDialog().prompt({
+    title: t('SiteMenu.resetTitle', { site }),
+    description: t('SiteMenu.resetDescription', { site }),
+    input: { label: t('SiteMenu.typeName', { site }), value: '', placeholder: site, match: site },
+    confirm: t('SiteMenu.resetConfirm')
+  })
+  if (!answer) return
+  await run(async () => {
+    await desk.resetSite(site)
+    toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('SiteMenu.reseted', { site }) })
+  }, t('SiteMenu.resetFailed', { site }))
+}
+
 // A content export of the site (never people or secrets) written into Desk's data folder; the toast offers to show
 // the file in the file manager.
 async function exportContent(): Promise<void> {
@@ -66,6 +83,7 @@ const items = computed<DropdownMenuItem[][]>(() => [
   [{ label: t('SiteMenu.reveal'), icon: 'i-lucide-folder-open', onSelect: () => run(() => desk.revealSite(props.site.name), t('SiteMenu.revealFailed')) }],
   [{ label: t('SiteMenu.import'), icon: 'i-lucide-file-input', onSelect: importContent }],
   [{ label: t('SiteMenu.export'), icon: 'i-lucide-file-output', disabled: props.site.state !== 'running', onSelect: exportContent }],
+  [{ label: t('SiteMenu.reset'), icon: 'i-lucide-rotate-ccw', color: 'error' as const, disabled: props.site.state === 'running' || props.site.state === 'starting', onSelect: resetSite }],
   props.site.state === 'running' || props.site.state === 'starting'
     ? [{ label: t('SiteMenu.removeRunning'), icon: 'i-lucide-trash-2', disabled: true }]
     : [{ label: t('SiteMenu.remove'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: removeSite }]
