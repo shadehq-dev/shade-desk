@@ -14,9 +14,9 @@ pub struct Site {
     pub kind: Kind,
     /// 0 to `ports::MAX_SITES - 1`: the site's block of ports (`ports::block`) and its Valkey database number.
     pub slot: u16,
-    /// Plugin folders of the developer's own, loaded besides the site's (`link_plugin`), as absolute paths.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub plugins: Vec<PathBuf>,
+    /// Folders of the developer's own modules, loaded besides the site's (`link_module`), as absolute paths.
+    #[serde(default, alias = "modules", skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<PathBuf>,
     /// The services switched on for the site (plans/d4-plan-2026-11-14.md), in `Service::ALL`'s order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<Service>,
@@ -33,7 +33,7 @@ pub enum Service {
     Mail,
     /// RustFS, holding the site's uploads over S3.
     Files,
-    /// shade-programs, running the site's plugins' services.
+    /// shade-programs, running the site's modules' services.
     Services,
 }
 
@@ -168,15 +168,15 @@ impl Registry {
             folder,
             kind,
             slot,
-            plugins: Vec::new(),
+            modules: Vec::new(),
             services: Vec::new(),
             cloned: false,
         });
         Ok(self.sites.last().expect("just pushed"))
     }
 
-    /// Adds a plugin folder of the developer's to a site's (`linked`), or takes it out. The folder must hold a
-    /// `plugin.ts`, and may have no comma: `SHADE_DEV_MODULES` is a list with commas.
+    /// Adds a folder of the developer's to a site's modules (`linked`), or takes it out. The folder must hold a
+    /// `module.ts`, and may have no comma: `SHADE_DEV_MODULES` is a list with commas.
     pub fn link(&mut self, name: &str, folder: &Path, linked: bool) -> Result<&Site> {
         let folder = std::path::absolute(folder)?;
         let index = self
@@ -184,11 +184,11 @@ impl Registry {
             .iter()
             .position(|site| site.name == name)
             .ok_or_else(|| Error::new(format!("No site is called \"{name}\"")))?;
-        let plugins = &mut self.sites[index].plugins;
+        let modules = &mut self.sites[index].modules;
         if linked {
-            if !folder.join("plugin.ts").is_file() {
+            if !folder.join("module.ts").is_file() {
                 return Err(Error::new(format!(
-                    "{} is not a plugin's folder (it has no plugin.ts)",
+                    "{} is not a module's folder (it has no module.ts)",
                     folder.display()
                 )));
             }
@@ -198,11 +198,11 @@ impl Registry {
                     folder.display()
                 )));
             }
-            if !plugins.contains(&folder) {
-                plugins.push(folder);
+            if !modules.contains(&folder) {
+                modules.push(folder);
             }
-        } else if let Some(at) = plugins.iter().position(|plugin| *plugin == folder) {
-            plugins.remove(at);
+        } else if let Some(at) = modules.iter().position(|module| *module == folder) {
+            modules.remove(at);
         } else {
             return Err(Error::new(format!("{} is not linked to {name}", folder.display())));
         }

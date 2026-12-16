@@ -29,7 +29,7 @@ struct Listed {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Variable {
     pub name: String,
-    /// SHADE's description; none for a variable SHADE's API does not read (the frontend's, a plugin's).
+    /// SHADE's description; none for a variable SHADE's API does not read (the frontend's, a module's).
     pub description: Option<String>,
     pub secret: bool,
     pub required: bool,

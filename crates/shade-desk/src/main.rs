@@ -31,7 +31,7 @@ enum Command {
         name: String,
         /// Its frontend: a copy of this SHADE starter in site/ (a framework's minimal site, content-site: a blog or news
         /// site in Astro, or shop-and-booking: a shop and booking site in Astro, with the commerce and appointments
-        /// plugins cloned into plugins/ for their client packages); without it, the API and admin only.
+        /// modules cloned into modules/ for their client packages); without it, the API and admin only.
         #[arg(long, value_parser = desk_core::new_site::STARTERS)]
         starter: Option<String>,
     },
@@ -180,13 +180,13 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
-    /// A site's plugins: its own and the folders linked to it, whether SHADE loaded each, what SHADE's plugin check
-    /// finds in a linked one and when the API last started again for a change in it. Fails when a linked plugin has a
+    /// A site's modules: its own and the folders linked to it, whether SHADE loaded each, what SHADE's module check
+    /// finds in a linked one and when the API last started again for a change in it. Fails when a linked module has a
     /// problem.
-    Plugins {
+    Modules {
         site: String,
         #[command(subcommand)]
-        action: Option<PluginAction>,
+        action: Option<ModuleAction>,
     },
     /// A site's queue from SHADE's queue command: per queue the jobs waiting, in flight, failed and finished in the last
     /// days, then the newest failed jobs with their error. With --run-again, a failed job that delivers an event is
@@ -230,12 +230,12 @@ enum Command {
 }
 
 #[derive(Subcommand)]
-enum PluginAction {
-    /// Loads a plugin folder of yours (one with a plugin.ts) into the site; a running site starts again.
+enum ModuleAction {
+    /// Loads a module folder of yours (one with a module.ts) into the site; a running site starts again.
     Link { folder: PathBuf },
     /// Takes a linked folder out again.
     Unlink { folder: PathBuf },
-    /// A new plugin from the plugin SDK's template, in shade-plugin-<name> inside <folder>, linked to the site.
+    /// A new module from the module SDK's template, in shade-module-<name> inside <folder>, linked to the site.
     New {
         /// Lowercase words with dashes (opening-times).
         name: String,
@@ -533,7 +533,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 println!("  {note}");
             }
             println!(
-                "Secrets never come over: set the SMTP password, payment keys and plugins' secret settings again."
+                "Secrets never come over: set the SMTP password, payment keys and modules' secret settings again."
             );
         }
         Command::Bucket {
@@ -588,7 +588,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             unset,
             force,
         } => return env_command(&home, &site, set, unset, force).await,
-        Command::Plugins { site, action } => return plugins_command(&home, &site, action).await,
+        Command::Modules { site, action } => return modules_command(&home, &site, action).await,
         Command::Queue { site, days, run_again } => queue_command(&home, &site, days, run_again).await?,
         Command::Doctor { dev_check } => return doctor_command(&home, dev_check).await,
         Command::Psql { site, url, args } => return psql(&home, &site, url, &args),
@@ -749,25 +749,25 @@ fn env_line(variable: &desk_core::env_editor::Variable) -> String {
     }
 }
 
-/// `shade-desk plugins`: links, unlinks or makes a plugin, then lists the site's plugins.
-async fn plugins_command(home: &Home, site: &str, action: Option<PluginAction>) -> Result<ExitCode> {
+/// `shade-desk modules`: links, unlinks or makes a module, then lists the site's modules.
+async fn modules_command(home: &Home, site: &str, action: Option<ModuleAction>) -> Result<ExitCode> {
     // A folder as the daemon gets it: whole, wherever the command runs.
     let whole = |folder: PathBuf| {
         std::path::absolute(&folder).map_err(|error| Error::new(format!("{}: {error}", folder.display())))
     };
     match action {
-        Some(PluginAction::Link { folder }) => {
+        Some(ModuleAction::Link { folder }) => {
             let body = serde_json::json!({ "folder": whole(folder)?, "linked": true });
-            client::call(home, Method::POST, &format!("/sites/{site}/plugins"), Some(&body)).await?;
+            client::call(home, Method::POST, &format!("/sites/{site}/modules"), Some(&body)).await?;
         }
-        Some(PluginAction::Unlink { folder }) => {
+        Some(ModuleAction::Unlink { folder }) => {
             let body = serde_json::json!({ "folder": whole(folder)?, "linked": false });
-            client::call(home, Method::POST, &format!("/sites/{site}/plugins"), Some(&body)).await?;
+            client::call(home, Method::POST, &format!("/sites/{site}/modules"), Some(&body)).await?;
         }
-        Some(PluginAction::New { name, folder }) => {
+        Some(ModuleAction::New { name, folder }) => {
             let body = serde_json::json!({ "name": name, "parent": whole(folder)? });
-            let value = client::call(home, Method::POST, &format!("/sites/{site}/plugins/new"), Some(&body)).await?;
-            let made: desk_core::plugin_dev::Made = serde_json::from_value(value)?;
+            let value = client::call(home, Method::POST, &format!("/sites/{site}/modules/new"), Some(&body)).await?;
+            let made: desk_core::module_dev::Made = serde_json::from_value(value)?;
             println!("Made {} and linked it to {site}.", made.folder.display());
             if let Some(said) = &made.install_error {
                 eprintln!("pnpm install failed there; run it again in that folder:\n{said}");
@@ -775,26 +775,26 @@ async fn plugins_command(home: &Home, site: &str, action: Option<PluginAction>) 
         }
         None => {}
     }
-    let value = client::call(home, Method::GET, &format!("/sites/{site}/plugins?fresh=true"), None).await?;
-    let plugins: desk_core::plugin_dev::Plugins = serde_json::from_value(value)?;
+    let value = client::call(home, Method::GET, &format!("/sites/{site}/modules?fresh=true"), None).await?;
+    let modules: desk_core::module_dev::Modules = serde_json::from_value(value)?;
     let mut ok = true;
-    if let Some(error) = &plugins.check_error {
+    if let Some(error) = &modules.check_error {
         ok = false;
-        eprintln!("SHADE's plugin check gave no answer, so the linked plugins are not checked: {error}");
+        eprintln!("SHADE's module check gave no answer, so the linked modules are not checked: {error}");
     }
-    for (title, list) in [("Own", &plugins.own), ("Linked", &plugins.linked)] {
+    for (title, list) in [("Own", &modules.own), ("Linked", &modules.linked)] {
         if list.is_empty() {
             continue;
         }
         println!("{title}:");
-        for plugin in list {
-            let loaded = match plugin.loaded {
+        for module in list {
+            let loaded = match module.loaded {
                 Some(true) => "loaded",
                 Some(false) => "not loaded",
                 None => "not started yet",
             };
-            println!("  {:<24} {loaded:<16} {}", plugin.name, plugin.folder);
-            if let Some(build) = &plugin.build {
+            println!("  {:<24} {loaded:<16} {}", module.name, module.folder);
+            if let Some(build) = &module.build {
                 let how = if build.failed {
                     "failed after"
                 } else {
@@ -805,7 +805,7 @@ async fn plugins_command(home: &Home, site: &str, action: Option<PluginAction>) 
                     eprintln!("    at {file}:{line}");
                 }
             }
-            for problem in plugin.problems.iter().flatten() {
+            for problem in module.problems.iter().flatten() {
                 ok = false;
                 match (&problem.file, problem.line) {
                     (Some(file), Some(line)) => eprintln!("    {file}:{line}: {}", problem.message),

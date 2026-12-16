@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 
-// A site's own screen: its state and buttons above its screens (overview, logs, files, .env, database, snapshots, plugins, services, console, tests, queue, and mail and bucket when those are on), or that no
+// A site's own screen: its state and buttons above its screens (overview, logs, files, .env, database, snapshots, modules, services, console, tests, queue, and mail and bucket when those are on), or that no
 // site has that name.
 const route = useRoute()
 const name = computed(() => String(route.params.name))
@@ -18,7 +18,7 @@ const tabs = computed<NavigationMenuItem[]>(() => [
   { label: t('pages.site.envTab'), icon: 'i-lucide-file-key', to: `/sites/${name.value}/env` },
   { label: t('pages.site.databaseTab'), icon: 'i-lucide-database', to: `/sites/${name.value}/database` },
   { label: t('pages.site.snapshotsTab'), icon: 'i-lucide-history', to: `/sites/${name.value}/snapshots` },
-  { label: t('pages.site.pluginsTab'), icon: 'i-lucide-puzzle', to: `/sites/${name.value}/plugins` },
+  { label: t('pages.site.modulesTab'), icon: 'i-lucide-puzzle', to: `/sites/${name.value}/modules` },
   { label: t('pages.site.servicesTab'), icon: 'i-lucide-container', to: `/sites/${name.value}/services` },
   { label: t('pages.site.consoleTab'), icon: 'i-lucide-terminal', to: `/sites/${name.value}/console` },
   { label: t('pages.site.testsTab'), icon: 'i-lucide-flask-conical', to: `/sites/${name.value}/tests` },

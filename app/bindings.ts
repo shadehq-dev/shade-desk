@@ -60,23 +60,23 @@ export const commands = {
 	 */
 	removeSite: (site: string, data: boolean, typed: string) => __TAURI_INVOKE<null>("remove_site", { site, data, typed }),
 	/**
-	 *  A site's own plugins and the folders linked to it, each with whether SHADE loaded it and when the API last
-	 *  started again for a change in it; the linked ones checked by SHADE's `plugin check`.
+	 *  A site's own modules and the folders linked to it, each with whether SHADE loaded it and when the API last
+	 *  started again for a change in it; the linked ones checked by SHADE's `module check`.
 	 *  SHADE's check is kept until the site starts again; `fresh` asks it again.
 	 */
-	plugins: (site: string, fresh: boolean) => __TAURI_INVOKE<Plugins>("plugins", { site, fresh }),
+	modules: (site: string, fresh: boolean) => __TAURI_INVOKE<Modules>("modules", { site, fresh }),
 	/**
-	 *  A new plugin named `name` (kebab-case) from the plugin SDK's template, in `shade-plugin-<name>` inside the
+	 *  A new module named `name` (kebab-case) from the module SDK's template, in `shade-module-<name>` inside the
 	 *  folder `parent`, linked to the site: its folder, and what pnpm said when its install failed.
 	 */
-	newPlugin: (site: string, name: string, parent: string) => __TAURI_INVOKE<NewPlugin>("new_plugin", { site, name, parent }),
+	newModule: (site: string, name: string, parent: string) => __TAURI_INVOKE<NewModule>("new_module", { site, name, parent }),
 	/**
-	 *  Opens a file of a plugin folder linked to a site in an editor of `editors`, at a line when one is given (the
+	 *  Opens a file of a module folder linked to a site in an editor of `editors`, at a line when one is given (the
 	 *  folder itself as a project for an empty `file`). Only a folder the site has linked, and only inside it.
 	 */
-	openPluginFile: (site: string, folder: string, file: string, editor: string, line: number | null) => __TAURI_INVOKE<null>("open_plugin_file", { site, folder, file, editor, line }),
-	/**  Links a plugin folder of the developer's to a site, or unlinks it; a running site starts again to load it. */
-	linkPlugin: (site: string, folder: string, linked: boolean) => __TAURI_INVOKE<null>("link_plugin", { site, folder, linked }),
+	openModuleFile: (site: string, folder: string, file: string, editor: string, line: number | null) => __TAURI_INVOKE<null>("open_module_file", { site, folder, file, editor, line }),
+	/**  Links a module folder of the developer's to a site, or unlinks it; a running site starts again to load it. */
+	linkModule: (site: string, folder: string, linked: boolean) => __TAURI_INVOKE<null>("link_module", { site, folder, linked }),
 	/**
 	 *  Switches one of a site's services on or off (mail, files, services); a running site starts again with it.
 	 *  Files sets a set-up site up again from empty after a snapshot, so it goes on only with the site's name typed;
@@ -319,47 +319,47 @@ export type Live = {
 	confirmations: Confirmation[],
 };
 
-/**  A plugin Desk made: its folder, and what pnpm said when installing it failed (it is linked all the same). */
-export type NewPlugin = {
-	folder: string,
-	installError: string | null,
-};
-
-export type Plugin = {
+export type Module = {
 	name: string,
 	folder: string,
 	/**  Whether SHADE loaded it when the site last started; null before it has started since Desk did. */
 	loaded: boolean | null,
-	/**  What SHADE's check found; null for the site's own plugins. */
-	problems: PluginProblem[] | null,
-	build: PluginBuild | null,
+	/**  What SHADE's check found; null for the site's own modules. */
+	problems: ModuleProblem[] | null,
+	build: ModuleBuild | null,
 };
 
-/**  When the API last started again for a change in the plugin. */
-export type PluginBuild = {
+/**  When the API last started again for a change in the module. */
+export type ModuleBuild = {
 	at: string,
 	file: string,
 	failed: boolean,
 	said: string[],
-	/**  The file of the plugin's folder (and its line) the failure names. */
+	/**  The file of the module's folder (and its line) the failure names. */
 	errorFile: string | null,
 	errorLine: number | null,
 };
 
-/**  A problem SHADE found, with the place in the plugin's folder its message names. */
-export type PluginProblem = {
+/**  A problem SHADE found, with the place in the module's folder its message names. */
+export type ModuleProblem = {
 	message: string,
 	file: string | null,
 	line: number | null,
 };
 
-export type Plugins = {
+export type Modules = {
 	/**  The site's own, always loaded. */
-	own: Plugin[],
+	own: Module[],
 	/**  Folders of the developer's, linked to the site. */
-	linked: Plugin[],
-	/**  Why SHADE's check gave no answer: the linked plugins are listed unchecked. */
+	linked: Module[],
+	/**  Why SHADE's check gave no answer: the linked modules are listed unchecked. */
 	checkError: string | null,
+};
+
+/**  A module Desk made: its folder, and what pnpm said when installing it failed (it is linked all the same). */
+export type NewModule = {
+	folder: string,
+	installError: string | null,
 };
 
 export type Process = {
@@ -384,7 +384,7 @@ export type QueueReport = {
 };
 
 export type Shortcut = {
-	/**  `plugins`, `frontend`, `migrations`, `env` or `claude`. */
+	/**  `modules`, `frontend`, `migrations`, `env` or `claude`. */
 	name: string,
 	path: string,
 	folder: boolean,

@@ -16,7 +16,7 @@ pub mod events;
 pub mod link;
 pub mod live;
 pub mod logs;
-pub mod plugins;
+pub mod modules;
 pub mod queue;
 pub mod startup;
 pub mod table;

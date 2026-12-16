@@ -103,9 +103,9 @@ fn a_folder_of_thousands_of_ignored_entries_lists() {
 #[test]
 fn a_folder_that_is_no_git_checkout_still_lists() {
     let dir = TempDir::new();
-    fixtures::write(dir.path(), "plugin.ts", "");
+    fixtures::write(dir.path(), "module.ts", "");
     fixtures::write(dir.path(), "node_modules/x.js", "");
-    assert_eq!(names(&list(dir.path(), "", false).unwrap().0), ["plugin.ts"]);
+    assert_eq!(names(&list(dir.path(), "", false).unwrap().0), ["module.ts"]);
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn a_workspace_has_its_shortcuts() {
         folder: folder.clone(),
         kind: Kind::Workspace,
         slot: 0,
-        plugins: Vec::new(),
+        modules: Vec::new(),
         services: Vec::new(),
         cloned: false,
     };
@@ -152,12 +152,12 @@ fn a_workspace_has_its_shortcuts() {
     assert_eq!(
         shortcuts,
         [
-            ("plugins", "plugins"),
+            ("modules", "modules"),
             ("frontend", "site"),
             ("migrations", "shade/shade/kernel/db/migrations"),
             ("env", "shade/.env"),
         ],
         "no CLAUDE.local.md yet"
     );
-    assert_eq!(names(&found.entries), ["plugins", "shade", "site"]);
+    assert_eq!(names(&found.entries), ["modules", "shade", "site"]);
 }

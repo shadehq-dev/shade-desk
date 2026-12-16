@@ -74,14 +74,14 @@ fn the_import_says_what_it_left() {
 }
 
 #[test]
-fn a_plugins_name_goes_into_a_path_encoded() {
-    use desk_core::import::plugin_path;
-    assert_eq!(plugin_path("website").unwrap(), "website");
+fn a_modules_name_goes_into_a_path_encoded() {
+    use desk_core::import::module_path;
+    assert_eq!(module_path("website").unwrap(), "website");
     assert_eq!(
-        plugin_path("@shadestack/plugin-shop").unwrap(),
-        "%40shadestack%2Fplugin-shop"
+        module_path("@shadestack/module-shop").unwrap(),
+        "%40shadestack%2Fmodule-shop"
     );
-    assert!(plugin_path("../settings").is_err());
-    assert!(plugin_path("a?b").is_err());
-    assert!(plugin_path("").is_err());
+    assert!(module_path("../settings").is_err());
+    assert!(module_path("a?b").is_err());
+    assert!(module_path("").is_err());
 }

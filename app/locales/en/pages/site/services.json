@@ -6,7 +6,7 @@
   "filesHint": "A RustFS that holds the site's uploads over S3, as on a server, instead of a folder.",
   "filesWarning": "No files move between the folder and the bucket: switching sets a set-up site up again from empty, after a snapshot.",
   "servicesName": "Services",
-  "servicesHint": "shade-programs, which runs the site's plugins' services as on a server.",
+  "servicesHint": "shade-programs, which runs the site's modules' services as on a server.",
   "servicesWarning": "Development only: Docker Desktop has no gVisor, so untrusted services run in plain containers. One site at a time has it.",
   "checkout": "Built from {folder}",
   "noCheckout": "Its image is built from a shade-programs checkout, chosen when you switch it on.",

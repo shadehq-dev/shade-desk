@@ -6,7 +6,7 @@
   "envTab": ".env",
   "databaseTab": "Database",
   "snapshotsTab": "Snapshots",
-  "pluginsTab": "Plugins",
+  "modulesTab": "Modules",
   "servicesTab": "Services",
   "testsTab": "Tests",
   "consoleTab": "Console",

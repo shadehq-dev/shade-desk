@@ -57,7 +57,7 @@ fn reads_the_json_and_keeps_stdout_out_of_what_was_said() {
     assert_eq!(status.json.unwrap()["ok"], false);
     assert!(!status.ok);
 
-    let plain = answer("rotate-secrets", true, "Plugins' secret settings: 2 sealed again", "");
+    let plain = answer("rotate-secrets", true, "Modules' secret settings: 2 sealed again", "");
     assert_eq!(plain.json, None);
-    assert_eq!(plain.said, "Plugins' secret settings: 2 sealed again");
+    assert_eq!(plain.said, "Modules' secret settings: 2 sealed again");
 }

@@ -215,11 +215,11 @@ pub struct Values {
     pub app_secret: String,
     /// The `APP_SECRET` before a rotation, while one is unfinished.
     app_secret_previous: Option<String>,
-    pub dev_plugins: String,
+    pub dev_modules: String,
     /// What the site's services add to SHADE's environment (`services_env`).
     services_env: Vec<(String, String)>,
     uploads: PathBuf,
-    plugin_packages: PathBuf,
+    module_packages: PathBuf,
     logs: PathBuf,
 }
 
@@ -239,10 +239,10 @@ impl Values {
             redis_url: valkey.url(site.slot)?,
             app_secret,
             app_secret_previous: stored.get(APP_SECRET_PREVIOUS).map(str::to_string),
-            dev_plugins: dev_plugins(site)?,
+            dev_modules: dev_modules(site)?,
             services_env: services_env(home, site, stored)?,
             uploads: uploads_dir(home, &site.name),
-            plugin_packages: dir.join("plugin-packages"),
+            module_packages: dir.join("module-packages"),
             logs: home.logs_dir(&site.name),
             site: site.clone(),
         })
@@ -261,10 +261,10 @@ impl Values {
             ("SHADE_ADMIN_URL", String::new()),
             ("SHADE_USER_URL", String::new()),
             ("SHADE_API_ROLE", "all".to_string()),
-            // Plugins' migrations run only when the API starts (and core's with them).
+            // Modules' migrations run only when the API starts (and core's with them).
             ("MIGRATE_ON_START", "true".to_string()),
-            ("MODULE_PACKAGES_DIR", self.plugin_packages.display().to_string()),
-            ("SHADE_DEV_MODULES", self.dev_plugins.clone()),
+            ("MODULE_PACKAGES_DIR", self.module_packages.display().to_string()),
+            ("SHADE_DEV_MODULES", self.dev_modules.clone()),
             ("SHADE_LOG_FORMAT", "text".to_string()),
         ]
         .into_iter()
@@ -327,7 +327,7 @@ impl Values {
             roots.extend(packages.into_iter().filter(|path| path.is_dir()));
         }
         roots.extend(
-            self.dev_plugins
+            self.dev_modules
                 .split(',')
                 .filter(|plugin| !plugin.is_empty())
                 .map(|plugin| self.shade_dir.join(plugin)),
@@ -387,7 +387,7 @@ impl Values {
             ),
             ("SHADE_USER_URL".into(), admin_url(&self.site.name)),
             ("SHADE_MEDIA_BASE_URL".into(), String::new()),
-            ("SHADE_DEV_MODULES".into(), self.dev_plugins.clone()),
+            ("SHADE_DEV_MODULES".into(), self.dev_modules.clone()),
             // Astro's starter: its links' address, instead of asking SHADE for its Site URL.
             ("SITE_URL".into(), frontend_url(&self.site.name)),
         ];
@@ -485,39 +485,40 @@ impl Values {
         ))
     }
 
-    /// SHADE's `plugin check --json` on plugin folders: each one's manifest checked as the loader checks it. Blocking.
-    pub fn check_plugins(&self, folders: &[PathBuf]) -> Result<Vec<crate::plugin_dev::Checked>> {
+    /// SHADE's `module check --json` on the linked folders: each one's manifest checked as the loader checks it.
+    /// Blocking.
+    pub fn check_modules(&self, folders: &[PathBuf]) -> Result<Vec<crate::module_dev::Checked>> {
         if folders.is_empty() {
             return Ok(Vec::new());
         }
-        let mut command = self.console("plugin")?;
+        let mut command = self.console("module")?;
         command.arg("check").args(folders).arg("--json");
         let limit = std::time::Duration::from_secs(2 * 60);
-        let out = crate::command::output_within(&mut command, Vec::new(), limit, "SHADE's plugin check")?;
-        // It exits 1 when a plugin has a problem, its answer printed all the same.
-        crate::plugin_dev::checked(&String::from_utf8_lossy(&out.stdout))
+        let out = crate::command::output_within(&mut command, Vec::new(), limit, "SHADE's module check")?;
+        // It exits 1 when a module has a problem, its answer printed all the same.
+        crate::module_dev::checked(&String::from_utf8_lossy(&out.stdout))
             .map_err(|error| Error::new(format!("{error} ({})", String::from_utf8_lossy(&out.stderr).trim())))
     }
 
-    /// A new plugin named `name` written to `folder` (which must not exist yet) by the template of the plugin SDK in
-    /// the site's SHADE checkout (`shade-plugin init`), with that SDK as its own (`plugin_dev::with_sdk`) and its
-    /// dependencies installed. The plugin is made even when the install fails: what pnpm said comes back, for the
+    /// A new module named `name` written to `folder` (which must not exist yet) by the template of the module SDK in
+    /// the site's SHADE checkout (`shade-module init`), with that SDK as its own (`module_dev::with_sdk`) and its
+    /// dependencies installed. The module is made even when the install fails: what pnpm said comes back, for the
     /// developer to install it again themselves. Blocking.
-    pub fn new_plugin(&self, name: &str, folder: &Path) -> Result<Option<String>> {
-        crate::plugin_dev::check_name(name)?;
-        let sdk = self.shade_dir.join("shade/plugin-sdk");
-        let script = sdk.join("bin/shade-plugin.mjs");
+    pub fn new_module(&self, name: &str, folder: &Path) -> Result<Option<String>> {
+        crate::module_dev::check_name(name)?;
+        let sdk = self.shade_dir.join("shade/module-sdk");
+        let script = sdk.join("bin/shade-module.mjs");
         if !script.is_file() {
             return Err(Error::new(format!(
-                "{} has no plugin SDK command (shade/plugin-sdk/bin/shade-plugin.mjs): update its SHADE checkout",
+                "{} has no module SDK command (shade/module-sdk/bin/shade-module.mjs): update its SHADE checkout",
                 self.shade_dir.display()
             )));
         }
         // The template writes only to a folder that does not exist, and `folder` is already this call's (made empty,
         // exclusively): it writes beside it, to a scratch folder of this call's own, and what it wrote is moved in.
-        let scratch = crate::plugin_dev::scratch_folder(folder)?;
+        let scratch = crate::module_dev::scratch_folder(folder)?;
         std::fs::create_dir(&scratch).context(format!("making {}", scratch.display()))?;
-        let written = scratch.join("plugin");
+        let written = scratch.join("module");
         let mut command = quiet("node");
         command
             .arg(script)
@@ -525,11 +526,11 @@ impl Values {
             .arg(&written)
             .current_dir(&self.shade_dir);
         let limit = std::time::Duration::from_secs(60);
-        let moved = crate::command::output_within(&mut command, Vec::new(), limit, "SHADE's shade-plugin init")
+        let moved = crate::command::output_within(&mut command, Vec::new(), limit, "SHADE's shade-module init")
             .and_then(|out| {
                 if !out.status.success() {
                     return Err(Error::new(format!(
-                        "SHADE's shade-plugin init failed: {}",
+                        "SHADE's shade-module init failed: {}",
                         String::from_utf8_lossy(&out.stderr).trim()
                     )));
                 }
@@ -548,13 +549,13 @@ impl Values {
         moved?;
         let package = folder.join("package.json");
         let text = std::fs::read_to_string(&package).context(format!("reading {}", package.display()))?;
-        std::fs::write(&package, crate::plugin_dev::with_sdk(&text, &sdk)?)
+        std::fs::write(&package, crate::module_dev::with_sdk(&text, &sdk)?)
             .context(format!("writing {}", package.display()))?;
         let mut install = crate::command::pnpm();
         install.arg("install").current_dir(folder);
         let limit = std::time::Duration::from_secs(5 * 60);
         Ok(
-            match crate::command::output_within(&mut install, Vec::new(), limit, "pnpm install in the new plugin") {
+            match crate::command::output_within(&mut install, Vec::new(), limit, "pnpm install in the new module") {
                 Ok(out) if out.status.success() => None,
                 Ok(out) => {
                     let said = [out.stderr, out.stdout].map(|said| String::from_utf8_lossy(&said).trim().to_string());
@@ -642,7 +643,7 @@ impl Values {
         admin_made(&printed)
     }
 
-    /// How the site is, from SHADE's `status --json` (the database, migrations, the worker's heartbeat, plugins), with
+    /// How the site is, from SHADE's `status --json` (the database, migrations, the worker's heartbeat, modules), with
     /// what it said in `setup.log`. A part that is not ok is in the report, not an error. Blocking.
     pub fn status(&self) -> Result<Status> {
         let what = "how SHADE is (status --json)";
@@ -664,7 +665,7 @@ impl Values {
         })
     }
 
-    /// The columns SHADE marks secret, core's and the site's plugins', from `schema --secrets --json`. Blocking.
+    /// The columns SHADE marks secret, core's and the site's modules', from `schema --secrets --json`. Blocking.
     pub fn secret_columns(&self) -> Result<Vec<SecretColumn>> {
         let mut command = self.console("schema")?;
         command.args(["--secrets", "--json"]);
@@ -713,26 +714,26 @@ impl Values {
         self.run_step("the exported content (import --content)", &mut command, None)
     }
 
-    /// A one-day automation token of the site's admin that may only switch plugins and change the site's settings, for
+    /// A one-day automation token of the site's admin that may only switch modules and change the site's settings, for
     /// what Desk does after SHADE's import. Never logged or kept. Blocking.
     pub fn import_token(&self, expires: &str) -> Result<String> {
         let mut command = self.console("create-token")?;
         command
             .args(["--email", ADMIN_EMAIL, "--kind", "automation"])
             .args(["--name", "Shade Desk import", "--json", "--expires", expires])
-            .args(["--action", "plugins.manage", "--action", "settings.update"]);
+            .args(["--action", "modules.manage", "--action", "settings.update"]);
         self.run_secret_step("a one-day token to finish the import (create-token)", &mut command)
     }
 
     /// Core's migrations, with SHADE's `migrate` (a backup first where one is set up, and a row of the upgrade
-    /// history); plugins' run when the API starts. Blocking.
+    /// history); modules' run when the API starts. Blocking.
     pub fn migrate(&self) -> Result<()> {
         let mut command = self.console("migrate")?;
         self.run_step("migrations (migrate)", &mut command, None).map(|_| ())
     }
 
     /// The workspace's sample site (`scripts/screenshots/sample.mjs`: Voorbeeld, a made-up bicycle repair shop, with the
-    /// website and analytics plugins switched on), once, after the first setup, so the frontend has pages to show.
+    /// website and analytics modules switched on), once, after the first setup, so the frontend has pages to show.
     /// Only a workspace has the script; other sites are left as they are. Blocking.
     pub fn seed(&self, stored: &mut Stored) -> Result<()> {
         let script = self.site.folder.join("scripts/screenshots/sample.mjs");
@@ -757,7 +758,7 @@ impl Values {
 /// change is a new modification time or size. Windows also reports a read as a change when the drive keeps last-access
 /// times (on by default on many), so with `node --watch` every process reading SHADE's sources (the admin's and the
 /// frontend's dev servers, the API itself, a virus scanner) restarted the API, a request in between failing. Each change
-/// is logged with its time, which the plugins page reads (`plugin_dev::last_build`).
+/// is logged with its time, which the modules page reads (`module_dev::last_build`).
 pub const API_WATCH: &str = r"
 const { spawn } = require('node:child_process'), { watch, statSync, readdirSync } = require('node:fs'), { join } = require('node:path')
 const [entry, ...paths] = process.argv.slice(1)
@@ -881,7 +882,7 @@ pub struct Status {
     pub database: StatusPart,
     pub migrations: StatusPart,
     pub worker: StatusPart,
-    pub plugins: StatusPart,
+    pub modules: StatusPart,
 }
 
 /// One part of `Status`. A part SHADE could not read has only `ok: false` and `message`; the others say what they
@@ -891,17 +892,17 @@ pub struct Status {
 pub struct StatusPart {
     pub ok: bool,
     pub message: Option<String>,
-    /// Migrations: core's pending, then each plugin's.
+    /// Migrations: core's pending, then each module's.
     #[serde(default)]
     pub core: Vec<String>,
     #[serde(default)]
-    pub plugins: BTreeMap<String, Vec<String>>,
+    pub modules: BTreeMap<String, Vec<String>>,
     /// The worker: its last heartbeat.
     pub last_seen_at: Option<String>,
-    /// Plugins: those that could not be loaded.
+    /// Modules: those that could not be loaded.
     #[serde(default)]
     pub left_out: Vec<String>,
-    /// Plugins: those loaded.
+    /// Modules: those loaded.
     #[serde(default)]
     pub loaded: Vec<String>,
 }
@@ -915,9 +916,9 @@ pub fn status_problems(status: &Status) -> Option<String> {
         .map(|name| format!("core: {name}"))
         .chain(
             migrations
-                .plugins
+                .modules
                 .iter()
-                .flat_map(|(plugin, names)| names.iter().map(move |name| format!("{plugin}: {name}"))),
+                .flat_map(|(module, names)| names.iter().map(move |name| format!("{module}: {name}"))),
         )
         .collect();
     let heartbeat = match &status.worker.last_seen_at {
@@ -934,9 +935,9 @@ pub fn status_problems(status: &Status) -> Option<String> {
         ),
         ("worker", &status.worker, heartbeat),
         (
-            "plugins",
-            &status.plugins,
-            format!("left out: {}", status.plugins.left_out.join(", ")),
+            "modules",
+            &status.modules,
+            format!("left out: {}", status.modules.left_out.join(", ")),
         ),
     ] {
         if !part.ok {
@@ -946,11 +947,11 @@ pub fn status_problems(status: &Status) -> Option<String> {
     (!said.is_empty()).then(|| said.join("; "))
 }
 
-/// `SHADE_DEV_MODULES`: the site's own plugin folders (`Kind::dev_plugins`), then those linked to it.
-pub fn dev_plugins(site: &Site) -> Result<String> {
-    let mut plugins = site.kind.dev_plugins(&site.folder)?;
-    plugins.extend(site.plugins.iter().map(|folder| folder.display().to_string()));
-    Ok(plugins.join(","))
+/// `SHADE_DEV_MODULES`: the site's own plugin folders (`Kind::dev_modules`), then those linked to it.
+pub fn dev_modules(site: &Site) -> Result<String> {
+    let mut modules = site.kind.dev_modules(&site.folder)?;
+    modules.extend(site.modules.iter().map(|folder| folder.display().to_string()));
+    Ok(modules.join(","))
 }
 
 /// What the site's services add to SHADE's environment, their secrets made the first time (plans/d4-plan-2026-11-14.md,

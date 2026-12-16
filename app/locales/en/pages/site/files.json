@@ -2,7 +2,7 @@
   "tree": "Files of {site}",
   "shortcuts": "Shortcuts",
   "shortcut": {
-    "plugins": "Plugins",
+    "modules": "Modules",
     "frontend": "Frontend",
     "migrations": "Migrations",
     "env": ".env",

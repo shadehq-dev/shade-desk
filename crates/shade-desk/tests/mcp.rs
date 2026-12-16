@@ -159,7 +159,7 @@ async fn it_lists_its_tools() {
         names,
         [
             "doctor",
-            "link_plugin",
+            "link_module",
             "list_sites",
             "migrate",
             "open_url",
@@ -325,23 +325,23 @@ async fn a_database_is_read_only_once_the_site_is_set_up() {
 #[tokio::test]
 async fn a_plugin_folder_is_linked_to_the_site() {
     let setup = setup().await;
-    let plugin = setup.home.root().join("my-plugin");
-    write(&plugin, "plugin.ts", "");
-    let folder = plugin.display().to_string();
-    let result = call(&setup, "link_plugin", serde_json::json!({ "folder": folder })).await;
+    let module = setup.home.root().join("my-module");
+    write(&module, "module.ts", "");
+    let folder = module.display().to_string();
+    let result = call(&setup, "link_module", serde_json::json!({ "folder": folder })).await;
     assert!(!failed(&result), "{}", text(&result));
     let registry = desk_core::registry::Registry::load(&setup.home.sites_file()).unwrap();
-    assert_eq!(registry.get("blog").unwrap().plugins, std::slice::from_ref(&plugin));
+    assert_eq!(registry.get("blog").unwrap().modules, std::slice::from_ref(&module));
 
     let result = call(
         &setup,
-        "link_plugin",
+        "link_module",
         serde_json::json!({ "folder": folder, "linked": false }),
     )
     .await;
     assert!(!failed(&result), "{}", text(&result));
     let registry = desk_core::registry::Registry::load(&setup.home.sites_file()).unwrap();
-    assert!(registry.get("blog").unwrap().plugins.is_empty());
+    assert!(registry.get("blog").unwrap().modules.is_empty());
 }
 
 #[tokio::test]

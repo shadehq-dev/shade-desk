@@ -2,8 +2,8 @@
 //! installed, registered as a site. `git` clones `shadehq-dev/shade`, with the developer's own access while it is
 //! private. Its frontend, when one is chosen, is a copy of one of the frontend kit's starters in the checkout's `site/`,
 //! installed with the kit's packages from a clone of `shadehq-dev/shade-frontend` in the checkout's `frontend/`, and with
-//! the client packages of the plugins it uses (`@shadestack/<plugin>-client`) from clones of those plugins in its
-//! `plugins/`.
+//! the client packages of the modules it uses (`@shadestack/<module>-client`) from clones of those modules in its
+//! `modules/`.
 
 use crate::command::{output, pnpm, quiet};
 use crate::home::Home;
@@ -18,9 +18,9 @@ pub const REPOSITORY: &str = "https://github.com/shadehq-dev/shade.git";
 /// site's `frontend/` when it gets a starter.
 pub const FRONTEND_REPOSITORY: &str = "https://github.com/shadehq-dev/shade-frontend.git";
 
-/// The repository of the official plugin `plugin`, whose `client/` holds its `@shadestack/<plugin>-client`.
-pub fn plugin_repository(plugin: &str) -> String {
-    format!("https://github.com/shadehq-dev/shade-plugin-{plugin}.git")
+/// The repository of the official module `module`, whose `client/` holds its `@shadestack/<module>-client`.
+pub fn module_repository(module: &str) -> String {
+    format!("https://github.com/shadehq-dev/shade-module-{module}.git")
 }
 
 /// Where a new site called `name` is cloned, refused when the name is no site's or the folder is taken.
@@ -48,7 +48,7 @@ pub fn remove_checkout(home: &Home, site: &Site) -> Result<bool> {
 }
 
 /// Clones SHADE into `folder` and installs its packages; when a starter is named, clones the frontend kit into its
-/// `frontend/`, the plugins whose client packages the starter uses into its `plugins/`, and copies the starter
+/// `frontend/`, the modules whose client packages the starter uses into its `modules/`, and copies the starter
 /// (`copy_starter`). A new site that fails halfway is removed. Blocking: minutes.
 pub fn clone(folder: &Path, starter: Option<&str>) -> Result<()> {
     if let Some(starter) = starter {
@@ -73,7 +73,7 @@ pub fn clone(folder: &Path, starter: Option<&str>) -> Result<()> {
                 .arg(folder.join("frontend")),
             "cloning the frontend kit (git uses your own access to shadehq-dev/shade-frontend)",
         )
-        .and_then(|_| clone_plugin_clients(folder, starter))
+        .and_then(|_| clone_module_clients(folder, starter))
         .and_then(|_| copy_starter(folder, starter).map(|()| String::new())),
         None => Ok(String::new()),
     });
@@ -83,41 +83,41 @@ pub fn clone(folder: &Path, starter: Option<&str>) -> Result<()> {
     result.map(|_| ())
 }
 
-/// Clones each plugin whose client package `starter` uses (`plugin_clients`) into the checkout's `plugins/<plugin>`.
-fn clone_plugin_clients(folder: &Path, starter: &str) -> Result<String> {
+/// Clones each module whose client package `starter` uses (`module_clients`) into the checkout's `modules/<module>`.
+fn clone_module_clients(folder: &Path, starter: &str) -> Result<String> {
     let package = std::fs::read_to_string(starter_folder(folder, starter)?.join("package.json"))?;
-    for plugin in plugin_clients(&package)? {
-        let repository = plugin_repository(&plugin);
+    for module in module_clients(&package)? {
+        let repository = module_repository(&module);
         output(
             quiet("git")
                 .args(["clone", "--depth", "1", &repository])
-                .arg(folder.join("plugins").join(&plugin)),
-            &format!("cloning the {plugin} plugin for its client package (git uses your own access to {repository})"),
+                .arg(folder.join("modules").join(&module)),
+            &format!("cloning the {module} module for its client package (git uses your own access to {repository})"),
         )?;
     }
     Ok(String::new())
 }
 
-/// The plugins whose client packages (`@shadestack/<plugin>-client`) a starter's `package.json` depends on, sorted.
-pub fn plugin_clients(package_json: &str) -> Result<Vec<String>> {
+/// The modules whose client packages (`@shadestack/<module>-client`) a starter's `package.json` depends on, sorted.
+pub fn module_clients(package_json: &str) -> Result<Vec<String>> {
     let package: serde_json::Value = serde_json::from_str(package_json)
         .map_err(|error| Error::new(format!("the starter's package.json is not JSON: {error}")))?;
-    let mut plugins: Vec<String> = ["dependencies", "devDependencies"]
+    let mut modules: Vec<String> = ["dependencies", "devDependencies"]
         .iter()
         .filter_map(|field| package.get(field).and_then(|deps| deps.as_object()))
         .flat_map(|deps| deps.keys())
         .filter_map(|name| name.strip_prefix("@shadestack/")?.strip_suffix("-client"))
-        .filter(|plugin| {
-            !plugin.is_empty()
-                && plugin
+        .filter(|module| {
+            !module.is_empty()
+                && module
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
         .map(String::from)
         .collect();
-    plugins.sort();
-    plugins.dedup();
-    Ok(plugins)
+    modules.sort();
+    modules.dedup();
+    Ok(modules)
 }
 
 /// The frontend kit's starters (`starters/<name>` in shade-frontend): the minimal one per framework, and the use-case starters
@@ -166,13 +166,13 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The site's own `pnpm-workspace.yaml`: the frontend kit's packages beside it in `frontend/` and the plugins' client
-/// packages in `plugins/*/client` as its workspace's, until they are on npm, with SHADE's core (in the checkout's
+/// The site's own `pnpm-workspace.yaml`: the frontend kit's packages beside it in `frontend/` and the modules' client
+/// packages in `modules/*/client` as its workspace's, until they are on npm, with SHADE's core (in the checkout's
 /// `shade/`, which `@shadestack/client` names) linked from the checkout, and SHADE's settings (versions a week old, its
 /// overrides, the builds it allows, which pnpm 12 stops without) without its own packages, so the site's install stands apart from SHADE's.
 pub fn site_workspace(shade: &str) -> String {
     let mut text = String::from(
-        "# Shade Desk's new site: the frontend kit's packages and SHADE's pnpm settings, copied when the site was made;\n# the site's own install.\npackages:\n  - ../frontend/packages/*\n  - ../plugins/*/client\n\n",
+        "# Shade Desk's new site: the frontend kit's packages and SHADE's pnpm settings, copied when the site was made;\n# the site's own install.\npackages:\n  - ../frontend/packages/*\n  - ../modules/*/client\n\n",
     );
     let core = "  \"@shadestack/core\": link:../shade\n";
     let mut in_packages = false;
@@ -199,13 +199,13 @@ pub fn site_workspace(shade: &str) -> String {
 }
 
 /// Copies the frontend kit's `starters/<starter>` (from the checkout's `frontend/`) into the checkout's `site/` (both
-/// kept out of the checkout's git), with the kit's packages and the plugins' client packages as its workspace's, and
-/// installs it. Refused when `frontend/` holds no kit or `plugins/` lacks a client package the starter uses.
+/// kept out of the checkout's git), with the kit's packages and the modules' client packages as its workspace's, and
+/// installs it. Refused when `frontend/` holds no kit or `modules/` lacks a client package the starter uses.
 /// Blocking: minutes.
 pub fn copy_starter(folder: &Path, starter: &str) -> Result<()> {
     check_starter(starter)?;
     let from = starter_folder(folder, starter)?;
-    check_plugin_clients(folder, &std::fs::read_to_string(from.join("package.json"))?)?;
+    check_module_clients(folder, &std::fs::read_to_string(from.join("package.json"))?)?;
     let site = folder.join("site");
     if site.exists() {
         return Err(Error::new(format!("{} exists already", site.display())));
@@ -216,7 +216,7 @@ pub fn copy_starter(folder: &Path, starter: &str) -> Result<()> {
     let exclude = folder.join(".git/info/exclude");
     if exclude.is_file() {
         let mut text = std::fs::read_to_string(&exclude)?;
-        for kept_out in ["/site/", "/frontend/", "/plugins/"] {
+        for kept_out in ["/site/", "/frontend/", "/modules/"] {
             if !text.lines().any(|line| line.trim() == kept_out) {
                 if !text.is_empty() && !text.ends_with('\n') {
                     text.push('\n');
@@ -255,19 +255,19 @@ pub fn starter_folder(folder: &Path, starter: &str) -> Result<PathBuf> {
 }
 
 /// Refused, with what to do, when a client package the starter's `package.json` uses is not in the checkout's
-/// `plugins/<plugin>/client`.
-pub fn check_plugin_clients(folder: &Path, package_json: &str) -> Result<()> {
-    for plugin in plugin_clients(package_json)? {
+/// `modules/<module>/client`.
+pub fn check_module_clients(folder: &Path, package_json: &str) -> Result<()> {
+    for module in module_clients(package_json)? {
         if !folder
-            .join("plugins")
-            .join(&plugin)
+            .join("modules")
+            .join(&module)
             .join("client/package.json")
             .is_file()
         {
             return Err(Error::new(format!(
-                "{} has no plugins/{plugin}/client, the {plugin} plugin's client package the starter uses: clone the plugin there first (git clone --depth 1 {} plugins/{plugin})",
+                "{} has no modules/{module}/client, the {module} module's client package the starter uses: clone the module there first (git clone --depth 1 {} modules/{module})",
                 folder.display(),
-                plugin_repository(&plugin)
+                module_repository(&module)
             )));
         }
     }

@@ -40,12 +40,12 @@ pub fn shade_checkout(dir: &Path) {
     write(dir, "apps/admin/package.json", "{}");
 }
 
-/// A folder shaped like SHADE's workspace, with the plugins named (each with a `plugin.ts`).
-pub fn workspace(dir: &Path, plugins: &[&str]) {
+/// A folder shaped like SHADE's workspace, with the modules named (each with a `module.ts`).
+pub fn workspace(dir: &Path, modules: &[&str]) {
     shade_checkout(&dir.join("shade"));
     write(dir, "site/package.json", r#"{ "dependencies": { "astro": "7.4.6" } }"#);
-    for plugin in plugins {
-        write(dir, &format!("plugins/{plugin}/plugin.ts"), "");
+    for module in modules {
+        write(dir, &format!("modules/{module}/module.ts"), "");
     }
 }
 
