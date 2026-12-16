@@ -164,7 +164,10 @@ const SHORTCUT_ICONS: Record<string, string> = {
           @click="go(shortcut)"
         />
       </nav>
-      <USwitch v-model="all" class="ms-auto" :label="t('pages.site.files.showIgnored')" />
+      <div class="ms-auto flex items-center gap-3">
+        <USwitch v-model="all" :label="t('pages.site.files.showIgnored')" />
+        <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :label="t('pages.site.files.refresh')" @click="reload" />
+      </div>
     </div>
     <div class="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_15rem]">
       <div ref="tree" class="min-h-48 overflow-auto rounded-md border border-default p-1">

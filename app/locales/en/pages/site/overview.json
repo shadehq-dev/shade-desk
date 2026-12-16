@@ -6,5 +6,13 @@
   "pid": "Process id",
   "notRunning": "Nothing runs while the site is stopped.",
   "addresses": "Addresses",
-  "note": "Note"
+  "note": "Note",
+  "signIn": "Sign in",
+  "admin": "Admin",
+  "email": "Email",
+  "password": "Password",
+  "passwordHint": "In the site's .env — see the",
+  "envTab": "Env tab",
+  "openAdmin": "Open {site}'s admin in the browser",
+  "runningFor": "Running for {time}"
 }

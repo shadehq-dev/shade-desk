@@ -9,6 +9,7 @@
     "claude": "CLAUDE.local.md"
   },
   "showIgnored": "Show ignored files",
+  "refresh": "Refresh",
   "reading": "Reading…",
   "empty": "Empty",
   "cut": "Only the first 1,000 are listed",

@@ -22,6 +22,9 @@
   "pause": "Pause",
   "resume": "Resume",
   "copy": "Copy",
+  "fullLines": "Show full lines",
+  "clampLines": "Clamp long lines",
+  "latest": "Jump to latest",
   "copied": {
     "one": "{count} line copied",
     "other": "{count} lines copied"

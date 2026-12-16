@@ -2,6 +2,7 @@
   "query": "Query",
   "placeholder": "SELECT id, email FROM team_members LIMIT 20",
   "run": "Run",
+  "clear": "Clear",
   "runHint": "Ctrl+Enter runs it. Read-only, at most 200 rows; columns SHADE marks secret (passwords, tokens, …) are not readable: name the columns you need.",
   "failed": "The query failed",
   "nothing": "The query answered no rows.",
@@ -10,6 +11,7 @@
     "other": "{count} rows"
   },
   "result": "Result",
+  "idle": "Run a query: its rows show here.",
   "tables": "Tables",
   "findTable": "Find a table",
   "noTables": "No tables (not set up yet?)",
