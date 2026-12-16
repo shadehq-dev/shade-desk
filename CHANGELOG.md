@@ -20,10 +20,17 @@ the app are released together.
 The first pre-release, on the same line as SHADE's `next` packages. It has everything listed under 0.1.0 below. Updates
 start working from the first stable release.
 
-## 0.1.0 (not released yet)
+## 0.1.0 (16 December 2026)
 
 The first release. Windows is the supported system; the macOS and Linux builds are made but not tried. The installers
 are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time they are opened (see the README).
+
+- `shade-desk up` and `shade-desk new` say how to sign in: the admin's address and email, and that its password is in
+  the site's `.env` (never printed). The app's site overview has a Sign in section with the same, a Mail address and a
+  running timer; the site cards summarize their processes, running time and services.
+- The Logs page renders structured lines (time, level, message) without terminal colour noise, clamps long lines behind
+  a toggle and offers jump-to-latest. Files has a refresh button, Database a clear button and an empty state, Snapshots
+  an explainer, the Queue page icon empty-states, and the .env list is denser.
 
 ### Sites
 
