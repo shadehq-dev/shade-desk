@@ -425,6 +425,14 @@ impl Values {
         result
     }
 
+    /// Writes a content export (never people or secrets) to `file` with SHADE's `export --content --out`, and returns
+    /// what it said. Blocking.
+    pub fn export_content(&self, file: &Path) -> Result<String> {
+        let mut command = self.console("export")?;
+        command.args(["--content", "--out"]).arg(file);
+        self.run_step("the content export (export --content)", &mut command, None)
+    }
+
     /// A console step whose stdout holds a token: `setup.log` gets only whether it was made.
     fn run_secret_step(&self, what: &str, command: &mut Command) -> Result<String> {
         let result = output(command, what);

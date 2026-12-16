@@ -50,14 +50,17 @@ async function loadTables(): Promise<void> {
   }
 }
 watch(() => props.site.name, loadTables, { immediate: true })
-const tableItems = computed(() => tables.value.map(table => ({ label: table.name, value: table.name })))
-const picked = ref<string | undefined>(undefined)
-watch(picked, (name) => {
+const tableFilter = ref('')
+const filteredTables = computed(() => {
+  const wanted = tableFilter.value.trim().toLowerCase()
+  return tables.value.filter(table => !wanted || table.name.toLowerCase().includes(wanted) || table.columns.toLowerCase().includes(wanted))
+})
+function pickTable(name: string): void {
   const table = tables.value.find(one => one.name === name)
   if (!table) return
   sql.value = `SELECT ${table.columns}\nFROM "${table.name.replaceAll('"', '""')}"\nLIMIT 20`
   void run()
-})
+}
 
 const recentItems = computed<DropdownMenuItem[]>(() => recent.value.map(query => ({
   label: query.replace(/\s+/g, ' ').slice(0, 80),
@@ -85,24 +88,36 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-3 p-4">
-    <div class="flex flex-wrap items-center gap-2">
-      <USelectMenu
-        v-model="picked"
-        :items="tableItems"
-        value-key="value"
-        icon="i-lucide-table"
-        :placeholder="tablesProblem ? t('pages.site.database.noTables') : t('pages.site.database.tables')"
-        :disabled="!tables.length"
-        :search-input="{ placeholder: t('pages.site.database.findTable') }"
-        class="w-64"
-        :aria-label="t('pages.site.database.tables')"
-      />
-      <UDropdownMenu :items="recentItems" :disabled="!recent.length">
-        <UButton color="neutral" variant="outline" icon="i-lucide-history" :label="t('pages.site.database.recent')" :disabled="!recent.length" />
-      </UDropdownMenu>
-    </div>
-    <form class="grid grid-cols-1 gap-2" @submit.prevent="run">
+  <div class="grid grid-cols-1 gap-3 p-4 md:grid-cols-[16rem_minmax(0,1fr)]">
+    <aside class="grid content-start gap-2 self-start md:sticky md:top-4" aria-labelledby="db-tables">
+      <div class="flex items-center gap-2">
+        <h2 id="db-tables" class="text-sm font-semibold text-highlighted">
+          {{ t('pages.site.database.tables') }}
+        </h2>
+        <UDropdownMenu class="ms-auto" :items="recentItems" :disabled="!recent.length">
+          <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-history" :label="t('pages.site.database.recent')" :disabled="!recent.length" />
+        </UDropdownMenu>
+      </div>
+      <p v-if="tablesProblem" class="text-ui text-error">
+        {{ tablesProblem }}
+      </p>
+      <template v-else>
+        <UInput v-model="tableFilter" icon="i-lucide-search" size="sm" :placeholder="t('pages.site.database.findTable')" :aria-label="t('pages.site.database.findTable')" />
+        <ul v-if="filteredTables.length" class="max-h-96 divide-y divide-default overflow-auto rounded-md border border-default" role="listbox" :aria-label="t('pages.site.database.tables')">
+          <li v-for="table in filteredTables" :key="table.name">
+            <button type="button" class="block w-full px-3 py-1.5 text-start hover:bg-elevated" role="option" :aria-selected="false" @click="pickTable(table.name)">
+              <span class="block truncate font-mono text-label text-highlighted">{{ table.name }}</span>
+              <span class="block truncate text-label text-muted">{{ table.columns }}</span>
+            </button>
+          </li>
+        </ul>
+        <p v-else class="text-ui text-muted">
+          {{ t('pages.site.database.noTables') }}
+        </p>
+      </template>
+    </aside>
+    <div class="grid min-w-0 grid-cols-1 content-start gap-3">
+    <form class="grid grid-cols-1 content-start gap-2" @submit.prevent="run">
       <UFormField :label="t('pages.site.database.query')" :help="t('pages.site.database.runHint')">
         <UTextarea
           v-model="sql"
@@ -156,5 +171,6 @@ async function copy(): Promise<void> {
       variant="naked"
       class="rounded-md border border-dashed border-default"
     />
+    </div>
   </div>
 </template>

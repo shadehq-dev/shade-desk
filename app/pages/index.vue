@@ -5,6 +5,17 @@
 definePageMeta({ title: 'pages.index.title' })
 const { live, working, workingStep } = useLive()
 const { add, create } = useSites()
+const toast = useToast()
+
+// Cancels a new site's clone: it stops at the next step and cleans its half-made folder up.
+async function cancel(name: string): Promise<void> {
+  try {
+    await desk.cancelSite(name)
+    toast.add({ color: 'neutral', icon: 'i-lucide-circle-stop', title: t('pages.index.cancelled', { site: name }) })
+  } catch (error) {
+    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.index.cancelFailed', { site: name }), description: failure(error) })
+  }
+}
 // A site being made is not in the list yet: shown with its step while the clone runs.
 const beingMade = computed(() => Object.keys(working.value).filter(name => !live.value.sites.some(site => site.name === name)))
 </script>
@@ -57,6 +68,7 @@ const beingMade = computed(() => Object.keys(working.value).filter(name => !live
             <UIcon name="i-lucide-loader-circle" class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
             {{ workingStep(name) }}…
           </p>
+          <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-circle-stop" :label="t('pages.index.cancel')" @click="cancel(name)" />
         </UCard>
       </li>
     </ul>

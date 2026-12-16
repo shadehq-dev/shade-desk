@@ -12,3 +12,13 @@ export async function pickFolder(title: string): Promise<string | null> {
   const answer = await useDialog().prompt({ title, input: { label: t('utils.pick.path'), value: '' }, confirm: t('utils.pick.choose') })
   return answer?.text || null
 }
+
+/** A file chosen by the developer, for extensions like ['tar']: the system's picker in the app, a typed path in a browser. */
+export async function pickFile(title: string, extensions: string[]): Promise<string | null> {
+  if (useDesktop().inApp) {
+    const picked = await open({ directory: false, multiple: false, title, filters: [{ name: title, extensions }] })
+    return typeof picked === 'string' ? picked : null
+  }
+  const answer = await useDialog().prompt({ title, input: { label: t('utils.pick.path'), value: '' }, confirm: t('utils.pick.choose') })
+  return answer?.text || null
+}

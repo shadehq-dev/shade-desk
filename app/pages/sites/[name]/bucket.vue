@@ -59,6 +59,24 @@ async function open(object: BucketObject): Promise<void> {
   }
 }
 
+// Uploads one file into the folder being listed, under its own name.
+async function upload(): Promise<void> {
+  const file = await pickFile(t('pages.site.bucket.pick'), ['*'])
+  if (!file) return
+  const name = file.split(/[\\/]/).pop() ?? 'file'
+  const key = `${prefix.value}${name}`
+  busy.value = key
+  try {
+    await desk.uploadFile(props.site.name, key, file)
+    toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('pages.site.bucket.uploaded', { name }) })
+    await load()
+  } catch (error) {
+    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.bucket.failed'), description: failure(error) })
+  } finally {
+    busy.value = null
+  }
+}
+
 async function remove(object: BucketObject): Promise<void> {
   const yes = await dialog.confirm({
     title: t('pages.site.bucket.deleteTitle', { name: object.name }),
@@ -108,6 +126,7 @@ async function remove(object: BucketObject): Promise<void> {
           </ol>
         </nav>
         <UButton v-if="prefix" size="sm" color="neutral" variant="outline" icon="i-lucide-arrow-up" :label="t('pages.site.bucket.up')" @click="up" />
+        <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-upload" :label="t('pages.site.bucket.upload')" :loading="!!busy" :disabled="!!busy" @click="upload" />
         <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :label="t('pages.site.bucket.refresh')" :loading="loading" @click="load" />
       </div>
       <p v-if="listing && !listing.folders.length && !listing.objects.length" class="text-ui text-muted">

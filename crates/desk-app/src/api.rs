@@ -312,6 +312,12 @@ commands! {
         let listing: desk_core::services::bucket::Listing = serde_json::from_value(answer).map_err(|error| error.to_string())?;
         Ok(crate::bucket::from(&site.name, listing))
     }
+    /// Uploads the file at `path` into a site's bucket at `key` (read here, sent as a JSON byte array, at most 10 MiB).
+    fn upload_file(desk, site: String, key: String, path: String) -> () {
+        let site = self::site(&desk, &site)?;
+        let data = std::fs::read(&path).map_err(|error| format!("reading {path}: {error}"))?;
+        desk.link.call(Method::POST, &format!("/sites/{}/bucket/upload", site.name), Some(&serde_json::json!({ "key": key, "data": data }))).await.map(|_| ())
+    }
     /// Deletes one file from a site's bucket (the window asks first).
     fn delete_object(desk, site: String, key: String) -> () {
         let site = self::site(&desk, &site)?;
@@ -347,6 +353,12 @@ commands! {
         let site = self::site(&desk, &site)?;
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/files", site.name), Some(&serde_json::json!({ "path": path, "all": all }))).await?;
         serde_json::from_value::<desk_core::files::Listing>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
+    /// A file of a site's checkout as text, to preview it in the window (at most 256 KiB, text only).
+    fn file_content(desk, site: String, path: String) -> String {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/files/content", site.name), Some(&serde_json::json!({ "path": path }))).await?;
+        answer.get("content").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no content.".to_string())
     }
     /// Where a site's checkout stands in git: its branch, ahead and behind, what is not committed, the submodules not
     /// as pinned.
@@ -396,12 +408,43 @@ commands! {
         let answer = desk.link.call(Method::GET, &format!("/sites/{}/env", site.name), None).await?;
         serde_json::from_value::<desk_core::env_editor::Env>(answer).map(Into::into).map_err(|error| error.to_string())
     }
+    /// The site's admin password from Desk's block in its `.env`, asked for only to show it for a few seconds.
+    fn admin_password(desk, site: String) -> String {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::GET, &format!("/sites/{}/env/admin-password", site.name), None).await?;
+        answer.get("value").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no password.".to_string())
+    }
     /// One variable's value in a site's `.env`, a secret's too, which the window shows for a few seconds.
     fn env_value(desk, site: String, name: String) -> String {
         let site = self::site(&desk, &site)?;
         desk_core::env_editor::check_name(&name).map_err(|error| error.to_string())?;
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/env/value", site.name), Some(&serde_json::json!({ "name": name }))).await?;
         answer.get("value").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no value.".to_string())
+    }
+    /// Cancels a new site's clone: it stops at the next step and cleans up. The site may not be registered yet, so
+    /// the name goes as it is.
+    fn cancel_site(desk, site: String) -> bool {
+        let answer = desk.link.call(Method::POST, &format!("/sites/{site}/cancel"), None).await?;
+        Ok(answer.get("cancelled").and_then(Value::as_bool).unwrap_or(false))
+    }
+    /// Writes a content export of the site (never people or secrets) into Desk's data folder; answers the file.
+    fn export_content(desk, site: String) -> String {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/export", site.name), None).await?;
+        answer.get("file").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no file.".to_string())
+    }
+    /// Shows any file or folder on this machine in the file manager.
+    fn reveal_any(_desk, path: String) -> () {
+        crate::editor::reveal_file(std::path::Path::new(&path))
+    }
+    /// Loads a SHADE content export (a .tar `export --content` wrote) into the site: a snapshot first, the site set
+    /// up from empty, the export loaded, the site made local again; a refused import puts the snapshot back. The
+    /// daemon reports each step as a `working` news while this runs.
+    fn import_content(desk, site: String, file: String) -> crate::import::Imported {
+        let site = self::site(&desk, &site)?;
+        let file = std::path::PathBuf::from(&file);
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/import", site.name), Some(&serde_json::json!({ "file": file }))).await?;
+        serde_json::from_value::<desk_core::daemon::Imported>(answer).map(Into::into).map_err(|error| error.to_string())
     }
     /// Changes a site's `.env`: `set` changes or adds variables, `unset` takes them out. Saved once SHADE finds no
     /// problem with it, or with `force`; a copy of the file as it was is kept beside the site's snapshots.

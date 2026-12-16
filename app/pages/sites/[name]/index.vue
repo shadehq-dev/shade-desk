@@ -5,7 +5,7 @@ import type { Process, Site } from '~/bindings'
 // A site's overview: why it failed or what it is doing, its addresses and folder, where its checkout stands in git,
 // and its processes with their ports.
 const props = defineProps<{ site: Site }>()
-const { open } = useSiteActions()
+const { open, run } = useSiteActions()
 const { startedAt } = useLive()
 
 // How long the site has been running, ticking while it runs.
@@ -39,7 +39,7 @@ const failed = computed(() => props.site.state === 'failed')
       :icon="failed ? 'i-lucide-circle-x' : 'i-lucide-info'"
       :title="failed ? t('pages.site.overview.failed') : t('pages.site.overview.note')"
       :description="site.message"
-      :actions="failed ? [{ label: t('SiteCard.showLog'), icon: 'i-lucide-scroll-text', to: `/sites/${site.name}/logs?process=${failedLog(site.message)}`, color: 'neutral', variant: 'outline', size: 'xs' }] : undefined"
+      :actions="failed ? [{ label: t('SiteCard.showLog'), icon: 'i-lucide-scroll-text', to: `/sites/${site.name}/logs?process=${failedLog(site.message)}`, color: 'neutral', variant: 'outline', size: 'xs' }, { label: t('SiteCard.tryAgain'), icon: 'i-lucide-rotate-cw', color: 'primary', variant: 'solid', size: 'xs', onClick: () => run(site.name, 'up') }] : undefined"
     />
     <section class="grid grid-cols-1 gap-2" aria-labelledby="addresses">
       <h2 id="addresses" class="text-sm font-semibold text-highlighted">

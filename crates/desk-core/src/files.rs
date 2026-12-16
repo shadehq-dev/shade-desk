@@ -201,3 +201,24 @@ pub fn listing(site: &Site, relative: &str, all: bool) -> Result<Listing> {
         shortcuts: shortcuts(site),
     })
 }
+
+/// A file's text, to preview it in the app: at most `MAX_CONTENT` bytes, and UTF-8 (anything else is not previewed).
+pub const MAX_CONTENT: u64 = 256 * 1024;
+
+/// The file `relative` of the site's folder as text, refused when it is a folder, over `MAX_CONTENT`, or not UTF-8.
+pub fn content(site: &Site, relative: &str) -> Result<String> {
+    let path = resolve(&site.folder, relative)?;
+    let meta = std::fs::metadata(&path).map_err(|error| Error::new(format!("\"{relative}\": {error}")))?;
+    if meta.is_dir() {
+        return Err(Error::new(format!("\"{relative}\" is a folder")));
+    }
+    if meta.len() > MAX_CONTENT {
+        return Err(Error::new(format!(
+            "\"{relative}\" is {} bytes, over the {} previewed",
+            meta.len(),
+            MAX_CONTENT
+        )));
+    }
+    let bytes = std::fs::read(&path).map_err(|error| Error::new(format!("reading \"{relative}\": {error}")))?;
+    String::from_utf8(bytes).map_err(|_| Error::new(format!("\"{relative}\" is not text")))
+}
