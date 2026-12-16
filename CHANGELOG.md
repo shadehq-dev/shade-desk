@@ -3,6 +3,13 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.0-next.2 (16 December 2026)
+
+- Desk follows SHADE's module rename: the check, the SDK, the dev-modules variable, the packages folder, the
+  catalogue route and the official repositories have their module names, and a site's own modules live in
+  `modules/`. A site made before keeps its `plugins/` folder, which Desk reads as before. The screen's Modules
+  tab and the `shade-desk modules` command follow.
+
 ## 0.1.0-next.1 (5 December 2026)
 
 - `remove --data`, and Remove with its data in the app, also deletes the checkout Desk cloned for a site made with
@@ -50,9 +57,6 @@ are not signed, so Windows SmartScreen and macOS Gatekeeper warn the first time 
   failed event delivery again.
 - `shade-desk modules <site>` lists a site's modules with SHADE's check of the linked ones and the API's last start for
   a change in each; `link`, `unlink`, and `new` for a module from the module SDK's template, linked to the site.
-- A site follows SHADE's module rename: a site made before keeps its `plugins/` folder, which Desk reads as before,
-  and a site made now has `modules/`; the check, the SDK, the dev-modules variable and the catalogue route are the
-  ones of SHADE's module names.
 
 ### The app
 
