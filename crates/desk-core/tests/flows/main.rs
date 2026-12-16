@@ -56,7 +56,7 @@ fn fake_workspace(folder: &Path) {
     write(
         folder,
         "shade/apps/api/src/console/status.ts",
-        "console.log(JSON.stringify({ ok: true, database: { ok: true, message: 'The database answered.' }, migrations: { ok: true, core: [], plugins: {} }, worker: { ok: true, lastSeenAt: new Date().toISOString(), worker: 'fake' }, plugins: { ok: true, loaded: ['website'], leftOut: [] } }))\n",
+        "console.log(JSON.stringify({ ok: true, database: { ok: true, message: 'The database answered.' }, migrations: { ok: true, core: [], modules: {} }, worker: { ok: true, lastSeenAt: new Date().toISOString(), worker: 'fake' }, modules: { ok: true, loaded: ['website'], leftOut: [] } }))\n",
     );
     // SHADE's schema --secrets --json: the columns query_db may not read.
     write(
@@ -98,7 +98,7 @@ fn fake_workspace(folder: &Path) {
             "  res.writeHead(process.env.SHADE_API_TOKEN === 'shd_test' ? 200 : 500).end('site')",
         ),
     );
-    write(folder, "plugins/website/plugin.ts", "");
+    write(folder, "modules/website/module.ts", "");
     write(
         folder,
         "scripts/screenshots/sample.mjs",

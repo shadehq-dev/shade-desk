@@ -20,7 +20,7 @@ pub struct Entry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Shortcut {
-    /// `plugins`, `frontend`, `migrations`, `env` or `claude`.
+    /// `modules`, `frontend`, `migrations`, `env` or `claude`.
     pub name: String,
     pub path: String,
     pub folder: bool,

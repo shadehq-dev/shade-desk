@@ -41,7 +41,7 @@ pub struct Listing {
 /// A place in the checkout a developer goes to most, when the site has it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shortcut {
-    /// `plugins`, `frontend`, `migrations`, `env` or `claude`.
+    /// `modules`, `frontend`, `migrations`, `env` or `claude`.
     pub name: String,
     pub path: String,
     pub folder: bool,
@@ -157,15 +157,21 @@ fn ignored_by_git(root: &Path, entries: &[Entry]) -> Result<HashSet<String>> {
     }
 }
 
-/// The site's shortcuts it has: its plugins, its frontend, core's migrations, SHADE's `.env` and `CLAUDE.local.md`.
+/// The site's shortcuts it has: its modules, its frontend, core's migrations, SHADE's `.env` and `CLAUDE.local.md`.
 pub fn shortcuts(site: &Site) -> Vec<Shortcut> {
     let shade = match site.kind {
         Kind::Workspace => "shade/",
         Kind::Shade => "",
     };
     let frontend = site.kind.frontend_dir(&site.folder).map(|_| "site".to_string());
+    // A site made before the module rename keeps its `plugins/` folder.
+    let modules_folder = if site.folder.join("modules").is_dir() {
+        "modules"
+    } else {
+        "plugins"
+    };
     let places = [
-        ("plugins", Some("plugins".to_string()), true),
+        ("modules", Some(modules_folder.to_string()), true),
         ("frontend", frontend, true),
         ("migrations", Some(format!("{shade}shade/kernel/db/migrations")), true),
         ("env", Some(format!("{shade}.env")), false),

@@ -7,16 +7,16 @@ use fixtures::TempDir;
 fn a_workspace_loads_every_plugin_with_a_plugin_file() {
     let dir = TempDir::new();
     fixtures::workspace(dir.path(), &["website", "commerce"]);
-    // A folder without plugin.ts is not a plugin (scripts/dev.mjs skips it too).
-    fixtures::write(dir.path(), "plugins/notes/README.md", "");
+    // A folder without module.ts is not a module (scripts/dev.mjs skips it too).
+    fixtures::write(dir.path(), "modules/notes/README.md", "");
 
     let kind = Kind::detect(dir.path()).unwrap();
     assert_eq!(kind, Kind::Workspace);
     assert_eq!(kind.shade_dir(dir.path()), dir.path().join("shade"));
     assert_eq!(kind.frontend_dir(dir.path()), Some(dir.path().join("site")));
     assert_eq!(
-        kind.dev_plugins(dir.path()).unwrap(),
-        ["../plugins/commerce", "../plugins/website"]
+        kind.dev_modules(dir.path()).unwrap(),
+        ["../modules/commerce", "../modules/website"]
     );
 }
 
@@ -28,7 +28,7 @@ fn a_shade_checkout_has_no_frontend_or_plugins() {
     assert_eq!(kind, Kind::Shade);
     assert_eq!(kind.shade_dir(dir.path()), dir.path());
     assert_eq!(kind.frontend_dir(dir.path()), None);
-    assert!(kind.dev_plugins(dir.path()).unwrap().is_empty());
+    assert!(kind.dev_modules(dir.path()).unwrap().is_empty());
 }
 
 #[test]

@@ -48,7 +48,7 @@ fn check_identifier(name: &str) -> Result<()> {
 }
 
 /// A column the read role may not read: one SHADE marks secret in its table definitions (its `schema --secrets`):
-/// passwords and their hashes, tokens, sealed values, plugins' secret settings.
+/// passwords and their hashes, tokens, sealed values, modules' secret settings.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SecretColumn {
     pub table: String,

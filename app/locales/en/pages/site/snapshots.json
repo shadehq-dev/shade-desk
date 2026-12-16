@@ -1,6 +1,6 @@
 {
   "label": "Label",
-  "labelPlaceholder": "before trying the new plugin",
+  "labelPlaceholder": "before trying the new module",
   "take": "Take a snapshot",
   "takeHint": "The database and the uploads, kept in Desk's data folder. Restoring or migrating takes one first by itself.",
   "list": "Snapshots",

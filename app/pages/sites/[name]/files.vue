@@ -139,7 +139,7 @@ async function copy(): Promise<void> {
 }
 
 const SHORTCUT_ICONS: Record<string, string> = {
-  plugins: 'i-lucide-puzzle',
+  modules: 'i-lucide-puzzle',
   frontend: 'i-lucide-layout-template',
   migrations: 'i-lucide-database',
   env: 'i-lucide-key-round',

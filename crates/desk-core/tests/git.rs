@@ -70,7 +70,7 @@ fn reads_the_branch_its_upstream_and_what_is_not_committed() {
 
 #[test]
 fn lists_only_the_submodules_not_as_pinned() {
-    let text = " 1111111111111111 docs (v1)\n+2222222222222222 shade (heads/main)\n-3333333333333333 plugins/shop\nU4444444444444444 site";
+    let text = " 1111111111111111 docs (v1)\n+2222222222222222 shade (heads/main)\n-3333333333333333 modules/shop\nU4444444444444444 site";
     let found = parse_submodules(text);
     let states: Vec<(&str, &str, Option<&str>, Option<&str>)> = found
         .iter()
@@ -87,7 +87,7 @@ fn lists_only_the_submodules_not_as_pinned() {
         states,
         [
             ("shade", "differs", Some("2222222222"), None),
-            ("plugins/shop", "missing", None, Some("3333333333")),
+            ("modules/shop", "missing", None, Some("3333333333")),
             ("site", "conflict", Some("4444444444"), None),
         ]
     );

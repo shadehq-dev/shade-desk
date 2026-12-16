@@ -92,40 +92,40 @@ fn saves_and_loads() {
 fn plugin_folders_are_linked_and_taken_out_again() {
     let dir = TempDir::new();
     fixtures::shade_checkout(&dir.path().join("blog"));
-    let plugin = dir.path().join("my-plugin");
-    fixtures::write(&plugin, "plugin.ts", "");
+    let module = dir.path().join("my-module");
+    fixtures::write(&module, "module.ts", "");
     let mut registry = Registry::default();
     registry.add(&dir.path().join("blog"), None).unwrap();
 
     assert!(
         registry.link("blog", &dir.path().join("blog"), true).is_err(),
-        "no plugin.ts"
+        "no module.ts"
     );
-    registry.link("blog", &plugin, true).unwrap();
+    registry.link("blog", &module, true).unwrap();
     // Twice is once.
-    let site = registry.link("blog", &plugin, true).unwrap();
-    assert_eq!(site.plugins, std::slice::from_ref(&plugin));
-    assert!(registry.link("shop", &plugin, true).is_err());
+    let site = registry.link("blog", &module, true).unwrap();
+    assert_eq!(site.modules, std::slice::from_ref(&module));
+    assert!(registry.link("shop", &module, true).is_err());
 
     let comma = dir.path().join("a,b");
-    fixtures::write(&comma, "plugin.ts", "");
+    fixtures::write(&comma, "module.ts", "");
     assert!(
         registry.link("blog", &comma, true).is_err(),
-        "a comma would split SHADE_DEV_PLUGINS"
+        "a comma would split SHADE_DEV_MODULES"
     );
 
     let file = dir.path().join("sites.json");
     registry.save(&file).unwrap();
     assert_eq!(
-        Registry::load(&file).unwrap().get("blog").unwrap().plugins,
-        std::slice::from_ref(&plugin)
+        Registry::load(&file).unwrap().get("blog").unwrap().modules,
+        std::slice::from_ref(&module)
     );
 
-    assert!(registry.link("blog", &plugin, false).unwrap().plugins.is_empty());
-    assert!(registry.link("blog", &plugin, false).is_err(), "not linked");
-    // A site without linked plugins is saved as before them.
+    assert!(registry.link("blog", &module, false).unwrap().modules.is_empty());
+    assert!(registry.link("blog", &module, false).is_err(), "not linked");
+    // A site without linked modules is saved as before them.
     registry.save(&file).unwrap();
-    assert!(!std::fs::read_to_string(&file).unwrap().contains("plugins"));
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("modules"));
 }
 
 #[test]

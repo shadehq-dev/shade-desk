@@ -1,5 +1,5 @@
-//! Plugins under development on a site: a new one from SHADE's plugin template (`shade-plugin init`), each linked
-//! folder checked by SHADE's `plugin check --json` (its manifest as the loader checks it), and when the API last
+//! Modules under development on a site: a new one from SHADE's module template (`shade-module init`), each linked
+//! folder checked by SHADE's `module check --json` (its manifest as the loader checks it), and when the API last
 //! started again for a change in it, from the API's log (`site::API_WATCH` writes when and why).
 
 use crate::{Error, Result};
@@ -9,30 +9,30 @@ use std::path::{Path, PathBuf};
 /// How many of the log's lines after a failed start are kept as what it said.
 const SAID_LINES: usize = 20;
 
-/// One folder `plugin check --json` checked.
+/// One folder `module check --json` checked.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Checked {
     pub folder: String,
-    /// None when its `plugin.ts` could not be imported; its one problem then says why.
+    /// None when its `module.ts` could not be imported; its one problem then says why.
     pub name: Option<String>,
     pub problems: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct CheckAnswer {
-    plugins: Vec<Checked>,
+    modules: Vec<Checked>,
 }
 
-/// A problem SHADE found, with the place in the plugin's folder its message names, when it names one.
+/// A problem SHADE found, with the place in the module's folder its message names, when it names one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Problem {
     pub message: String,
-    /// A file of the plugin's folder, from the folder (`server/routes.ts`).
+    /// A file of the module's folder, from the folder (`server/routes.ts`).
     pub file: Option<String>,
     pub line: Option<u32>,
 }
 
-/// A plugin Desk made: its folder, and what pnpm said when installing its dependencies failed (it is linked all the
+/// A module Desk made: its folder, and what pnpm said when installing its dependencies failed (it is linked all the
 /// same, for the developer to install it again).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
@@ -40,42 +40,42 @@ pub struct Made {
     pub install_error: Option<String>,
 }
 
-/// When the API last started again for a change in a plugin's folder.
+/// When the API last started again for a change in a module's folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Build {
     /// As `2026-11-27T10:00:00.000Z`.
     pub at: String,
-    /// The file that changed, from the plugin's folder.
+    /// The file that changed, from the module's folder.
     pub file: String,
     /// The API stopped after it (it waits for the next change).
     pub failed: bool,
     /// The log's lines from that start up to its failure: why.
     pub said: Vec<String>,
-    /// The file of the plugin's folder (and its line) those lines name, when they name one.
+    /// The file of the module's folder (and its line) those lines name, when they name one.
     pub error_file: Option<String>,
     pub error_line: Option<u32>,
 }
 
-/// A plugin of a site, as the plugins page lists it.
+/// A module of a site, as the modules page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Plugin {
+pub struct Module {
     /// Its manifest's name, else its folder's.
     pub name: String,
     pub folder: String,
     /// Whether SHADE loaded it when the site last started; none while the site has not started since Desk did.
     pub loaded: Option<bool>,
-    /// What SHADE's check found; none for the site's own plugins, which are not checked here.
+    /// What SHADE's check found; none for the site's own modules, which are not checked here.
     pub problems: Option<Vec<Problem>>,
     pub build: Option<Build>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Plugins {
-    /// The site's own: a workspace's `plugins/<name>`, always loaded.
-    pub own: Vec<Plugin>,
+pub struct Modules {
+    /// The site's own: a workspace's `modules/<name>`, always loaded.
+    pub own: Vec<Module>,
     /// Folders of the developer's linked to the site.
-    pub linked: Vec<Plugin>,
-    /// Why SHADE's check gave no answer (an older SHADE, a time limit): the linked plugins are listed unchecked.
+    pub linked: Vec<Module>,
+    /// Why SHADE's check gave no answer (an older SHADE, a time limit): the linked modules are listed unchecked.
     #[serde(default)]
     pub check_error: Option<String>,
 }
@@ -90,14 +90,14 @@ pub struct Checks {
     pub answer: std::result::Result<Vec<Checked>, String>,
 }
 
-/// What `plugin check --json` printed.
+/// What `module check --json` printed.
 pub fn checked(stdout: &str) -> Result<Vec<Checked>> {
     serde_json::from_str::<CheckAnswer>(stdout.trim())
-        .map(|answer| answer.plugins)
-        .map_err(|error| Error::new(format!("SHADE's plugin check printed no answer: {error}")))
+        .map(|answer| answer.modules)
+        .map_err(|error| Error::new(format!("SHADE's module check printed no answer: {error}")))
 }
 
-/// A new plugin's name as SHADE takes it: kebab-case, starting with a letter (`opening-times`). SHADE's template
+/// A new module's name as SHADE takes it: kebab-case, starting with a letter (`opening-times`). SHADE's template
 /// checks the rest (reserved names).
 pub fn check_name(name: &str) -> Result<()> {
     let ok = name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -109,34 +109,34 @@ pub fn check_name(name: &str) -> Result<()> {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     ok.then_some(()).ok_or_else(|| {
         Error::new(format!(
-            "\"{name}\" is not a plugin's name: lowercase words with dashes, such as opening-times"
+            "\"{name}\" is not a module's name: lowercase words with dashes, such as opening-times"
         ))
     })
 }
 
-/// The folder a new plugin goes in, in the folder the developer chose.
+/// The folder a new module goes in, in the folder the developer chose.
 pub fn new_folder(parent: &Path, name: &str) -> PathBuf {
-    parent.join(format!("shade-plugin-{name}"))
+    parent.join(format!("shade-module-{name}"))
 }
 
-/// Beside a new plugin's `folder`, one of this call's own for SHADE's template to write in (`.shade-plugin-<name>.<hex>`).
+/// Beside a new module's `folder`, one of this call's own for SHADE's template to write in (`.shade-module-<name>.<hex>`).
 pub fn scratch_folder(folder: &Path) -> Result<PathBuf> {
     let name = folder.file_name().unwrap_or_default().to_string_lossy();
     Ok(folder.with_file_name(format!(".{name}.{}", crate::secrets::random_hex(4)?)))
 }
 
-/// `package_json` (a new plugin's) with its SDK taken from `sdk`, the plugin SDK of the site's SHADE checkout
-/// (`link:`): the SDK is not on npm yet, and SHADE gives its own SDK only to installed packages, so a plugin in a folder
+/// `package_json` (a new module's) with its SDK taken from `sdk`, the module SDK of the site's SHADE checkout
+/// (`link:`): the SDK is not on npm yet, and SHADE gives its own SDK only to installed packages, so a module in a folder
 /// of its own needs it in its `node_modules`. Written back as JSON with two spaces, its keys in their order.
 pub fn with_sdk(package_json: &str, sdk: &Path) -> Result<String> {
     let mut package: serde_json::Value = serde_json::from_str(package_json)
-        .map_err(|error| Error::new(format!("The new plugin's package.json is no JSON: {error}")))?;
+        .map_err(|error| Error::new(format!("The new module's package.json is no JSON: {error}")))?;
     let dependency = package
         .get_mut("dependencies")
-        .and_then(|dependencies| dependencies.get_mut("@shadestack/plugin-sdk"))
+        .and_then(|dependencies| dependencies.get_mut("@shadestack/module-sdk"))
         .filter(|version| version.is_string())
         .ok_or_else(|| {
-            Error::new("The new plugin's package.json names no @shadestack/plugin-sdk in its dependencies")
+            Error::new("The new module's package.json names no @shadestack/module-sdk in its dependencies")
         })?;
     *dependency = format!("link:{}", sdk.to_string_lossy().replace('\\', "/")).into();
     Ok(format!("{}\n", serde_json::to_string_pretty(&package)?))
@@ -169,8 +169,8 @@ fn inside(path: &str, folder: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The first `<path>:<line>` in `text` whose path lies inside `folder` (`C:\x\plugin.ts:12:5`,
-/// `file:///C:/x/plugin.ts:12`, or one in a stack logged as JSON, followed by a written `\n`), as the file from the
+/// The first `<path>:<line>` in `text` whose path lies inside `folder` (`C:\x\module.ts:12:5`,
+/// `file:///C:/x/module.ts:12`, or one in a stack logged as JSON, followed by a written `\n`), as the file from the
 /// folder and the line.
 pub fn place(text: &str, folder: &Path) -> Option<(String, u32)> {
     text.split(|c: char| c.is_whitespace() || "()'\"`,".contains(c))

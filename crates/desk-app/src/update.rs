@@ -1,4 +1,4 @@
-//! Desk's own updates (Tauri's updater, `plugins.updater` in tauri.conf.json): the feed `latest.json` on the
+//! Desk's own updates (Tauri's updater, `modules.updater` in tauri.conf.json): the feed `latest.json` on the
 //! repository's latest release, checked when the window asks. Nothing is installed until the developer says so in the
 //! window. Installing downloads the update (checked against the update key), then stops the daemon and every site, so
 //! the installer can replace the `shade-desk` program beside the app, and starts the app again, which starts the

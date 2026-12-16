@@ -22,7 +22,7 @@ pub struct ManifestPlugin {
 }
 
 impl Manifest {
-    /// The plugins that were on where it was exported.
+    /// The plugins that were on where it was exported (the stored format's name).
     pub fn enabled(&self) -> Vec<String> {
         self.plugins
             .iter()
@@ -94,7 +94,7 @@ pub fn tar_entry(tar: &mut (impl std::io::Read + std::io::Seek), name: &str) -> 
     }
 }
 
-/// The lines of SHADE's import the developer should read: the settings it left as they were. (The plugins it did not
+/// The lines of SHADE's import the developer should read: the settings it left as they were. (The modules it did not
 /// switch on, Desk switches on from the manifest.)
 pub fn notes(said: &str) -> Vec<String> {
     said.lines()
@@ -104,8 +104,8 @@ pub fn notes(said: &str) -> Vec<String> {
         .collect()
 }
 
-/// A plugin's name as a path segment of SHADE's API (`@scope/name` encoded), refused when it holds anything else.
-pub fn plugin_path(name: &str) -> Result<String> {
+/// A module's name as a path segment of SHADE's API (`@scope/name` encoded), refused when it holds anything else.
+pub fn module_path(name: &str) -> Result<String> {
     let valid = !name.is_empty()
         && !name.starts_with('.')
         && name.len() <= 214
@@ -113,7 +113,7 @@ pub fn plugin_path(name: &str) -> Result<String> {
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.' | '@' | '/'));
     if !valid {
-        return Err(Error::new(format!("\"{name}\" is not a plugin's name")));
+        return Err(Error::new(format!("\"{name}\" is not a module's name")));
     }
     Ok(name.replace('@', "%40").replace('/', "%2F"))
 }

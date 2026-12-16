@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
-    /// SHADE's workspace: `shade/`, `site/` and `plugins/*`.
+    /// SHADE's workspace: `shade/`, `site/` and `modules/*`.
     Workspace,
     /// A checkout of SHADE itself: `apps/api` and `apps/admin`; a frontend in `site/` when it has one (a new site's
     /// starter, `new_site::copy_starter`).
@@ -50,20 +50,26 @@ impl Kind {
         }
     }
 
-    /// `SHADE_DEV_PLUGINS`: every `plugins/<name>` with a `plugin.ts`, relative to SHADE's folder, sorted (as the
-    /// workspace's `scripts/dev.mjs` lists them). Empty for a SHADE checkout.
-    pub fn dev_plugins(self, folder: &Path) -> Result<Vec<String>> {
+    /// `SHADE_DEV_MODULES`: every `modules/<name>` with a `module.ts`, relative to SHADE's folder, sorted (as the
+    /// workspace's `scripts/dev.mjs` lists them). Empty for a SHADE checkout. A site made before the module rename
+    /// keeps its `plugins/` folder, which is read the same way.
+    pub fn dev_modules(self, folder: &Path) -> Result<Vec<String>> {
         if self == Kind::Shade {
             return Ok(Vec::new());
         }
-        let mut plugins = Vec::new();
-        for entry in std::fs::read_dir(folder.join("plugins"))? {
+        let (name, prefix) = if folder.join("modules").is_dir() {
+            ("modules", "../modules/")
+        } else {
+            ("plugins", "../plugins/")
+        };
+        let mut modules = Vec::new();
+        for entry in std::fs::read_dir(folder.join(name))? {
             let entry = entry?;
-            if entry.file_type()?.is_dir() && entry.path().join("plugin.ts").is_file() {
-                plugins.push(format!("../plugins/{}", entry.file_name().to_string_lossy()));
+            if entry.file_type()?.is_dir() && entry.path().join("module.ts").is_file() {
+                modules.push(format!("{prefix}{}", entry.file_name().to_string_lossy()));
             }
         }
-        plugins.sort();
-        Ok(plugins)
+        modules.sort();
+        Ok(modules)
     }
 }

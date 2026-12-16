@@ -11,7 +11,7 @@ use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
 use crate::{
-    Error, Result, agent, console, e2e_lock, env_editor, http, import, logs, new_site, plugin_dev, ports, queue,
+    Error, Result, agent, console, e2e_lock, env_editor, http, import, logs, module_dev, new_site, ports, queue,
     secrets, services, sse, test_run,
 };
 use http_body_util::{BodyExt, Full};
@@ -79,9 +79,9 @@ pub struct SiteState {
 pub struct Imported {
     /// The export loaded.
     pub file: PathBuf,
-    /// The plugins switched on, as they were where it was exported.
+    /// The modules switched on, as they were where it was exported.
     pub switched_on: Vec<String>,
-    /// What SHADE's import left as it was, and plugins that would not switch on, with why.
+    /// What SHADE's import left as it was, and modules that would not switch on, with why.
     pub notes: Vec<String>,
 }
 
@@ -193,10 +193,10 @@ pub struct Daemon {
     exe: PathBuf,
     /// Held while a site's `.env` is read, checked and written, so two saves never lose one another's change.
     env_saves: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// The plugins SHADE loaded when each site last started (its `status`), by site.
-    plugins_loaded: Mutex<HashMap<String, Vec<String>>>,
-    /// SHADE's check of each site's linked plugins since it last started.
-    plugin_checks: Mutex<HashMap<String, plugin_dev::Checks>>,
+    /// The modules SHADE loaded when each site last started (its `status`), by site.
+    modules_loaded: Mutex<HashMap<String, Vec<String>>>,
+    /// SHADE's check of each site's linked modules since it last started.
+    module_checks: Mutex<HashMap<String, module_dev::Checks>>,
 }
 
 /// Whether a process that answered `status` is up: the API once its health is 200; the admin and the frontend on any
@@ -309,8 +309,8 @@ impl Daemon {
             events: tokio::sync::broadcast::channel(256).0,
             confirmations: Mutex::new(HashMap::new()),
             env_saves: Mutex::new(HashMap::new()),
-            plugins_loaded: Mutex::new(HashMap::new()),
-            plugin_checks: Mutex::new(HashMap::new()),
+            modules_loaded: Mutex::new(HashMap::new()),
+            module_checks: Mutex::new(HashMap::new()),
             home,
         })
     }
@@ -459,12 +459,12 @@ impl Daemon {
                 self.import_log(
                     name,
                     &format!(
-                        "import: loaded {}; plugins switched on: {}",
+                        "import: loaded {}; modules switched on: {}",
                         file.display(),
                         switched_on.join(", ")
                     ),
                 )?;
-                // The frontend reads which plugins have site parts when it starts.
+                // The frontend reads which modules have site parts when it starts.
                 self.down(name).await?;
                 self.up(name).await?;
                 Ok(Imported {
@@ -486,7 +486,7 @@ impl Daemon {
     }
 
     /// Loads an export into the running, empty site, then makes it local again: its address, its email (when Mailpit
-    /// is on) and the plugins that were on. Returns those plugins and what the developer should read.
+    /// is on) and the modules that were on. Returns those modules and what the developer should read.
     async fn load_import(
         &self,
         site: &Site,
@@ -531,14 +531,14 @@ impl Daemon {
                 answer.status
             ));
         }
-        // In passes: a plugin that needs another is switched on after it; a pass that switched none on is the last.
+        // In passes: a module that needs another is switched on after it; a pass that switched none on is the last.
         let (mut left, mut switched_on) = (enabled.to_vec(), Vec::new());
         let mut refused: Vec<(String, String)> = Vec::new();
         while !left.is_empty() {
             refused.clear();
             let before = left.len();
-            for plugin in std::mem::take(&mut left) {
-                let path = format!("/api/plugins/catalog/{}/enabled", import::plugin_path(&plugin)?);
+            for module in std::mem::take(&mut left) {
+                let path = format!("/api/packages/catalog/{}/enabled", import::module_path(&module)?);
                 let answer = http::request(
                     Method::PUT,
                     api,
@@ -549,11 +549,11 @@ impl Daemon {
                 )
                 .await?;
                 if answer.status.is_success() {
-                    switched_on.push(plugin);
+                    switched_on.push(module);
                 } else {
                     let why: String = String::from_utf8_lossy(&answer.body).chars().take(200).collect();
-                    refused.push((plugin.clone(), why));
-                    left.push(plugin);
+                    refused.push((module.clone(), why));
+                    left.push(module);
                 }
             }
             if left.len() == before {
@@ -563,7 +563,7 @@ impl Daemon {
         notes.extend(
             refused
                 .into_iter()
-                .map(|(plugin, why)| format!("{plugin} stayed off: {why}")),
+                .map(|(module, why)| format!("{module} stayed off: {why}")),
         );
         Ok((switched_on, notes))
     }
@@ -904,7 +904,7 @@ impl Daemon {
             let database = crate::postgres::database_name(&site.name);
             let mut stored = Stored::load(&home, &site.name)?;
             let password = stored.read_password()?;
-            // Asked each time: a plugin linked or a migration since may have marked more.
+            // Asked each time: a module linked or a migration since may have marked more.
             let secrets = Values::new(&home, &site, &postgres, &valkey, &mut stored)?.secret_columns()?;
             postgres.ensure_read_role(&database, &password, &secrets)?;
             postgres.query(&database, &password, &sql, 200)
@@ -1029,9 +1029,9 @@ impl Daemon {
                     ok: true,
                     json: None,
                     said: if running {
-                        "Core's migrations are applied, after a snapshot; the plugins' ran as the site started again."
+                        "Core's migrations are applied, after a snapshot; the modules' ran as the site started again."
                     } else {
-                        "Core's migrations are applied, after a snapshot; the plugins' run when the site starts."
+                        "Core's migrations are applied, after a snapshot; the modules' run when the site starts."
                     }
                     .to_string(),
                 })
@@ -1208,15 +1208,15 @@ impl Daemon {
         Ok(site)
     }
 
-    /// A site's plugins: its own and the folders linked to it, each with whether SHADE loaded it when the site last
+    /// A site's modules: its own and the folders linked to it, each with whether SHADE loaded it when the site last
     /// started and when the API last started again for a change in it; the linked ones checked by SHADE's
-    /// `plugin check --json`.
+    /// `module check --json`.
     ///
     /// The check is kept until the site starts again or its linked folders change; `fresh` asks SHADE again. A check
-    /// that gives no answer leaves the plugins listed, unchecked, with why.
-    pub async fn plugins(&self, name: &str, fresh: bool) -> Result<plugin_dev::Plugins> {
+    /// that gives no answer leaves the modules listed, unchecked, with why.
+    pub async fn modules(&self, name: &str, fresh: bool) -> Result<module_dev::Modules> {
         let site = self.site(name)?;
-        let loaded = self.plugins_loaded.lock().expect("plugins loaded").get(name).cloned();
+        let loaded = self.modules_loaded.lock().expect("modules loaded").get(name).cloned();
         let log_file = self.home.logs_dir(name).join("api.log");
         // A log written by programs may hold bytes that are no UTF-8; what is readable still counts.
         let log = blocking(move || {
@@ -1225,24 +1225,24 @@ impl Daemon {
                 .unwrap_or_default())
         })
         .await?;
-        // A change in a plugin that the API started again for may have mended or broken it: the check is asked again.
+        // A change in a module that the API started again for may have mended or broken it: the check is asked again.
         let builds: Vec<Option<String>> = site
-            .plugins
+            .modules
             .iter()
-            .map(|folder| plugin_dev::last_build(&log, folder).map(|build| build.at))
+            .map(|folder| module_dev::last_build(&log, folder).map(|build| build.at))
             .collect();
         let kept = self
-            .plugin_checks
+            .module_checks
             .lock()
-            .expect("plugin checks")
+            .expect("module checks")
             .get(name)
-            .filter(|checks| !fresh && checks.folders == site.plugins && checks.builds == builds)
+            .filter(|checks| !fresh && checks.folders == site.modules && checks.builds == builds)
             .cloned();
         let (home, postgres, valkey, folders) = (
             self.home.clone(),
             self.postgres.clone(),
             self.valkey.clone(),
-            site.plugins.clone(),
+            site.modules.clone(),
         );
         let checks = match kept {
             Some(checks) => checks,
@@ -1250,49 +1250,53 @@ impl Daemon {
                 let (home, site) = (home.clone(), site.clone());
                 let answer = blocking(move || {
                     let mut stored = Stored::load(&home, &site.name)?;
-                    Values::new(&home, &site, &postgres, &valkey, &mut stored)?.check_plugins(&site.plugins)
+                    Values::new(&home, &site, &postgres, &valkey, &mut stored)?.check_modules(&site.modules)
                 })
                 .await
                 .map_err(|error| error.0);
-                let checks = plugin_dev::Checks {
+                let checks = module_dev::Checks {
                     folders,
                     builds,
                     answer,
                 };
-                self.plugin_checks
+                self.module_checks
                     .lock()
-                    .expect("plugin checks")
+                    .expect("module checks")
                     .insert(name.to_string(), checks.clone());
                 checks
             }
         };
         blocking(move || {
             let checked = checks.answer.as_ref().ok();
-            // Whether SHADE loaded it is known only by its manifest's name, which a plugin that cannot be imported lacks.
-            let plugin = |name: String, known: bool, folder: &Path, problems: Option<Vec<plugin_dev::Problem>>| {
-                plugin_dev::Plugin {
+            // Whether SHADE loaded it is known only by its manifest's name, which a module that cannot be imported lacks.
+            let module = |name: String, known: bool, folder: &Path, problems: Option<Vec<module_dev::Problem>>| {
+                module_dev::Module {
                     loaded: loaded.as_ref().filter(|_| known).map(|loaded| loaded.contains(&name)),
                     name,
                     folder: folder.display().to_string(),
                     problems,
-                    build: plugin_dev::last_build(&log, folder),
+                    build: module_dev::last_build(&log, folder),
                 }
             };
             let own = site
                 .kind
-                .dev_plugins(&site.folder)?
+                .dev_modules(&site.folder)?
                 .iter()
-                .filter_map(|relative| relative.strip_prefix("../plugins/"))
-                .map(|own| plugin(own.to_string(), true, &site.folder.join("plugins").join(own), None))
+                .filter_map(|relative| relative.strip_prefix("../"))
+                .map(|relative| {
+                    // `<folder>/<name>`: `modules/<name>`, or `plugins/<name>` on a site made before the rename.
+                    let name = relative.rsplit_once('/').map_or(relative, |(_, name)| name);
+                    module(name.to_string(), true, &site.folder.join(relative), None)
+                })
                 .collect();
             let linked = site
-                .plugins
+                .modules
                 .iter()
                 .map(|folder| {
                     let found = checked.and_then(|checked| {
                         checked
                             .iter()
-                            .find(|each| plugin_dev::same_folder(&each.folder, folder))
+                            .find(|each| module_dev::same_folder(&each.folder, folder))
                     });
                     let known = found.and_then(|each| each.name.clone());
                     let name = known
@@ -1301,13 +1305,13 @@ impl Daemon {
                     let problems = found.map(|each| {
                         each.problems
                             .iter()
-                            .map(|message| plugin_dev::problem(message, folder))
+                            .map(|message| module_dev::problem(message, folder))
                             .collect()
                     });
-                    plugin(name, known.is_some(), folder, problems)
+                    module(name, known.is_some(), folder, problems)
                 })
                 .collect();
-            Ok(plugin_dev::Plugins {
+            Ok(module_dev::Modules {
                 own,
                 linked,
                 check_error: checks.answer.err(),
@@ -1316,17 +1320,17 @@ impl Daemon {
         .await
     }
 
-    /// A new plugin named `plugin` from the plugin SDK's template in the site's SHADE checkout, written to
-    /// `shade-plugin-<plugin>` in `parent` and linked to the site (a running site starts again to load it). A plugin
+    /// A new module named `module` from the module SDK's template in the site's SHADE checkout, written to
+    /// `shade-module-<module>` in `parent` and linked to the site (a running site starts again to load it). A module
     /// whose dependencies would not install is linked all the same, with what pnpm said; one the template could not
     /// make is taken away again (its folder did not exist before), so making it can be tried again.
-    pub async fn new_plugin(self: &Arc<Daemon>, name: &str, plugin: &str, parent: &Path) -> Result<plugin_dev::Made> {
-        plugin_dev::check_name(plugin)?;
+    pub async fn new_module(self: &Arc<Daemon>, name: &str, module: &str, parent: &Path) -> Result<module_dev::Made> {
+        module_dev::check_name(module)?;
         if !parent.is_absolute() || !parent.is_dir() {
             return Err(Error::new(format!("{} is not a folder", parent.display())));
         }
         let site = self.site(name)?;
-        let folder = plugin_dev::new_folder(parent, plugin);
+        let folder = module_dev::new_folder(parent, module);
         // Made exclusively: of two calls for one name, only the one that made it goes on, and only it ever removes it.
         match std::fs::create_dir(&folder) {
             Ok(()) => {}
@@ -1335,16 +1339,16 @@ impl Daemon {
             }
             Err(error) => return Err(Error::new(format!("making {}: {error}", folder.display()))),
         }
-        let (home, postgres, valkey, plugin, target) = (
+        let (home, postgres, valkey, module, target) = (
             self.home.clone(),
             self.postgres.clone(),
             self.valkey.clone(),
-            plugin.to_string(),
+            module.to_string(),
             folder.clone(),
         );
         let made = blocking(move || {
             let mut stored = Stored::load(&home, &site.name)?;
-            Values::new(&home, &site, &postgres, &valkey, &mut stored)?.new_plugin(&plugin, &target)
+            Values::new(&home, &site, &postgres, &valkey, &mut stored)?.new_module(&module, &target)
         })
         .await;
         let install_error = match made {
@@ -1357,13 +1361,13 @@ impl Daemon {
                 });
             }
         };
-        self.link_plugin(name, &folder, true).await?;
-        Ok(plugin_dev::Made { folder, install_error })
+        self.link_module(name, &folder, true).await?;
+        Ok(module_dev::Made { folder, install_error })
     }
 
-    /// Adds a plugin folder of the developer's to a site's `SHADE_DEV_PLUGINS`, or takes it out; a running site is
+    /// Adds a module folder of the developer's to a site's `SHADE_DEV_MODULES`, or takes it out; a running site is
     /// started again to load it.
-    pub async fn link_plugin(self: &Arc<Daemon>, name: &str, folder: &Path, linked: bool) -> Result<SiteState> {
+    pub async fn link_module(self: &Arc<Daemon>, name: &str, folder: &Path, linked: bool) -> Result<SiteState> {
         {
             let mut registry = self.registry.lock().expect("registry");
             registry.link(name, folder, linked)?;
@@ -1377,7 +1381,7 @@ impl Daemon {
         }
     }
 
-    /// A snapshot, then core's migrations; a running site is started again, so its plugins' migrations run too (they
+    /// A snapshot, then core's migrations; a running site is started again, so its modules' migrations run too (they
     /// run when the API starts).
     pub async fn migrate(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
         let site = self.site(name)?;
@@ -1596,17 +1600,17 @@ impl Daemon {
         }
         self.message(&site.name, "starting the API");
         self.start_one(site, run, values.api(), api, "/health").await?;
-        // Health answers once start-up is done: the migrations in, the plugins loaded, the first heartbeat written.
-        // What it cannot say (a plugin left out, no worker) SHADE's status does; the site runs either way.
+        // Health answers once start-up is done: the migrations in, the modules loaded, the first heartbeat written.
+        // What it cannot say (a module left out, no worker) SHADE's status does; the site runs either way.
         self.message(&site.name, "asking SHADE how it is");
         let status_values = values.clone();
         let status = blocking(move || status_values.status()).await?;
-        self.plugins_loaded
+        self.modules_loaded
             .lock()
-            .expect("plugins loaded")
-            .insert(site.name.clone(), status.plugins.loaded.clone());
+            .expect("modules loaded")
+            .insert(site.name.clone(), status.modules.loaded.clone());
         // A start is when SHADE's check may say something new without being asked.
-        self.plugin_checks.lock().expect("plugin checks").remove(&site.name);
+        self.module_checks.lock().expect("module checks").remove(&site.name);
         let mut warnings: Vec<String> = site::status_problems(&status)
             .map(|problems| {
                 format!(
@@ -1616,7 +1620,7 @@ impl Daemon {
             })
             .into_iter()
             .collect();
-        // Before the frontend starts: it reads which plugins have site parts when it starts.
+        // Before the frontend starts: it reads which modules have site parts when it starts.
         self.message(&site.name, "adding the sample site");
         let (seed_values, mut seed_stored) = (values.clone(), stored.clone());
         let seeded = tokio::task::spawn_blocking(move || seed_values.seed(&mut seed_stored).map(|()| seed_stored))
@@ -2069,22 +2073,22 @@ impl Daemon {
                     Err(error) => Err(Error::new(error.to_string())),
                 }
             }
-            (&Method::GET, ["sites", name, "plugins"]) => self
-                .plugins(name, request_query.split('&').any(|pair| pair == "fresh=true"))
+            (&Method::GET, ["sites", name, "modules"]) => self
+                .modules(name, request_query.split('&').any(|pair| pair == "fresh=true"))
                 .await
-                .and_then(|plugins| Ok(serde_json::to_value(plugins)?)),
-            (&Method::POST, ["sites", name, "plugins", "new"]) => {
-                match serde_json::from_slice::<NewPluginRequest>(&body) {
+                .and_then(|modules| Ok(serde_json::to_value(modules)?)),
+            (&Method::POST, ["sites", name, "modules", "new"]) => {
+                match serde_json::from_slice::<NewModuleRequest>(&body) {
                     Ok(request) => self
-                        .new_plugin(name, &request.name, &request.parent)
+                        .new_module(name, &request.name, &request.parent)
                         .await
                         .and_then(|made| Ok(serde_json::to_value(made)?)),
                     Err(error) => Err(Error::new(error.to_string())),
                 }
             }
-            (&Method::POST, ["sites", name, "plugins"]) => match serde_json::from_slice::<LinkRequest>(&body) {
+            (&Method::POST, ["sites", name, "modules"]) => match serde_json::from_slice::<LinkRequest>(&body) {
                 Ok(request) => self
-                    .link_plugin(name, &request.folder, request.linked)
+                    .link_module(name, &request.folder, request.linked)
                     .await
                     .and_then(|state| Ok(serde_json::to_value(state)?)),
                 Err(error) => Err(Error::new(error.to_string())),
@@ -2243,9 +2247,9 @@ pub struct RunAgainRequest {
     pub id: String,
 }
 
-/// A new plugin: its name (kebab-case) and the folder its own folder goes in.
+/// A new module: its name (kebab-case) and the folder its own folder goes in.
 #[derive(Debug, Serialize, Deserialize)]
-pub struct NewPluginRequest {
+pub struct NewModuleRequest {
     pub name: String,
     pub parent: PathBuf,
 }

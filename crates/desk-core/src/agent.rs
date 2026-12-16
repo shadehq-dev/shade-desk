@@ -39,7 +39,7 @@ pub fn section(site: &Site) -> String {
             frontend_url(name)
         ),
         Some(_) => format!(
-            "- Frontend: {}. Admin and API: {admin}.\n- SHADE is in `shade/`, the frontend in `site/`, the plugins in `plugins/`.",
+            "- Frontend: {}. Admin and API: {admin}.\n- SHADE is in `shade/`, the frontend in `site/`, the modules in `modules/`.",
             frontend_url(name)
         ),
         None => format!("- Admin and API: {admin}. This folder is SHADE itself; it has no frontend."),
@@ -63,7 +63,7 @@ The `{SERVER}` MCP server (`.mcp.json`) runs the site:
 - `site_bucket` lists the uploads in the site's file bucket, a folder at a time (read only; with the files service on).
 - `snapshot` before a risky change; `restore`, `migrate` and `reset` ask the developer first and take a snapshot.
 - `run_tests` runs SHADE's unit or browser tests; they wait while another session's checks or browser tests hold SHADE's lock.
-- `link_plugin` loads a plugin folder from elsewhere; `open_url` opens the site in the developer's browser.
+- `link_module` loads a module folder from elsewhere; `open_url` opens the site in the developer's browser.
 
 A site's content (pages, entries, settings) goes through SHADE's own MCP at {admin}/api/mcp, with an `ai` member's
 `mcp` token, not through Desk.

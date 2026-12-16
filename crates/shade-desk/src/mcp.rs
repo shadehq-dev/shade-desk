@@ -135,7 +135,7 @@ pub struct TestArgs {
 pub struct LinkArgs {
     /// The site's name; left out, the site this server was started for.
     pub site: Option<String>,
-    /// The plugin's folder, absolute (it holds plugin.ts).
+    /// The module's folder, absolute (it holds module.ts).
     pub folder: String,
     /// false takes the folder out again.
     pub linked: Option<bool>,
@@ -423,7 +423,7 @@ impl Desk {
     }
 
     #[tool(
-        description = "Runs SHADE's migrations on a site (core's, then its plugins' as the API starts again). Asks the developer first; a snapshot is taken before."
+        description = "Runs SHADE's migrations on a site (core's, then its modules' as the API starts again). Asks the developer first; a snapshot is taken before."
     )]
     async fn migrate(
         &self,
@@ -581,7 +581,7 @@ impl Desk {
     }
 
     #[tool(
-        description = "The site's plugins: its own and the folders linked to it, whether SHADE loaded each when the site last started, the problems SHADE's plugin check finds in each linked one (with the file and line when its message names one), and when the API last started again for a change in a plugin and whether that failed, with what the API said. Read only."
+        description = "The site's modules: its own and the folders linked to it, whether SHADE loaded each when the site last started, the problems SHADE's module check finds in each linked one (with the file and line when its message names one), and when the API last started again for a change in a module and whether that failed, with what the API said. Read only."
     )]
     async fn site_plugins(&self, Parameters(args): Parameters<SiteArgs>) -> ToolResult {
         let result = async {
@@ -589,7 +589,7 @@ impl Desk {
             client::call(
                 &self.home,
                 Method::GET,
-                &format!("/sites/{name}/plugins?fresh=true"),
+                &format!("/sites/{name}/modules?fresh=true"),
                 None,
             )
             .await
@@ -598,13 +598,13 @@ impl Desk {
     }
 
     #[tool(
-        description = "Loads a plugin folder of the developer's (one with a plugin.ts) into a site besides its own plugins, or takes it out again with linked false; a running site starts again to load it."
+        description = "Loads a module folder of the developer's (one with a module.ts) into a site besides its own modules, or takes it out again with linked false; a running site starts again to load it."
     )]
-    async fn link_plugin(&self, Parameters(args): Parameters<LinkArgs>) -> ToolResult {
+    async fn link_module(&self, Parameters(args): Parameters<LinkArgs>) -> ToolResult {
         let result = async {
             let name = self.site_name(args.site)?;
             let body = serde_json::json!({ "folder": args.folder, "linked": args.linked.unwrap_or(true) });
-            client::call(&self.home, Method::POST, &format!("/sites/{name}/plugins"), Some(&body)).await
+            client::call(&self.home, Method::POST, &format!("/sites/{name}/modules"), Some(&body)).await
         };
         answer(result.await)
     }

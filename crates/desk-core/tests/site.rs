@@ -162,7 +162,7 @@ fn every_process_gets_the_sites_own_values() {
     assert_eq!(api.cwd, site.folder.join("shade/apps/api"));
     assert_eq!(env(&api, "PORT"), "5500");
     assert_eq!(env(&api, "SHADE_API_URL"), "http://admin.ws.localhost:4780");
-    assert_eq!(env(&api, "SHADE_DEV_PLUGINS"), "../plugins/website");
+    assert_eq!(env(&api, "SHADE_DEV_MODULES"), "../modules/website");
     assert_eq!(env(&api, "MIGRATE_ON_START"), "true");
     assert!(env(&api, "STORAGE_LOCAL_ROOT").contains("ws"));
     assert_eq!(api.log, home.logs_dir("ws").join("api.log"));
@@ -176,7 +176,7 @@ fn every_process_gets_the_sites_own_values() {
     assert!(frontend.args.iter().any(|arg| arg == "5502"));
     assert_eq!(env(&frontend, "SHADE_API_URL"), "http://localhost:5500");
     assert_eq!(env(&frontend, "SHADE_USER_URL"), "http://admin.ws.localhost:4780");
-    // The frontend never gets SHADE's secrets: its build runs plugins' site code.
+    // The frontend never gets SHADE's secrets: its build runs modules' site code.
     for secret in ["DATABASE_URL", "APP_SECRET", "REDIS_URL"] {
         assert!(frontend.env.iter().all(|(key, _)| key != secret), "{secret}");
     }
@@ -279,11 +279,11 @@ fn a_workspace_gets_the_sample_site_once() {
 fn linked_plugins_join_the_sites_own() {
     let dir = TempDir::new();
     let (_, mut site) = workspace_site(dir.path());
-    let own = desk_core::site::dev_plugins(&site).unwrap();
-    let plugin = dir.path().join("my-plugin");
-    site.plugins.push(plugin.clone());
-    let all = desk_core::site::dev_plugins(&site).unwrap();
-    assert_eq!(all, format!("{own},{}", plugin.display()));
+    let own = desk_core::site::dev_modules(&site).unwrap();
+    let module = dir.path().join("my-module");
+    site.modules.push(module.clone());
+    let all = desk_core::site::dev_modules(&site).unwrap();
+    assert_eq!(all, format!("{own},{}", module.display()));
 }
 
 #[test]
@@ -297,8 +297,8 @@ fn the_api_watches_the_sites_sources_and_never_their_dependencies() {
         "apps/api/test/x.test.ts",
         "shade/kernel/a.ts",
         "shade/node_modules/dep/index.js",
-        "shade/plugin-sdk/src/b.ts",
-        "shade/plugin-sdk/node_modules/dep/index.js",
+        "shade/module-sdk/src/b.ts",
+        "shade/module-sdk/node_modules/dep/index.js",
         "packages/render/src/c.ts",
         "packages/render/dist/c.js",
     ] {
@@ -324,9 +324,9 @@ fn the_api_watches_the_sites_sources_and_never_their_dependencies() {
             "shade/apps/api/package.json",
             "shade/apps/api/src",
             "shade/shade/kernel",
-            "shade/shade/plugin-sdk/src",
+            "shade/shade/module-sdk/src",
             "shade/packages/render/src",
-            "shade/../plugins/website/plugin.ts",
+            "shade/../modules/website/module.ts",
         ]
     );
 }
@@ -464,26 +464,26 @@ fn status(json: &str) -> Status {
 #[test]
 fn shades_status_says_what_is_not_well() {
     let well = status(
-        r#"{"ok":true,"database":{"ok":true,"message":"The database answered."},"migrations":{"ok":true,"core":[],"plugins":{}},"worker":{"ok":true,"lastSeenAt":"2026-11-26T11:59:55.000Z","worker":"w1"},"plugins":{"ok":true,"loaded":["shop"],"leftOut":[]}}"#,
+        r#"{"ok":true,"database":{"ok":true,"message":"The database answered."},"migrations":{"ok":true,"core":[],"modules":{}},"worker":{"ok":true,"lastSeenAt":"2026-11-26T11:59:55.000Z","worker":"w1"},"modules":{"ok":true,"loaded":["shop"],"leftOut":[]}}"#,
     );
     assert_eq!(status_problems(&well), None);
 
     let pending = status(
-        r#"{"ok":false,"database":{"ok":true,"message":"The database answered."},"migrations":{"ok":false,"core":["0001_a"],"plugins":{"shop":["0002_stock"]}},"worker":{"ok":false,"lastSeenAt":null,"worker":null},"plugins":{"ok":false,"loaded":[],"leftOut":["shop","blog"]}}"#,
+        r#"{"ok":false,"database":{"ok":true,"message":"The database answered."},"migrations":{"ok":false,"core":["0001_a"],"modules":{"shop":["0002_stock"]}},"worker":{"ok":false,"lastSeenAt":null,"worker":null},"modules":{"ok":false,"loaded":[],"leftOut":["shop","blog"]}}"#,
     );
     assert_eq!(
         status_problems(&pending).unwrap(),
-        "migrations: 2 pending (core: 0001_a, shop: 0002_stock); worker: no heartbeat yet; plugins: left out: shop, blog"
+        "migrations: 2 pending (core: 0001_a, shop: 0002_stock); worker: no heartbeat yet; modules: left out: shop, blog"
     );
 
     // A part SHADE could not read says why.
     let down = status(
-        r#"{"ok":false,"database":{"ok":false,"message":"Cannot reach the database"},"migrations":{"ok":false,"message":"Not read: the database did not answer."},"worker":{"ok":false,"lastSeenAt":"2026-11-26T11:57:00.000Z","worker":"w1"},"plugins":{"ok":false,"message":"Not read: the database did not answer."}}"#,
+        r#"{"ok":false,"database":{"ok":false,"message":"Cannot reach the database"},"migrations":{"ok":false,"message":"Not read: the database did not answer."},"worker":{"ok":false,"lastSeenAt":"2026-11-26T11:57:00.000Z","worker":"w1"},"modules":{"ok":false,"message":"Not read: the database did not answer."}}"#,
     );
     assert_eq!(
         status_problems(&down).unwrap(),
         "database: Cannot reach the database; migrations: Not read: the database did not answer.; \
-         worker: no heartbeat since 2026-11-26T11:57:00.000Z; plugins: Not read: the database did not answer."
+         worker: no heartbeat since 2026-11-26T11:57:00.000Z; modules: Not read: the database did not answer."
     );
 }
 
