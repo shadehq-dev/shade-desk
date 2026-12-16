@@ -79,9 +79,14 @@ async function remove(snapshot: Snapshot): Promise<void> {
       <h2 id="snapshots" class="text-sm font-semibold text-highlighted">
         {{ t('pages.site.snapshots.list') }}
       </h2>
-      <p v-if="!snapshots.length" class="text-ui text-muted">
-        {{ t('pages.site.snapshots.none') }}
-      </p>
+      <UEmpty
+        v-if="!snapshots.length"
+        icon="i-lucide-camera"
+        :title="t('pages.site.snapshots.none')"
+        :description="t('pages.site.snapshots.noneHint')"
+        variant="naked"
+        class="rounded-md border border-dashed border-default"
+      />
       <ul v-else class="divide-y divide-default rounded-md border border-default">
         <li v-for="snapshot in snapshots" :key="snapshot.id" class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
           <div class="min-w-0 flex-1">

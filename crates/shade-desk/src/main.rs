@@ -284,6 +284,14 @@ fn print_site(site: &SiteState) {
     }
 }
 
+/// How to sign in to a site that is up: its admin's address and email, and where its password is (never printed).
+fn print_sign_in(name: &str, admin_url: &str) {
+    println!(
+        "Sign in at {admin_url} as {}; the password is in the site's .env (shade-desk env {name} shows it masked)",
+        desk_core::site::ADMIN_EMAIL
+    );
+}
+
 fn print_listing(listing: &desk_core::files::Listing) {
     for entry in &listing.entries {
         let size = entry.size.map(|size| size.to_string()).unwrap_or_default();
@@ -411,7 +419,13 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             while let Some(joined) = starting.join_next().await {
                 let (name, answer) = joined.map_err(|error| Error::new(error.to_string()))?;
                 match answer {
-                    Ok(value) => print_site(&serde_json::from_value(value)?),
+                    Ok(value) => {
+                        let state: SiteState = serde_json::from_value(value)?;
+                        print_site(&state);
+                        if state.state == desk_core::daemon::State::Running {
+                            print_sign_in(&name, &state.admin_url);
+                        }
+                    }
                     Err(error) => {
                         failed = true;
                         eprintln!("{name} did not start: {error}");
@@ -510,6 +524,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             let value = client::call(&home, Method::POST, "/sites/new", Some(&body)).await?;
             print_site(&serde_json::from_value(value)?);
             println!("Start it with: shade-desk up {name}");
+            print_sign_in(&name, &desk_core::site::admin_url(&name));
         }
         Command::Import { site, file, yes } => {
             let file = std::path::absolute(file)?;

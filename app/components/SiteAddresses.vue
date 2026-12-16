@@ -24,6 +24,14 @@ const address = 'p-0 font-mono text-xs font-normal text-default hover:text-highl
     <dd class="min-w-0">
       <UButton variant="link" color="neutral" :class="address" trailing-icon="i-lucide-external-link" :label="site.adminUrl" :aria-label="t('SiteAddresses.openAdmin', { site: site.name })" @click="open(site.name, true)" />
     </dd>
+    <template v-if="site.mailUrl">
+      <dt class="text-muted">
+        {{ t('SiteAddresses.mail') }}
+      </dt>
+      <dd class="min-w-0">
+        <UButton variant="link" color="neutral" :class="address" trailing-icon="i-lucide-mail" :label="site.mailUrl" :aria-label="t('SiteAddresses.openMail', { site: site.name })" :to="`/sites/${site.name}/mail`" />
+      </dd>
+    </template>
     <dt class="text-muted">
       {{ t('SiteAddresses.folder') }}
     </dt>

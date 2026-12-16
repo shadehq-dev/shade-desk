@@ -57,15 +57,48 @@ function lineLevel(line: string): 'error' | 'warn' | null {
   return null
 }
 
+// Terminal colour codes (the admin's dev server writes them) are noise in a log view.
+const ANSI = /\x1b\[[0-9;]*m/g
+const clean = (line: string): string => line.replace(ANSI, '')
+// One long line (a start command, a JSON blob) should not stretch the whole view: clamp it unless asked for.
+const LONG = 400
+const full = ref(false)
+const clamp = (line: string): string => (!full.value && line.length > LONG ? `${line.slice(0, LONG)}…` : line)
+
 const shown = computed(() => {
   const wanted = text.value.trim().toLowerCase()
-  return source.value.filter((line) => {
+  return source.value.map(clean).filter((line) => {
     if (wanted && !line.toLowerCase().includes(wanted)) return false
     if (level.value === 'all') return true
     const found = lineLevel(line)
     return found === 'error' || (level.value === 'warn' && found === 'warn')
   })
 })
+
+// A JSON log line (pino's) read into its parts, so it shows as time · level · message instead of a raw blob; other
+// lines stay as they are.
+const LEVELS: Record<number, string> = { 10: 'TRACE', 20: 'DEBUG', 30: 'INFO', 40: 'WARN', 50: 'ERROR', 60: 'FATAL' }
+interface Parts { time: string, level: string, msg: string, rest: string }
+function parse(line: string): Parts | null {
+  if (!line.startsWith('{')) return null
+  try {
+    const value = JSON.parse(line) as Record<string, unknown>
+    if (typeof value !== 'object' || value === null) return null
+    const { time, level, msg, ...rest } = value
+    const when = typeof time === 'number' || typeof time === 'string' ? new Date(time) : null
+    const restText = Object.entries(rest).map(([key, one]) => `${key}=${typeof one === 'object' ? JSON.stringify(one) : String(one)}`).join(' ')
+    return {
+      time: when && !isNaN(when.getTime()) ? when.toLocaleTimeString() : '',
+      level: typeof level === 'number' ? LEVELS[level] ?? String(level) : String(level ?? '').toUpperCase(),
+      msg: typeof msg === 'string' ? msg : '',
+      rest: restText
+    }
+  } catch {
+    return null
+  }
+}
+const parsed = computed(() => shown.value.map(line => ({ raw: line, parts: parse(line) })))
+const levelTone = (level: string): string => level === 'ERROR' || level === 'FATAL' ? 'text-error' : level === 'WARN' ? 'text-warning' : 'text-dimmed'
 const filtered = computed(() => !!text.value.trim() || level.value !== 'all')
 // The admin's errors page records what the API and admin report; the other logs' errors are not there.
 const linksErrors = computed(() => chosen.value === 'api' || chosen.value === 'admin')
@@ -106,6 +139,10 @@ watch(shown, async () => {
   await nextTick()
   if (view.value) view.value.scrollTop = view.value.scrollHeight
 })
+function toEnd(): void {
+  atEnd = true
+  if (view.value) view.value.scrollTop = view.value.scrollHeight
+}
 </script>
 
 <template>
@@ -126,6 +163,7 @@ watch(shown, async () => {
             :aria-pressed="paused"
             @click="paused = !paused"
           />
+          <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-align-justify" :label="full ? t('pages.site.logs.clampLines') : t('pages.site.logs.fullLines')" :aria-pressed="full" @click="full = !full" />
           <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-copy" :label="t('pages.site.logs.copy')" :disabled="!shown.length" @click="copy" />
         </div>
       </div>
@@ -135,20 +173,27 @@ watch(shown, async () => {
         <span v-if="paused"> · {{ t('pages.site.logs.waiting', { count: waiting }) }}</span>
         <span v-if="ended"> · {{ t('pages.site.logs.ended') }}</span>
       </p>
-      <div
-        ref="view"
-        tabindex="0"
-        role="log"
-        aria-live="off"
-        :aria-label="t('pages.site.logs.label', { process: chosen, site: site.name })"
-        class="min-h-0 flex-1 overflow-auto rounded-md border border-default bg-muted p-3 font-mono text-xs/5 break-all whitespace-pre-wrap text-default"
-        @scroll="scrolled"
-      >
-        <template v-if="shown.length">
-          <div v-for="(line, index) in shown" :key="index" :class="tone(line)">
-            {{ line }}
+      <div class="relative min-h-0 flex-1">
+        <div
+          ref="view"
+          tabindex="0"
+          role="log"
+          aria-live="off"
+          :aria-label="t('pages.site.logs.label', { process: chosen, site: site.name })"
+          class="h-full overflow-auto rounded-md border border-default bg-muted p-3 font-mono text-xs/5 break-all whitespace-pre-wrap text-default"
+          @scroll="scrolled"
+        >
+        <template v-if="parsed.length">
+          <div v-for="(item, index) in parsed" :key="index" :class="tone(item.raw)">
+            <template v-if="item.parts">
+              <span v-if="item.parts.time" class="text-dimmed">{{ item.parts.time }} </span>
+              <span v-if="item.parts.level" class="font-semibold" :class="levelTone(item.parts.level)">{{ item.parts.level }} </span>
+              <span>{{ clamp(item.parts.msg) }}</span>
+              <span v-if="item.parts.rest" class="text-dimmed"> {{ clamp(item.parts.rest) }}</span>
+            </template>
+            <template v-else>{{ clamp(item.raw) }}</template>
             <UButton
-              v-if="linksErrors && site.state === 'running' && lineLevel(line) === 'error'"
+              v-if="linksErrors && site.state === 'running' && lineLevel(item.raw) === 'error'"
               size="xs"
               color="error"
               variant="link"
@@ -162,6 +207,17 @@ watch(shown, async () => {
         <p v-else class="text-muted">
           {{ text.trim() ? t('pages.site.logs.noMatch', { text: text.trim() }) : level !== 'all' ? t('pages.site.logs.noLevel') : t('pages.site.logs.empty') }}
         </p>
+        </div>
+        <UButton
+          v-if="!atEnd && shown.length"
+          size="sm"
+          color="neutral"
+          variant="solid"
+          icon="i-lucide-arrow-down"
+          :label="t('pages.site.logs.latest')"
+          class="absolute bottom-3 end-3 shadow-lg"
+          @click="toEnd"
+        />
       </div>
     </template>
   </div>

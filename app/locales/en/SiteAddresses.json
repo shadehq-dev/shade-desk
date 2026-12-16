@@ -3,5 +3,7 @@
   "admin": "Admin",
   "folder": "Folder",
   "openFrontend": "Open {site}'s frontend in the browser",
-  "openAdmin": "Open {site}'s admin in the browser"
+  "openAdmin": "Open {site}'s admin in the browser",
+  "mail": "Mail",
+  "openMail": "Open {site}'s inbox"
 }

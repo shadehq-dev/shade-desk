@@ -5,6 +5,7 @@
   "takeHint": "The database and the uploads, kept in Desk's data folder. Restoring or migrating takes one first by itself.",
   "list": "Snapshots",
   "none": "No snapshots yet.",
+  "noneHint": "A snapshot is the site's database and uploads at a moment, kept in Desk's data folder — restore one to go back.",
   "noLabel": "No label",
   "takenAt": "Taken",
   "restore": "Restore",

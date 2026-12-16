@@ -212,7 +212,7 @@ async function save(force = false): Promise<void> {
         <p v-if="!shades.length" class="text-ui text-muted">
           {{ t('pages.site.env.none') }}
         </p>
-        <div v-for="variable in shades" :key="variable.name" class="grid gap-1 rounded-md border border-default p-3" :class="{ 'border-warning': problemOf(variable.name) }">
+        <div v-for="variable in shades" :key="variable.name" class="grid gap-1 rounded-md border border-default p-2" :class="{ 'border-warning': problemOf(variable.name) }">
           <div class="flex flex-wrap items-center gap-2">
             <label :for="`env-${variable.name}`" class="font-mono text-label font-semibold text-highlighted">{{ variable.name }}</label>
             <UBadge v-if="variable.required" size="sm" color="neutral" variant="subtle" :label="t('pages.site.env.required')" />
@@ -220,10 +220,10 @@ async function save(force = false): Promise<void> {
             <UBadge v-if="variable.desk" size="sm" color="info" variant="subtle" :label="t('pages.site.env.desks')" />
             <UBadge v-if="variable.name in edits || removed.includes(variable.name)" size="sm" color="primary" variant="subtle" :label="t('pages.site.env.changed')" />
           </div>
-          <p class="text-ui text-muted">
+          <p class="text-label text-muted">
             {{ variable.description || t('pages.site.env.noDescription') }}
           </p>
-          <p v-if="variable.desk" class="text-ui text-muted">
+          <p v-if="variable.desk" class="text-label text-muted">
             {{ t('pages.site.env.desksHint') }}
           </p>
           <EnvField
@@ -251,7 +251,7 @@ async function save(force = false): Promise<void> {
         <p class="text-ui text-muted">
           {{ t('pages.site.env.othersHint') }}
         </p>
-        <div v-for="variable in others" :key="variable.name" class="grid gap-1 rounded-md border border-default p-3">
+        <div v-for="variable in others" :key="variable.name" class="grid gap-1 rounded-md border border-default p-2">
           <div class="flex flex-wrap items-center gap-2">
             <label :for="`env-${variable.name}`" class="font-mono text-label font-semibold text-highlighted">{{ variable.name }}</label>
             <UBadge v-if="variable.secret" size="sm" color="warning" variant="subtle" icon="i-lucide-lock" :label="t('pages.site.env.secret')" />

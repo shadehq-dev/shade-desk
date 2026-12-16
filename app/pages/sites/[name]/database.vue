@@ -116,8 +116,9 @@ async function copy(): Promise<void> {
           @keydown.meta.enter.prevent="run"
         />
       </UFormField>
-      <div>
+      <div class="flex flex-wrap gap-2">
         <UButton type="submit" icon="i-lucide-play" :label="t('pages.site.database.run')" :loading="running" :disabled="!sql.trim()" />
+        <UButton color="neutral" variant="outline" icon="i-lucide-eraser" :label="t('pages.site.database.clear')" :disabled="!sql || running" @click="sql = ''" />
       </div>
     </form>
     <UAlert v-if="problem" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="t('pages.site.database.failed')">
@@ -148,5 +149,12 @@ async function copy(): Promise<void> {
         {{ t('pages.site.database.nothing') }}
       </p>
     </section>
+    <UEmpty
+      v-else-if="!problem"
+      icon="i-lucide-table"
+      :title="t('pages.site.database.idle')"
+      variant="naked"
+      class="rounded-md border border-dashed border-default"
+    />
   </div>
 </template>
