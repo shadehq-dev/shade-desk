@@ -695,11 +695,15 @@ impl Daemon {
             .cloned()
             .collect();
         agent::remove(&site, &others)?;
+        self.announce(Event::Working {
+            name: name.to_string(),
+            message: Some(if data {
+                "removing the site's data".into()
+            } else {
+                "forgetting the site".into()
+            }),
+        });
         if data {
-            self.announce(Event::Working {
-                name: name.to_string(),
-                message: Some("removing the site's data".into()),
-            });
             let _services = self.services.lock().await;
             let (home, postgres, valkey) = (self.home.clone(), self.postgres.clone(), self.valkey.clone());
             let result = tokio::task::spawn_blocking(move || {
@@ -719,6 +723,10 @@ impl Daemon {
         registry.remove(name)?;
         registry.save(&self.home.sites_file())?;
         self.states.lock().expect("states").remove(name);
+        self.announce(Event::Working {
+            name: name.to_string(),
+            message: None,
+        });
         self.announce(Event::Removed { name: name.to_string() });
         self.runs.lock().expect("runs").remove(name);
         Ok(())

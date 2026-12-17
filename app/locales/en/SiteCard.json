@@ -14,5 +14,6 @@
   "stepStarter": "Copying the starter",
   "stepStarterPackages": "Installing the starter's packages",
   "stepRemovingData": "Removing the site's data",
-  "stepImport": "Importing content"
+  "stepImport": "Importing content",
+  "stepForgetting": "Forgetting the site"
 }
