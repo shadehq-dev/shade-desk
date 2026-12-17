@@ -173,6 +173,8 @@ fn every_process_gets_the_sites_own_values() {
     assert_eq!(api.cwd, site.folder.join("shade/apps/api"));
     assert_eq!(env(&api, "PORT"), "5500");
     assert_eq!(env(&api, "SHADE_API_URL"), "http://admin.ws.localhost:4780");
+    // The account links and the sign-in cookie land on the site's own admin address.
+    assert_eq!(env(&api, "SHADE_ACCOUNT_URL"), "http://admin.ws.localhost:4780");
     assert_eq!(env(&api, "SHADE_DEV_MODULES"), "../modules/website");
     assert_eq!(env(&api, "MIGRATE_ON_START"), "true");
     assert_eq!(env(&api, "DATABASE_URL"), values.database_url);
@@ -208,6 +210,34 @@ fn every_process_gets_the_sites_own_values() {
     ] {
         assert!(frontend.env.iter().all(|(key, _)| key != secret), "{secret}");
     }
+}
+
+#[test]
+fn release_mode_writes_the_marker_into_apps_api_and_disables_the_admins_devtools() {
+    let dir = TempDir::new();
+    let (home, mut site) = workspace_site(dir.path());
+    let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
+    let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
+    let marker = site.folder.join("shade/apps/api/release-build.json");
+
+    // Off: no marker, and the admin starts with DevTools as the checkout's config wants.
+    desk_core::site::set_release_marker(&site, false).unwrap();
+    assert!(!marker.exists());
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    let admin = values.admin().unwrap();
+    assert!(admin.env.iter().all(|(key, _)| key != "NUXT_DEVTOOLS"));
+
+    // On: the marker the SHADE image carries, and the admin starts with DevTools disabled.
+    site.release = true;
+    desk_core::site::set_release_marker(&site, true).unwrap();
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "{\"release\":true}\n");
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    assert_eq!(env(&values.admin().unwrap(), "NUXT_DEVTOOLS"), "false");
+
+    // Off again: the marker goes.
+    desk_core::site::set_release_marker(&site, false).unwrap();
+    assert!(!marker.exists());
 }
 
 #[test]
@@ -399,10 +429,10 @@ fn wait_for_starts(file: &Path, count: usize) {
     );
 }
 
-#[test]
-fn the_api_restarts_when_a_source_changes_and_never_when_one_is_read() {
-    let dir = TempDir::new();
-    let (home, site) = workspace_site(dir.path());
+/// The API watcher (`API_WATCH`) running on a workspace site's fake API, which notes each start in `starts.txt` in its
+/// folder: the child process to stop, that file, and a source to change.
+fn spawn_api_watch(dir: &Path) -> (std::process::Child, std::path::PathBuf, std::path::PathBuf) {
+    let (home, site) = workspace_site(dir);
     let shade = site.folder.join("shade");
     let source = shade.join("shade/kernel/a.ts");
     fixtures::write(&shade, "shade/kernel/a.ts", "export const a = 1\n");
@@ -419,14 +449,32 @@ fn the_api_restarts_when_a_source_changes_and_never_when_one_is_read() {
         .unwrap()
         .api();
     let starts_file = api.cwd.join("starts.txt");
-    let mut child = std::process::Command::new(&api.program)
+    let child = std::process::Command::new(&api.program)
         .args(&api.args)
         .current_dir(&api.cwd)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
+    (child, starts_file, source)
+}
+
+/// Stops the watcher child, on Windows through `taskkill` so its own child goes too.
+fn stop_api_watch(mut child: std::process::Child) {
     let pid = child.id();
+    if cfg!(windows) {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .output();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn the_api_restarts_when_a_source_changes_and_never_when_one_is_read() {
+    let dir = TempDir::new();
+    let (child, starts_file, source) = spawn_api_watch(dir.path());
     let result = std::panic::catch_unwind(|| {
         wait_for_starts(&starts_file, 1);
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -447,13 +495,29 @@ fn the_api_restarts_when_a_source_changes_and_never_when_one_is_read() {
         std::fs::write(&source, "export const a = 2\n").unwrap();
         wait_for_starts(&starts_file, 2);
     });
-    if cfg!(windows) {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &pid.to_string()])
-            .output();
+    stop_api_watch(child);
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
     }
-    let _ = child.kill();
-    let _ = child.wait();
+}
+
+#[test]
+fn a_burst_of_changes_restarts_the_api_once() {
+    let dir = TempDir::new();
+    let (child, starts_file, source) = spawn_api_watch(dir.path());
+    let result = std::panic::catch_unwind(|| {
+        wait_for_starts(&starts_file, 1);
+        // An editor writing several files at once: each change waits for a quiet spell, so one restart follows.
+        for value in 2..=5 {
+            std::fs::write(&source, format!("export const a = {value}\n")).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        wait_for_starts(&starts_file, 2);
+        // Longer than the debounce and the minimum interval between restarts: nothing more starts.
+        std::thread::sleep(std::time::Duration::from_millis(3500));
+        assert_eq!(starts(&starts_file), 2, "a burst restarted the API more than once");
+    });
+    stop_api_watch(child);
     if let Err(panic) = result {
         std::panic::resume_unwind(panic);
     }

@@ -160,3 +160,28 @@ fn services_are_switched_on_and_off_and_saved_in_order() {
     registry.save(&file).unwrap();
     assert!(!std::fs::read_to_string(&file).unwrap().contains("services"));
 }
+
+#[test]
+fn release_mode_is_switched_on_and_off_and_saved() {
+    let dir = TempDir::new();
+    fixtures::shade_checkout(&dir.path().join("blog"));
+    let mut registry = Registry::default();
+    let site = registry.add(&dir.path().join("blog"), None).unwrap();
+    assert!(!site.release);
+
+    // Twice is once, and the flag is kept in sites.json only when on.
+    registry.set_release("blog", true).unwrap();
+    let site = registry.set_release("blog", true).unwrap();
+    assert!(site.release);
+    assert!(registry.set_release("shop", true).is_err());
+    let file = dir.path().join("sites.json");
+    registry.save(&file).unwrap();
+    assert!(std::fs::read_to_string(&file).unwrap().contains(r#""release": true"#));
+    assert!(Registry::load(&file).unwrap().get("blog").unwrap().release);
+
+    registry.set_release("blog", false).unwrap();
+    let site = registry.set_release("blog", false).unwrap();
+    assert!(!site.release);
+    registry.save(&file).unwrap();
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("release"));
+}

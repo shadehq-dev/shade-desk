@@ -40,6 +40,32 @@ async fn sites_are_added_kept_and_removed() {
     assert!(again.remove("blog", false).await.is_err());
 }
 
+#[tokio::test]
+async fn release_mode_writes_the_marker_and_the_state_says_it() {
+    let dir = TempDir::new();
+    let daemon = daemon(&dir);
+    let daemon = Arc::new(daemon);
+    let marker = dir.path().join("blog/apps/api/release-build.json");
+    assert!(!daemon.status()[0].release);
+    assert!(!marker.exists());
+
+    // On: the marker goes into the site's apps/api, and the state says so.
+    let state = daemon.set_release("blog", true).await.unwrap();
+    assert!(state.release);
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "{\"release\":true}\n");
+    // A new daemon reads the flag back.
+    let again = Daemon::new(Home::at(dir.path().join("home"))).unwrap();
+    assert!(again.status()[0].release);
+
+    // Twice is once; off takes the marker out again.
+    let state = daemon.set_release("blog", true).await.unwrap();
+    assert!(state.release);
+    let state = daemon.set_release("blog", false).await.unwrap();
+    assert!(!state.release);
+    assert!(!marker.exists());
+    assert!(daemon.set_release("other", true).await.is_err());
+}
+
 #[test]
 fn the_proxy_routes_only_running_sites() {
     let dir = TempDir::new();

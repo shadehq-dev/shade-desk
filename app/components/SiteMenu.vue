@@ -41,6 +41,21 @@ async function resetSite(): Promise<void> {
   }, t('SiteMenu.resetFailed', { site }))
 }
 
+// Release mode: the site's API then refuses the development-only variables (SHADE_DEV_MODULES, SHADE_TEST_ENTITIES),
+// as a SHADE image does, and its admin starts without Nuxt DevTools; a running site starts again with the change.
+async function toggleRelease(): Promise<void> {
+  const site = props.site.name
+  const on = !props.site.release
+  await run(async () => {
+    await desk.setRelease(site, on)
+    toast.add({
+      color: 'success',
+      icon: 'i-lucide-circle-check',
+      title: on ? t('SiteMenu.releaseOn', { site }) : t('SiteMenu.releaseOff', { site })
+    })
+  }, t('SiteMenu.releaseFailed', { site }))
+}
+
 // A content export of the site (never people or secrets) written into Desk's data folder; the toast offers to show
 // the file in the file manager.
 async function exportContent(): Promise<void> {
@@ -81,10 +96,11 @@ async function importContent(): Promise<void> {
 const items = computed<DropdownMenuItem[][]>(() => [
   (found.value ?? []).map(which => ({ label: t('SiteMenu.openIn', { editor: name(which) }), icon: 'i-lucide-code', onSelect: () => openIn(which) })),
   [{ label: t('SiteMenu.reveal'), icon: 'i-lucide-folder-open', onSelect: () => run(() => desk.revealSite(props.site.name), t('SiteMenu.revealFailed')) }],
+  [{ label: props.site.release ? t('SiteMenu.releaseTurnOff') : t('SiteMenu.releaseTurnOn'), icon: 'i-lucide-shield-check', onSelect: toggleRelease }],
   [{ label: t('SiteMenu.import'), icon: 'i-lucide-file-input', onSelect: importContent }],
   [{ label: t('SiteMenu.export'), icon: 'i-lucide-file-output', disabled: props.site.state !== 'running', onSelect: exportContent }],
-  [{ label: t('SiteMenu.reset'), icon: 'i-lucide-rotate-ccw', color: 'error' as const, disabled: props.site.state === 'running' || props.site.state === 'starting', onSelect: resetSite }],
-  props.site.state === 'running' || props.site.state === 'starting'
+  [{ label: t('SiteMenu.reset'), icon: 'i-lucide-rotate-ccw', color: 'error' as const, disabled: props.site.state === 'running' || props.site.state === 'starting' || props.site.state === 'restarting', onSelect: resetSite }],
+  props.site.state === 'running' || props.site.state === 'starting' || props.site.state === 'restarting'
     ? [{ label: t('SiteMenu.removeRunning'), icon: 'i-lucide-trash', disabled: true }]
     : [{ label: t('SiteMenu.remove'), icon: 'i-lucide-trash', color: 'error' as const, onSelect: removeSite }]
 ])

@@ -54,7 +54,7 @@ const groups = computed(() => [
     id: 'actions',
     label: t('AppPalette.actions'),
     items: live.value.sites.flatMap((site) => {
-      const up = site.state === 'running' || site.state === 'starting'
+      const up = site.state === 'running' || site.state === 'starting' || site.state === 'restarting'
       return [
         ...up
           ? [

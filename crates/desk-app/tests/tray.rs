@@ -12,6 +12,7 @@ fn site(name: &str, state: State, frontend: bool) -> Site {
         mail_url: None,
         processes: Vec::<Process>::new(),
         services: Vec::new(),
+        release: false,
     }
 }
 

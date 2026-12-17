@@ -6,7 +6,7 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 const { live } = useLive()
 const route = useRoute()
 const { link } = useSiteTabs()
-const colors = { running: 'success', starting: 'warning', failed: 'error', stopped: 'neutral' } as const
+const colors = { running: 'success', starting: 'warning', restarting: 'warning', failed: 'error', stopped: 'neutral' } as const
 const items = computed<NavigationMenuItem[][]>(() => [
   [{ label: t('AppSidebar.sites'), icon: 'i-lucide-server', to: '/', exact: true }],
   live.value.sites.map(site => ({

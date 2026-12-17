@@ -25,6 +25,8 @@ pub enum State {
     Stopped,
     Starting,
     Running,
+    /// The API is restarting after a change to the site's sources; the site's other processes keep running.
+    Restarting,
     Failed,
 }
 
@@ -53,6 +55,8 @@ pub struct Site {
     pub processes: Vec<Process>,
     /// The services switched on for it: `mail`, `files`, `services`.
     pub services: Vec<String>,
+    /// Release mode on: the site's API refuses the development-only variables and its admin runs without DevTools.
+    pub release: bool,
 }
 
 /// An agent's action held until the developer confirms it (the daemon's `Confirmation`).
@@ -120,6 +124,7 @@ impl From<daemon::SiteState> for Site {
                 daemon::State::Stopped => State::Stopped,
                 daemon::State::Starting => State::Starting,
                 daemon::State::Running => State::Running,
+                daemon::State::Restarting => State::Restarting,
                 daemon::State::Failed => State::Failed,
             },
             message: site.message,
@@ -137,6 +142,7 @@ impl From<daemon::SiteState> for Site {
                 })
                 .collect(),
             services: site.services.iter().map(|service| service.name().to_string()).collect(),
+            release: site.release,
         }
     }
 }

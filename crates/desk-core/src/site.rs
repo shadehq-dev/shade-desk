@@ -86,6 +86,23 @@ pub fn admin_url(name: &str) -> String {
     format!("http://admin.{name}.localhost:{}", ports::PROXY)
 }
 
+/// The marker a SHADE image carries (`apps/api/Dockerfile` bakes it in) and `apps/api/src/config.ts` reads beside the
+/// server or one folder up: with it, the API refuses the development-only variables (`SHADE_DEV_MODULES`,
+/// `SHADE_TEST_ENTITIES`) whatever the environment says.
+pub const RELEASE_MARKER: &str = "release-build.json";
+
+/// Writes the release-build marker into the site's `apps/api` (release mode on) or takes it out (off), so the API
+/// started next refuses the development-only variables exactly like a SHADE image, or like the repository again.
+pub fn set_release_marker(site: &Site, on: bool) -> Result<()> {
+    let marker = site.kind.shade_dir(&site.folder).join("apps/api").join(RELEASE_MARKER);
+    if on {
+        std::fs::write(&marker, "{\"release\":true}\n").context(format!("writing {}", marker.display()))?;
+    } else if marker.exists() {
+        std::fs::remove_file(&marker).context(format!("removing {}", marker.display()))?;
+    }
+    Ok(())
+}
+
 /// Where the frontend answers.
 pub fn frontend_url(name: &str) -> String {
     format!("http://{name}.localhost:{}", ports::PROXY)
@@ -260,6 +277,9 @@ impl Values {
             ("SHADE_API_URL", admin_url(&self.site.name)),
             ("SHADE_ADMIN_URL", String::new()),
             ("SHADE_USER_URL", String::new()),
+            // The site's own admin address: the sign-in cookie and the account links land on the host the team
+            // actually opens, not on a guessed one.
+            ("SHADE_ACCOUNT_URL", admin_url(&self.site.name)),
             ("SHADE_API_ROLE", "all".to_string()),
             // Modules' migrations run only when the API starts (and core's with them).
             ("MIGRATE_ON_START", "true".to_string()),
@@ -354,6 +374,10 @@ impl Values {
             "SHADE_API_DEV_URL".into(),
             format!("http://localhost:{}", self.ports.api),
         ));
+        if self.site.release {
+            // Release mode: the admin's dev server runs without Nuxt DevTools, as a built admin does.
+            env.push(("NUXT_DEVTOOLS".into(), "false".into()));
+        }
         Ok(self.spec(
             "admin",
             "node",
@@ -765,30 +789,38 @@ impl Values {
 /// Node, running `argv[1]` and starting it again when a file under `argv[2..]` changes: what `node --watch` does, but a
 /// change is a new modification time or size. Windows also reports a read as a change when the drive keeps last-access
 /// times (on by default on many), so with `node --watch` every process reading SHADE's sources (the admin's and the
-/// frontend's dev servers, the API itself, a virus scanner) restarted the API, a request in between failing. Each change
-/// is logged with its time, which the modules page reads (`module_dev::last_build`).
+/// frontend's dev servers, the API itself, a virus scanner) restarted the API, a request in between failing. A burst of
+/// changes (an editor writing several files) is coalesced into one restart after a short quiet, and restarts are at
+/// least a minimum interval apart, so editing does not restart the API constantly. Each change is logged with its
+/// time, which the modules page reads (`module_dev::last_build`).
 pub const API_WATCH: &str = r"
 const { spawn } = require('node:child_process'), { watch, statSync, readdirSync } = require('node:fs'), { join } = require('node:path')
 const [entry, ...paths] = process.argv.slice(1)
+// A burst of changes waits this long for quiet before the API restarts, and two restarts are at least this far apart.
+const DEBOUNCE_MS = 500, MIN_INTERVAL_MS = 2000
 const stamp = path => { try { const found = statSync(path); return found.isDirectory() ? 'folder' : `${found.mtimeMs}:${found.size}` } catch { return null } }
 const known = new Map()
 const note = path => { const now = stamp(path); if (now === 'folder') { for (const name of readdirSync(path)) note(join(path, name)) } else if (now) known.set(path, now) }
 paths.forEach(note)
-let child = null, timer = null
+let child = null, timer = null, lastRestart = 0
 const start = () => {
   const started = spawn(process.execPath, [entry], { stdio: 'inherit' })
   child = started
   started.on('exit', code => { if (child === started) console.log(`Failed running '${entry}' (exit ${code}). Waiting for file changes before restarting...`) })
 }
+const doRestart = () => {
+  const wait = MIN_INTERVAL_MS - (Date.now() - lastRestart)
+  if (wait > 0) { timer = setTimeout(doRestart, wait); return }
+  lastRestart = Date.now()
+  console.log(`Restarting '${entry}'`)
+  const old = child
+  child = null
+  if (old.exitCode === null && old.signalCode === null) { old.once('exit', start); old.kill() } else start()
+}
 const restart = file => {
   console.log(`Change detected in '${file}' at ${new Date().toISOString()}`)
   clearTimeout(timer)
-  timer = setTimeout(() => {
-    console.log(`Restarting '${entry}'`)
-    const old = child
-    child = null
-    if (old.exitCode === null && old.signalCode === null) { old.once('exit', start); old.kill() } else start()
-  }, 100)
+  timer = setTimeout(doRestart, DEBOUNCE_MS)
 }
 for (const path of paths) {
   const folder = stamp(path) === 'folder'
@@ -1179,6 +1211,9 @@ pub fn remove_data(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valke
         if dir.is_dir() {
             std::fs::remove_dir_all(&dir).context(format!("removing {}", dir.display()))?;
         }
+    }
+    if site.release {
+        set_release_marker(site, false)?;
     }
     remove_env_block(site)
 }

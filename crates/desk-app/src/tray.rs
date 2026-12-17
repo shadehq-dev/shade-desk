@@ -73,7 +73,7 @@ pub fn entries(live: &Live) -> Vec<Entry> {
     }
     for site in &live.sites {
         let (state, items) = match site.state {
-            State::Running | State::Starting => {
+            State::Running | State::Starting | State::Restarting => {
                 let mut items = Vec::new();
                 if let Some(frontend) = &site.frontend_url {
                     items.push(item(Action::Frontend(site.name.clone()), format!("Open {frontend}")));
@@ -85,10 +85,10 @@ pub fn entries(live: &Live) -> Vec<Entry> {
                 items.push(Entry::Separator);
                 items.push(item(Action::Down(site.name.clone()), "Stop"));
                 (
-                    if site.state == State::Running {
-                        "running"
-                    } else {
-                        "starting"
+                    match site.state {
+                        State::Running => "running",
+                        State::Restarting => "restarting",
+                        _ => "starting",
                     },
                     items,
                 )
@@ -114,7 +114,7 @@ pub fn entries(live: &Live) -> Vec<Entry> {
     if live
         .sites
         .iter()
-        .any(|site| matches!(site.state, State::Running | State::Starting))
+        .any(|site| matches!(site.state, State::Running | State::Starting | State::Restarting))
     {
         entries.push(item(Action::StopEverything, "Stop every site"));
     }
@@ -213,7 +213,7 @@ fn act(app: &tauri::AppHandle, action: Action) {
         Action::Down(site) => call(format!("/sites/{site}/down")),
         Action::StopEverything => {
             for site in desk.link.live().sites {
-                if matches!(site.state, State::Running | State::Starting) {
+                if matches!(site.state, State::Running | State::Starting | State::Restarting) {
                     call(format!("/sites/{}/down", site.name));
                 }
             }

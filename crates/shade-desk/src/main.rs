@@ -98,6 +98,14 @@ enum Command {
         #[arg(long, conflicts_with_all = ["files", "affected"])]
         stop: bool,
     },
+    /// Switches a site's release mode on or off: on, its API carries the release-build marker a SHADE image has, so
+    /// the development-only variables (SHADE_DEV_MODULES, SHADE_TEST_ENTITIES) are refused, and its admin starts with
+    /// DevTools disabled. A running site starts again with it.
+    Release {
+        site: String,
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
     /// Switches one of a site's services on or off: mail (Mailpit), files (RustFS) or services (shade-programs). A
     /// running site starts again with it.
     Service {
@@ -483,6 +491,12 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             site, files, affected, ..
         } => {
             return test_command(&home, &site, test_runs::request(files, affected)).await;
+        }
+        Command::Release { site, state } => {
+            let body = serde_json::json!({ "on": state == "on" });
+            let value = client::call(&home, Method::POST, &format!("/sites/{site}/release"), Some(&body)).await?;
+            println!("release mode is {state} for {site}");
+            print_site(&serde_json::from_value(value)?);
         }
         Command::Service {
             site,
