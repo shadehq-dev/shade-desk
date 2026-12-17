@@ -219,12 +219,18 @@ enum Command {
         #[arg(long, value_name = "JOB ID")]
         run_again: Option<String>,
     },
-    /// Checks what Desk needs and whether its parts and sites answer.
+    /// Checks what Desk needs and whether its parts and sites answer. A workspace site's development ports (3000,
+    /// 4000, 4321) are checked too: one held by a `pnpm dev` beside Desk fails, with `pnpm dev:stop` as the fix.
     Doctor {
         /// Also runs SHADE's own `pnpm dev:check` in this site's SHADE folder (it uses ports 3000 and 4000 and the
         /// compose's Postgres and Valkey, not Desk's).
         #[arg(long, value_name = "SITE")]
         dev_check: Option<String>,
+        /// Also runs this site's workspace `pnpm dev:doctor` (a workspace site only): the read-only preflight of the
+        /// `pnpm dev` instance — SHADE's .env, the compose containers, its database's members and tokens, the
+        /// development ports — not Desk's own site, so it runs while the site runs under Desk too.
+        #[arg(long, value_name = "SITE")]
+        dev_doctor: Option<String>,
     },
     /// Opens psql on a site's database, as the site's own role; arguments after -- go to psql.
     Psql {
@@ -641,7 +647,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         } => return env_command(&home, &site, set, unset, force).await,
         Command::Modules { site, action } => return modules_command(&home, &site, action).await,
         Command::Queue { site, days, run_again } => queue_command(&home, &site, days, run_again).await?,
-        Command::Doctor { dev_check } => return doctor_command(&home, dev_check).await,
+        Command::Doctor { dev_check, dev_doctor } => return doctor_command(&home, dev_check, dev_doctor).await,
         Command::Psql { site, url, args } => return psql(&home, &site, url, &args),
         Command::Mcp { site } => mcp::serve(home, site).await?,
         Command::Daemon { action } => match action {
@@ -907,7 +913,7 @@ async fn queue_command(home: &Home, site: &str, days: u32, run_again: Option<Str
     Ok(())
 }
 
-async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCode> {
+async fn doctor_command(home: &Home, dev_check: Option<String>, dev_doctor: Option<String>) -> Result<ExitCode> {
     let info = client::running(home).await;
     let sites = match &info {
         Some(info) => sites_of(&client::call_running(info, Method::GET, "/status", None).await?)?,
@@ -915,8 +921,15 @@ async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCo
     };
     let mut checks = doctor::tools();
     checks.extend(doctor::desk(home, info.is_some(), doctor::sites_up(&sites)).await);
+    let registry = desk_core::registry::Registry::load(&home.sites_file())?;
     for site in &sites {
         checks.extend(doctor::site(home, site).await);
+        // A workspace's own development ports: a `pnpm dev` beside Desk (or orphaned) holds one of them.
+        if let Ok(registered) = registry.get(&site.name)
+            && registered.kind == desk_core::layout::Kind::Workspace
+        {
+            checks.extend(doctor::dev_servers(registered));
+        }
     }
     for check in &checks {
         println!(
@@ -936,6 +949,9 @@ async fn doctor_command(home: &Home, dev_check: Option<String>) -> Result<ExitCo
     if let Some(name) = dev_check {
         ok &= dev_check_command(home, info.is_some(), &sites, &name)?;
     }
+    if let Some(name) = dev_doctor {
+        ok &= dev_doctor_command(home, &name)?;
+    }
     Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
@@ -954,9 +970,16 @@ fn dev_check_command(home: &Home, daemon_running: bool, sites: &[SiteState], nam
     }
     for port in [3000, 4000] {
         if !desk_core::ports::is_free(port) {
+            let holder = doctor::holder(port).unwrap_or_else(|| "another program".into());
+            // A dev server left on the port (a crashed `pnpm dev` keeps its node process): the workspace's
+            // `pnpm dev:stop` stops node processes on the development ports, nothing else.
+            let hint = if holder.to_lowercase().starts_with("node") {
+                "; a dev server holds it — `pnpm dev:stop` in the workspace frees it"
+            } else {
+                ""
+            };
             return Err(Error::new(format!(
-                "Port {port} is taken ({}); dev:check needs it",
-                doctor::holder(port).unwrap_or_else(|| "another program".into())
+                "Port {port} is taken ({holder}){hint}; dev:check needs it"
             )));
         }
     }
@@ -972,6 +995,30 @@ fn dev_check_command(home: &Home, daemon_running: bool, sites: &[SiteState], nam
         command
     };
     Ok(command.current_dir(dir).status()?.success())
+}
+
+/// The workspace's own `pnpm dev:doctor` for a workspace site: the read-only preflight of the `pnpm dev` instance
+/// (SHADE's .env, the compose containers, its database's members and tokens, the development ports), not Desk's
+/// site — so unlike `dev:check` it runs while the site runs under Desk too. Only a workspace has the script.
+fn dev_doctor_command(home: &Home, name: &str) -> Result<bool> {
+    let registry = desk_core::registry::Registry::load(&home.sites_file())?;
+    let site = registry.get(name)?;
+    if site.kind != desk_core::layout::Kind::Workspace {
+        return Err(Error::new(format!(
+            "{name} is not SHADE's workspace (shade/ and site/); `pnpm dev:doctor` runs in the workspace root"
+        )));
+    }
+    println!("Running pnpm dev:doctor in {}…", site.folder.display());
+    let mut command = if cfg!(windows) {
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/c", "pnpm", "dev:doctor"]);
+        command
+    } else {
+        let mut command = std::process::Command::new("pnpm");
+        command.arg("dev:doctor");
+        command
+    };
+    Ok(command.current_dir(&site.folder).status()?.success())
 }
 
 /// Asks for `site`'s name to be typed back before something that loses data; `yes` skips the question. Without a

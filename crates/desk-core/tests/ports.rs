@@ -22,6 +22,15 @@ fn desk_never_takes_shades_ports() {
 }
 
 #[test]
+fn the_pnpm_dev_server_ports_are_shades_and_listed_on_their_own() {
+    assert_eq!(ports::DEV_SERVERS.len(), 3);
+    for port in ports::DEV_SERVERS {
+        assert!(ports::is_shades(port), "{port}");
+        assert!(ports::SHADE_DEVELOPMENT.contains(&port), "{port}");
+    }
+}
+
+#[test]
 fn a_held_port_is_not_free() {
     let held = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = held.local_addr().unwrap().port();

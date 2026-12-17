@@ -44,6 +44,13 @@ pub fn section(site: &Site) -> String {
         ),
         None => format!("- Admin and API: {admin}. This folder is SHADE itself; it has no frontend."),
     };
+    // What to do about a `pnpm dev` beside Desk (its ports 3000, 4000 and 4321 held by a node process): the
+    // workspace's `pnpm dev:stop` frees them (decision, 17 December 2026: Desk names the command, never runs it).
+    let dev = if site.kind == crate::layout::Kind::Workspace {
+        "- While Desk runs the site, do not also start it with `pnpm dev` or Docker Compose. If ports 3000, 4000 or 4321 are held by a node process, a `pnpm dev` runs beside Desk (or an orphaned one keeps its port): `pnpm dev:stop` in this folder frees them."
+    } else {
+        "- While Desk runs the site, do not also start it with `pnpm dev` or Docker Compose. If ports 3000, 4000 or 4321 are held by a node process, a `pnpm dev` runs beside Desk: stop it in this folder (`pnpm dev:stop` lives in SHADE's workspace)."
+    };
     format!(
         "{SECTION_START}
 ## Shade Desk
@@ -53,7 +60,7 @@ this section; it rewrites only what is between these markers.
 
 {layout}
 - The admin is `admin@example.org`; its password is in Desk's block at the end of SHADE's `.env`. Never print it.
-- While Desk runs the site, do not also start it with `pnpm dev` or Docker Compose.
+{dev}
 
 The `{SERVER}` MCP server (`.mcp.json`) runs the site:
 
