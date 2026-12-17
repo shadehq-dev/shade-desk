@@ -84,6 +84,11 @@ export const commands = {
 	 */
 	setRelease: (site: string, on: boolean) => __TAURI_INVOKE<null>("set_release", { site, on }),
 	/**
+	 *  Rebuilds an image-mode site's image from its checkout (after a git pull, say) and starts it again when it
+	 *  ran; a dev-mode site has no image.
+	 */
+	rebuildSite: (site: string) => __TAURI_INVOKE<null>("rebuild_site", { site }),
+	/**
 	 *  Switches how a site runs: dev (its checkout, dev modules load) or image (the SHADE image built from it, the
 	 *  API serving the built admin, dev-only variables refused); a running site starts again in the other mode.
 	 */

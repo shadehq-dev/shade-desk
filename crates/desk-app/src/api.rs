@@ -291,6 +291,12 @@ commands! {
         let site = self::site(&desk, &site)?;
         desk.link.call(Method::POST, &format!("/sites/{}/release", site.name), Some(&serde_json::json!({ "on": on }))).await.map(|_| ())
     }
+    /// Rebuilds an image-mode site's image from its checkout (after a git pull, say) and starts it again when it
+    /// ran; a dev-mode site has no image.
+    fn rebuild_site(desk, site: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk.link.call(Method::POST, &format!("/sites/{}/rebuild", site.name), None).await.map(|_| ())
+    }
     /// Switches how a site runs: dev (its checkout, dev modules load) or image (the SHADE image built from it, the
     /// API serving the built admin, dev-only variables refused); a running site starts again in the other mode.
     fn set_mode(desk, site: String, mode: String) -> () {

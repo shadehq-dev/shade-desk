@@ -57,6 +57,16 @@ async function toggleMode(): Promise<void> {
   }, t('SiteMenu.modeFailed', { site }))
 }
 
+// Rebuilds the site's image from its checkout (after a git pull, say); an image-mode site only. A running site
+// starts again with the new image.
+async function rebuildImage(): Promise<void> {
+  const site = props.site.name
+  await run(async () => {
+    await desk.rebuildSite(site)
+    toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('SiteMenu.rebuilt', { site }) })
+  }, t('SiteMenu.rebuildFailed', { site }))
+}
+
 // Release mode: the site's API then refuses the development-only variables (SHADE_DEV_MODULES, SHADE_TEST_ENTITIES),
 // as a SHADE image does, and its admin starts without Nuxt DevTools; a running site starts again with the change.
 async function toggleRelease(): Promise<void> {
@@ -114,6 +124,7 @@ const items = computed<DropdownMenuItem[][]>(() => [
   [{ label: t('SiteMenu.reveal'), icon: 'i-lucide-folder-open', onSelect: () => run(() => desk.revealSite(props.site.name), t('SiteMenu.revealFailed')) }],
   [{ label: props.site.release ? t('SiteMenu.releaseTurnOff') : t('SiteMenu.releaseTurnOn'), icon: 'i-lucide-shield-check', onSelect: toggleRelease }],
   [{ label: props.site.mode === 'image' ? t('SiteMenu.runFromCheckout') : t('SiteMenu.runFromImage'), icon: 'i-lucide-box', onSelect: toggleMode }],
+  ...props.site.mode === 'image' ? [[{ label: t('SiteMenu.rebuild'), icon: 'i-lucide-hammer', onSelect: rebuildImage }]] : [],
   [{ label: t('SiteMenu.import'), icon: 'i-lucide-file-input', onSelect: importContent }],
   [{ label: t('SiteMenu.export'), icon: 'i-lucide-file-output', disabled: props.site.state !== 'running', onSelect: exportContent }],
   [{ label: t('SiteMenu.reset'), icon: 'i-lucide-rotate-ccw', color: 'error' as const, disabled: props.site.state === 'running' || props.site.state === 'starting' || props.site.state === 'restarting', onSelect: resetSite }],
