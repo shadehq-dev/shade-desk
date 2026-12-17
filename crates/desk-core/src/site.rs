@@ -277,6 +277,9 @@ impl Values {
             ("SHADE_API_URL", admin_url(&self.site.name)),
             ("SHADE_ADMIN_URL", String::new()),
             ("SHADE_USER_URL", String::new()),
+            // The site's own admin address: the sign-in cookie and the account links land on the host the team
+            // actually opens, not on a guessed one.
+            ("SHADE_ACCOUNT_URL", admin_url(&self.site.name)),
             ("SHADE_API_ROLE", "all".to_string()),
             // Modules' migrations run only when the API starts (and core's with them).
             ("MIGRATE_ON_START", "true".to_string()),
