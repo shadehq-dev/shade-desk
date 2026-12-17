@@ -3,7 +3,7 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
-## Unreleased
+## 0.1.11 (17 December 2026)
 
 - `shade-desk doctor` checks a workspace site's development ports (3000, 4000, 4321) too: one held by a `pnpm dev`
   running beside Desk (or orphaned by a crash) fails the check and names the fix, `pnpm dev:stop` in the workspace.
