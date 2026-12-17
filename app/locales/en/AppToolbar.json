@@ -1,0 +1,8 @@
+{
+  "activity": {
+    "one": "{count} working",
+    "other": "{count} working"
+  },
+  "cancel": "Cancel",
+  "cancelled": "{site} is being cancelled"
+}
