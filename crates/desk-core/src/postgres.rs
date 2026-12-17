@@ -387,7 +387,20 @@ $grants$;"
             database,
         ])
         .args(["-X", "-q", "--csv", "-v", "ON_ERROR_STOP=1"])
-        .args(["-c", "BEGIN READ ONLY", "-c", sql, "-c", "ROLLBACK"])
+        // SHADE's row level security (its migration 0043) lets a session read only as owner "team" in tenant "main";
+        // without these the read role sees every table as empty.
+        .args([
+            "-c",
+            "BEGIN READ ONLY",
+            "-c",
+            "SET LOCAL shade.owner = 'team'",
+            "-c",
+            "SET LOCAL shade.tenant = 'main'",
+            "-c",
+            sql,
+            "-c",
+            "ROLLBACK",
+        ])
         .env("PGPASSWORD", password);
         let rows = output(&mut psql, "the query").map_err(|error| {
             if error.0.contains("permission denied for") {
