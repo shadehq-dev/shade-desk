@@ -512,7 +512,8 @@ commands! {
     fn install_update(desk) -> () { desk.updates.install(desk.link.home()).await }
     fn data_folder(desk) -> String { Ok(desk.link.home().root().to_string_lossy().into_owned()) }
     /// Chooses the data folder for the next starts: kept in the app's config folder, applied as `SHADE_DESK_HOME`
-    /// when the app starts, then the app restarts. What is in the old folder stays there.
+    /// when the app starts, then the app restarts. What is in the old folder stays there. The daemon on the old
+    /// folder is stopped first: it holds the control port, which the next start's daemon cannot bind while it runs.
     fn set_data_folder(desk, path: String) -> () {
         let folder = std::path::PathBuf::from(path.trim());
         if folder.as_os_str().is_empty() {
@@ -525,6 +526,14 @@ commands! {
         std::fs::create_dir_all(&desk.config_dir).map_err(|error| format!("{} cannot be made: {error}", desk.config_dir.display()))?;
         let choice = desk.config_dir.join("data-folder");
         std::fs::write(&choice, folder.to_string_lossy().as_bytes()).map_err(|error| format!("{} cannot be written: {error}", choice.display()))?;
+        let _ = desk.link.call(Method::POST, "/shutdown", None).await;
+        // Waits until the old daemon stops answering, so the restarted app's daemon can take the port.
+        for _ in 0..50 {
+            if desk.link.call(Method::GET, "/status", None).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
         desk.updates.restart().map_err(|error| format!("The app could not restart: {error}"))
     }
     fn reveal_data_folder(desk) -> () { crate::editor::reveal(desk.link.home().root()) }

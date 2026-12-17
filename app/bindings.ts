@@ -179,7 +179,8 @@ export const commands = {
 	dataFolder: () => __TAURI_INVOKE<string>("data_folder"),
 	/**
 	 *  Chooses the data folder for the next starts: kept in the app's config folder, applied as `SHADE_DESK_HOME`
-	 *  when the app starts, then the app restarts. What is in the old folder stays there.
+	 *  when the app starts, then the app restarts. What is in the old folder stays there. The daemon on the old
+	 *  folder is stopped first: it holds the control port, which the next start's daemon cannot bind while it runs.
 	 */
 	setDataFolder: (path: string) => __TAURI_INVOKE<null>("set_data_folder", { path }),
 	revealDataFolder: () => __TAURI_INVOKE<null>("reveal_data_folder"),
