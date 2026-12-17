@@ -65,7 +65,7 @@ const groups = computed(() => [
         ...site.frontendUrl ? [{ label: t('AppPalette.frontend', { site: site.name }), icon: 'i-lucide-external-link', onSelect: () => run(() => openSite(site.name, false)) }] : [],
         { label: t('AppPalette.admin', { site: site.name }), icon: 'i-lucide-external-link', onSelect: () => run(() => openSite(site.name, true)) },
         ...editor.value ? [{ label: t('AppPalette.editor', { site: site.name, editor: editorName(editor.value) }), icon: 'i-lucide-code', onSelect: () => run(() => desk.openInEditor(site.name, editor.value!)) }] : [],
-        ...site.state === 'stopped' || site.state === 'failed' ? [{ label: t('AppPalette.remove', { site: site.name }), icon: 'i-lucide-trash-2', onSelect: () => run(() => remove(site.name)) }] : []
+        ...site.state === 'stopped' || site.state === 'failed' ? [{ label: t('AppPalette.remove', { site: site.name }), icon: 'i-lucide-trash', onSelect: () => run(() => remove(site.name)) }] : []
       ]
     })
   }

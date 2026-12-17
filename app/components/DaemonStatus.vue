@@ -9,7 +9,7 @@ async function startDaemon(): Promise<void> {
   try {
     await desk.startDaemon()
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('DaemonStatus.startFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('DaemonStatus.startFailed'), description: failure(error) })
   } finally {
     starting.value = false
   }

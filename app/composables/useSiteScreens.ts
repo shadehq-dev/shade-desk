@@ -11,7 +11,7 @@ export function siteScreens(name: string, services: string[]): NavigationMenuIte
     { label: t('pages.site.filesTab'), icon: 'i-lucide-folder-tree', to: `/sites/${name}/files` },
     { label: t('pages.site.envTab'), icon: 'i-lucide-file-key', to: `/sites/${name}/env` },
     { label: t('pages.site.databaseTab'), icon: 'i-lucide-database', to: `/sites/${name}/database` },
-    { label: t('pages.site.snapshotsTab'), icon: 'i-lucide-history', to: `/sites/${name}/snapshots` },
+    { label: t('pages.site.snapshotsTab'), icon: 'i-lucide-rotate-ccw-clock', to: `/sites/${name}/snapshots` },
     { label: t('pages.site.modulesTab'), icon: 'i-lucide-puzzle', to: `/sites/${name}/modules` },
     { label: t('pages.site.servicesTab'), icon: 'i-lucide-container', to: `/sites/${name}/services` },
     { label: t('pages.site.consoleTab'), icon: 'i-lucide-terminal', to: `/sites/${name}/console` },

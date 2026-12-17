@@ -22,7 +22,7 @@ async function load(): Promise<void> {
     listing.value = await desk.bucket(props.site.name, prefix.value)
   } catch (error) {
     listing.value = null
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.bucket.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.bucket.failed'), description: failure(error) })
   } finally {
     loading.value = false
   }
@@ -55,7 +55,7 @@ async function open(object: BucketObject): Promise<void> {
   try {
     await desk.openObject(props.site.name, object.key)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.bucket.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.bucket.failed'), description: failure(error) })
   }
 }
 
@@ -71,7 +71,7 @@ async function upload(): Promise<void> {
     toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('pages.site.bucket.uploaded', { name }) })
     await load()
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.bucket.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.bucket.failed'), description: failure(error) })
   } finally {
     busy.value = null
   }
@@ -91,7 +91,7 @@ async function remove(object: BucketObject): Promise<void> {
     toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('pages.site.bucket.deleted', { name: object.name }) })
     await load()
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.bucket.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.bucket.failed'), description: failure(error) })
   } finally {
     busy.value = null
   }
@@ -168,7 +168,7 @@ async function remove(object: BucketObject): Promise<void> {
               size="sm"
               color="error"
               variant="ghost"
-              icon="i-lucide-trash-2"
+              icon="i-lucide-trash"
               :label="t('pages.site.bucket.delete')"
               :aria-label="t('pages.site.bucket.deleteFile', { name: object.name })"
               :loading="busy === object.key"

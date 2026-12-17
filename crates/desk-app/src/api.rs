@@ -20,6 +20,15 @@ pub struct Desk {
     /// The `shade-desk` program beside the app, or why it is missing.
     pub program: Result<std::path::PathBuf, String>,
     pub updates: crate::update::Updates,
+    /// The app's config folder, where the chosen data folder is kept (`data-folder` file in it).
+    pub config_dir: std::path::PathBuf,
+}
+
+/// The data folder chosen in Settings, saved in the app's config folder; applied as `SHADE_DESK_HOME` at start.
+pub fn saved_data_folder(config_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let text = std::fs::read_to_string(config_dir.join("data-folder")).ok()?;
+    let path = std::path::PathBuf::from(text.trim());
+    (!text.trim().is_empty()).then_some(path)
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -502,6 +511,17 @@ commands! {
     /// Installs the update `check_update` found: every site and the daemon stop, and the app starts again.
     fn install_update(desk) -> () { desk.updates.install(desk.link.home()).await }
     fn data_folder(desk) -> String { Ok(desk.link.home().root().to_string_lossy().into_owned()) }
+    /// Chooses the data folder for the next starts: kept in the app's config folder, applied as `SHADE_DESK_HOME`
+    /// when the app starts, then the app restarts. What is in the old folder stays there.
+    fn set_data_folder(desk, path: String) -> () {
+        let folder = std::path::PathBuf::from(path.trim());
+        if folder.as_os_str().is_empty() {
+            return Err("No folder was given.".to_string());
+        }
+        std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+        std::fs::write(desk.config_dir.join("data-folder"), folder.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
+        desk.updates.restart()
+    }
     fn reveal_data_folder(desk) -> () { crate::editor::reveal(desk.link.home().root()) }
     fn delete_snapshot(desk, site: String, id: String) -> () {
         let site = self::site(&desk, &site)?;

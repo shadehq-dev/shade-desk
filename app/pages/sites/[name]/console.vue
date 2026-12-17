@@ -28,7 +28,7 @@ async function run(command: string, args: string[] = [], input: string | null = 
   try {
     return await desk.console(props.site.name, command, args, input, typed)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.console.failed', { command }), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.console.failed', { command }), description: failure(error) })
     return null
   } finally {
     busy.value = null
@@ -56,7 +56,7 @@ async function show(command: string, args: string[] = [], input: string | null =
   const said = await run(command, args, input, typed)
   if (!said) return false
   answers.value = [...answers.value.slice(-(SCROLLBACK - 1)), said]
-  if (!said.ok) toast.add({ color: 'warning', icon: 'i-lucide-triangle-alert', title: t('pages.site.console.notOk', { command }) })
+  if (!said.ok) toast.add({ color: 'warning', icon: 'i-lucide-triangle-exclamation-point', title: t('pages.site.console.notOk', { command }) })
   return said.ok
 }
 

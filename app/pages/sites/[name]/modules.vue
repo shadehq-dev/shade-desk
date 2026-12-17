@@ -18,7 +18,7 @@ async function load(fresh = false): Promise<void> {
   try {
     modules.value = await desk.modules(props.site.name, fresh)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.modules.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.modules.failed'), description: failure(error) })
   } finally {
     loading.value = false
   }
@@ -38,7 +38,7 @@ async function change(folder: string, linked: boolean): Promise<void> {
     await desk.linkModule(props.site.name, folder, linked)
     toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: linked ? t('pages.site.modules.linked') : t('pages.site.modules.unlinked') })
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.modules.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.modules.failed'), description: failure(error) })
   } finally {
     busy.value = false
     await load()
@@ -63,12 +63,12 @@ async function make(): Promise<void> {
   busy.value = true
   try {
     const made = await desk.newModule(props.site.name, making.name, parent)
-    if (made.installError) toast.add({ color: 'warning', icon: 'i-lucide-triangle-alert', title: t('pages.site.modules.madeNotInstalled', { name: making.name }), description: made.installError, duration: 0 })
+    if (made.installError) toast.add({ color: 'warning', icon: 'i-lucide-triangle-exclamation-point', title: t('pages.site.modules.madeNotInstalled', { name: making.name }), description: made.installError, duration: 0 })
     else toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('pages.site.modules.made', { name: making.name }), description: made.folder })
     making.open = false
     making.name = ''
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.modules.makeFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.modules.makeFailed'), description: failure(error) })
   } finally {
     busy.value = false
     await load()
@@ -82,7 +82,7 @@ async function open(module: Module, own: boolean, file: string, line: number | n
     if (own) await desk.openFile(props.site.name, `modules/${module.name}/${file}`, editor.value, line)
     else await desk.openModuleFile(props.site.name, module.folder, file, editor.value, line)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.modules.openFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.modules.openFailed'), description: failure(error) })
   }
 }
 
@@ -121,7 +121,7 @@ const groups = computed(() => [
       v-if="modules?.checkError"
       color="warning"
       variant="subtle"
-      icon="i-lucide-triangle-alert"
+      icon="i-lucide-triangle-exclamation-point"
       :title="t('pages.site.modules.checkFailed')"
       :description="modules.checkError"
     />

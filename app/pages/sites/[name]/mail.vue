@@ -16,7 +16,7 @@ async function openOutside(): Promise<void> {
   try {
     await desk.openService(props.site.name, 'mail')
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.mail.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.mail.failed'), description: failure(error) })
   }
 }
 </script>

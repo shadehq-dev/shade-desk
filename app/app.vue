@@ -13,7 +13,7 @@ useHead({ title: 'Shade Desk', htmlAttrs: { lang: useLanguage() }, link: [{ rel:
   <UApp :locale="en">
     <div class="flex h-dvh flex-col">
       <TitleBar />
-      <UAlert v-if="problems.length" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="t('app.missing')" class="rounded-none">
+      <UAlert v-if="problems.length" color="error" variant="subtle" icon="i-lucide-circle-exclamation-point" :title="t('app.missing')" class="rounded-none">
         <template #description>
           <p v-for="problem in problems" :key="problem">
             {{ problem }}

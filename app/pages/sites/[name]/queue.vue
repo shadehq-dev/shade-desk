@@ -58,7 +58,7 @@ async function runAgain(job: FailedJob): Promise<void> {
     toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('pages.site.queue.ranAgain', { queue: job.queue }) })
     await load()
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.queue.runAgainFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.queue.runAgainFailed'), description: failure(error) })
   } finally {
     running.value = null
   }

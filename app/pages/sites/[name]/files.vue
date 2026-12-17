@@ -27,7 +27,7 @@ async function read(path: string): Promise<void> {
     problem.value = null
   } catch (error) {
     if (path === '') problem.value = failure(error)
-    else toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.files.readFailed'), description: failure(error) })
+    else toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.files.readFailed'), description: failure(error) })
   }
 }
 
@@ -126,7 +126,7 @@ async function act(work: () => Promise<unknown>, title: string): Promise<void> {
   try {
     await work()
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title, description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title, description: failure(error) })
   }
 }
 function openInEditor(): Promise<void> {
@@ -148,7 +148,7 @@ async function copy(): Promise<void> {
     await navigator.clipboard.writeText(fullPath.value)
     toast.add({ color: 'success', icon: 'i-lucide-clipboard-check', title: t('pages.site.files.copied') })
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.files.copyFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.files.copyFailed'), description: failure(error) })
   }
 }
 
@@ -163,7 +163,7 @@ const SHORTCUT_ICONS: Record<string, string> = {
 
 <template>
   <div class="grid grid-cols-1 gap-4 p-4">
-    <UAlert v-if="problem" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="t('pages.site.files.readFailed')" :description="problem" />
+    <UAlert v-if="problem" color="error" variant="subtle" icon="i-lucide-circle-exclamation-point" :title="t('pages.site.files.readFailed')" :description="problem" />
     <div class="flex flex-wrap items-center gap-2">
       <nav v-if="shortcuts.length" class="flex flex-wrap gap-2" :aria-label="t('pages.site.files.shortcuts')">
         <UButton

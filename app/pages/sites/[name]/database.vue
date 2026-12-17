@@ -82,7 +82,7 @@ async function copy(): Promise<void> {
     await navigator.clipboard.writeText(csv(answer.value))
     toast.add({ color: 'success', icon: 'i-lucide-clipboard-check', title: t('pages.site.database.copied') })
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.database.copyFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.database.copyFailed'), description: failure(error) })
   }
 }
 </script>
@@ -95,7 +95,7 @@ async function copy(): Promise<void> {
           {{ t('pages.site.database.tables') }}
         </h2>
         <UDropdownMenu class="ms-auto" :items="recentItems" :disabled="!recent.length">
-          <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-history" :label="t('pages.site.database.recent')" :disabled="!recent.length" />
+          <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-rotate-ccw-clock" :label="t('pages.site.database.recent')" :disabled="!recent.length" />
         </UDropdownMenu>
       </div>
       <p v-if="tablesProblem" class="text-ui text-error">
@@ -136,7 +136,7 @@ async function copy(): Promise<void> {
         <UButton color="neutral" variant="outline" icon="i-lucide-eraser" :label="t('pages.site.database.clear')" :disabled="!sql || running" @click="sql = ''" />
       </div>
     </form>
-    <UAlert v-if="problem" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="t('pages.site.database.failed')">
+    <UAlert v-if="problem" color="error" variant="subtle" icon="i-lucide-circle-exclamation-point" :title="t('pages.site.database.failed')">
       <template #description>
         <p class="font-mono text-xs whitespace-pre-wrap">
           {{ problem }}

@@ -73,6 +73,12 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            // The data folder chosen in Settings, if any: applied before anything reads the home.
+            let config_dir = app.path().app_config_dir().map_err(|error| error.to_string())?;
+            if let Some(folder) = api::saved_data_folder(&config_dir) {
+                // Safety: called once at setup, before any other thread reads the environment.
+                unsafe { std::env::set_var("SHADE_DESK_HOME", &folder) };
+            }
             let home = desk_core::home::Home::from_env().map_err(|error| error.to_string())?;
             let program = startup::desk_program(&std::env::current_exe()?);
             let events = Arc::new(Events::default());
@@ -87,6 +93,7 @@ pub fn run() {
                 follows: logs::Follows::default(),
                 program,
                 updates: update::Updates::default(),
+                config_dir,
             });
             desk.updates.attach(app.handle().clone());
             app.manage(desk.clone());

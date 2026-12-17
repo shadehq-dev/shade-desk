@@ -33,7 +33,7 @@ async function load(): Promise<void> {
   try {
     tests.value = await desk.tests(props.site.name)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.tests.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.tests.failed'), description: failure(error) })
   }
 }
 // The lock, the slots and a run's end change outside the window: looked at again every few seconds.
@@ -61,7 +61,7 @@ async function start(): Promise<void> {
     await load()
   } catch (error) {
     following.value = 'tests'
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.tests.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.tests.failed'), description: failure(error) })
   } finally {
     starting.value = false
   }
@@ -73,7 +73,7 @@ async function stop(): Promise<void> {
     await desk.stopTests(props.site.name)
     await load()
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.tests.stopFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.tests.stopFailed'), description: failure(error) })
   } finally {
     stopping.value = false
   }
@@ -83,7 +83,7 @@ async function openReport(): Promise<void> {
   try {
     await desk.openReport(props.site.name)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.tests.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.tests.failed'), description: failure(error) })
   }
 }
 

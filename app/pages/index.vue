@@ -13,7 +13,7 @@ async function cancel(name: string): Promise<void> {
     await desk.cancelSite(name)
     toast.add({ color: 'neutral', icon: 'i-lucide-circle-stop', title: t('pages.index.cancelled', { site: name }) })
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.index.cancelFailed', { site: name }), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.index.cancelFailed', { site: name }), description: failure(error) })
   }
 }
 // A site being made is not in the list yet: shown with its step while the clone runs.
