@@ -3,6 +3,19 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.10 (17 December 2026)
+
+- A site can run from the SHADE image built from its checkout instead of the checkout itself (`shade-desk mode <site>
+  image`, or the site's menu in the app): one container on the site's API port, the API serving the built admin on
+  `admin.<site>.localhost:4780`, and the development-only variables refused exactly as in production.
+  `shade-desk rebuild <site>` builds the image again after the checkout changed.
+- A site shows "Restarting" while its API restarts after a change to its sources, and the watcher coalesces a burst of
+  changes into one restart, so editing no longer restarts the API constantly.
+- A site can switch on release mode: its `apps/api` then carries the `release-build.json` marker a SHADE image has, so
+  the API refuses `SHADE_DEV_MODULES` and `SHADE_TEST_ENTITIES`, and its admin starts with DevTools disabled.
+- Every site gets `SHADE_ACCOUNT_URL` set to its own admin address, so the sign-in cookie and the account links land on
+  the host the team opens the admin on.
+
 ## 0.1.9 (17 December 2026)
 
 - The Database screen shows rows again: its queries now set SHADE's row-level-security session settings, without
