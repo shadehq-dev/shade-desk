@@ -75,6 +75,9 @@ pub struct SiteState {
     /// The services switched on for it (plans/d4-plan-2026-11-14.md).
     #[serde(default)]
     pub services: Vec<Service>,
+    /// Release mode on: the site's API carries the release-build marker and its admin runs without DevTools.
+    #[serde(default)]
+    pub release: bool,
 }
 
 /// What an import brought.
@@ -340,6 +343,7 @@ impl Daemon {
                 .map(|_| site::frontend_url(&site.name)),
             processes: Vec::new(),
             services: site.services.clone(),
+            release: site.release,
         }
     }
 
@@ -1698,6 +1702,8 @@ impl Daemon {
         let (values, mut stored) = tokio::task::spawn_blocking(move || -> Result<(Values, Stored)> {
             let mut stored = Stored::load(&home, &site_owned.name)?;
             let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
+            // The release-build marker matches the site's release mode, should the checkout have lost it.
+            site::set_release_marker(&site_owned, site_owned.release)?;
             site::set_up(&values, &mut stored, &postgres, &valkey)?;
             services::start(&home, &site_owned)?;
             values.point_mail(&mut stored)?;
@@ -1772,6 +1778,35 @@ impl Daemon {
     /// Switches one of a site's services on or off (plans/d4-plan-2026-11-14.md); a running site starts again with it.
     /// Files moves no files between the uploads folder and the bucket, so a set-up site is set up again from empty,
     /// after a snapshot, as a reset does.
+    /// Switches a site's release mode on or off: the release-build marker goes into (or out of) its `apps/api`, so the
+    /// API started next refuses the development-only variables exactly like a SHADE image, and the admin starts with
+    /// DevTools disabled. A running site starts again with it.
+    pub async fn set_release(self: &Arc<Daemon>, name: &str, on: bool) -> Result<SiteState> {
+        let site = self.site(name)?;
+        if site.release == on {
+            return Ok(self.state_of(name));
+        }
+        let running = self.is_running(name);
+        if running {
+            self.down(name).await?;
+        }
+        {
+            let (site, on) = (site.clone(), on);
+            blocking(move || site::set_release_marker(&site, on)).await?;
+        }
+        {
+            let mut registry = self.registry.lock().expect("registry");
+            registry.set_release(name, on)?;
+            registry.save(&self.home.sites_file())?;
+        }
+        self.set_state(name, |state| state.release = on);
+        if running {
+            self.up(name).await
+        } else {
+            Ok(self.state_of(name))
+        }
+    }
+
     pub async fn switch_service(self: &Arc<Daemon>, name: &str, service: Service, on: bool) -> Result<SiteState> {
         let site = self.site(name)?;
         if site.services.contains(&service) == on {
@@ -2257,6 +2292,13 @@ impl Daemon {
             (&Method::POST, ["sites", name, "modules"]) => match serde_json::from_slice::<LinkRequest>(&body) {
                 Ok(request) => self
                     .link_module(name, &request.folder, request.linked)
+                    .await
+                    .and_then(|state| Ok(serde_json::to_value(state)?)),
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::POST, ["sites", name, "release"]) => match serde_json::from_slice::<SwitchRequest>(&body) {
+                Ok(request) => self
+                    .set_release(name, request.on)
                     .await
                     .and_then(|state| Ok(serde_json::to_value(state)?)),
                 Err(error) => Err(Error::new(error.to_string())),

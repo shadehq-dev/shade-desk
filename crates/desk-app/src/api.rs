@@ -284,6 +284,13 @@ commands! {
         let site = self::site(&desk, &site)?;
         desk.link.call(Method::POST, &format!("/sites/{}/modules", site.name), Some(&serde_json::json!({ "folder": folder, "linked": linked }))).await.map(|_| ())
     }
+    /// Switches a site's release mode on or off: its API then refuses the development-only variables (the
+    /// release-build marker goes into its apps/api) and its admin starts with DevTools disabled; a running site
+    /// starts again with it.
+    fn set_release(desk, site: String, on: bool) -> () {
+        let site = self::site(&desk, &site)?;
+        desk.link.call(Method::POST, &format!("/sites/{}/release", site.name), Some(&serde_json::json!({ "on": on }))).await.map(|_| ())
+    }
     /// Switches one of a site's services on or off (mail, files, services); a running site starts again with it.
     /// Files sets a set-up site up again from empty after a snapshot, so it goes on only with the site's name typed;
     /// the services host needs a shade-programs checkout named once (`services_checkout`).

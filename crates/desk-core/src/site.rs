@@ -86,6 +86,23 @@ pub fn admin_url(name: &str) -> String {
     format!("http://admin.{name}.localhost:{}", ports::PROXY)
 }
 
+/// The marker a SHADE image carries (`apps/api/Dockerfile` bakes it in) and `apps/api/src/config.ts` reads beside the
+/// server or one folder up: with it, the API refuses the development-only variables (`SHADE_DEV_MODULES`,
+/// `SHADE_TEST_ENTITIES`) whatever the environment says.
+pub const RELEASE_MARKER: &str = "release-build.json";
+
+/// Writes the release-build marker into the site's `apps/api` (release mode on) or takes it out (off), so the API
+/// started next refuses the development-only variables exactly like a SHADE image, or like the repository again.
+pub fn set_release_marker(site: &Site, on: bool) -> Result<()> {
+    let marker = site.kind.shade_dir(&site.folder).join("apps/api").join(RELEASE_MARKER);
+    if on {
+        std::fs::write(&marker, "{\"release\":true}\n").context(format!("writing {}", marker.display()))?;
+    } else if marker.exists() {
+        std::fs::remove_file(&marker).context(format!("removing {}", marker.display()))?;
+    }
+    Ok(())
+}
+
 /// Where the frontend answers.
 pub fn frontend_url(name: &str) -> String {
     format!("http://{name}.localhost:{}", ports::PROXY)
@@ -354,6 +371,10 @@ impl Values {
             "SHADE_API_DEV_URL".into(),
             format!("http://localhost:{}", self.ports.api),
         ));
+        if self.site.release {
+            // Release mode: the admin's dev server runs without Nuxt DevTools, as a built admin does.
+            env.push(("NUXT_DEVTOOLS".into(), "false".into()));
+        }
         Ok(self.spec(
             "admin",
             "node",
@@ -1187,6 +1208,9 @@ pub fn remove_data(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valke
         if dir.is_dir() {
             std::fs::remove_dir_all(&dir).context(format!("removing {}", dir.display()))?;
         }
+    }
+    if site.release {
+        set_release_marker(site, false)?;
     }
     remove_env_block(site)
 }

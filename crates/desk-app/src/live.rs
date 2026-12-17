@@ -55,6 +55,8 @@ pub struct Site {
     pub processes: Vec<Process>,
     /// The services switched on for it: `mail`, `files`, `services`.
     pub services: Vec<String>,
+    /// Release mode on: the site's API refuses the development-only variables and its admin runs without DevTools.
+    pub release: bool,
 }
 
 /// An agent's action held until the developer confirms it (the daemon's `Confirmation`).
@@ -140,6 +142,7 @@ impl From<daemon::SiteState> for Site {
                 })
                 .collect(),
             services: site.services.iter().map(|service| service.name().to_string()).collect(),
+            release: site.release,
         }
     }
 }

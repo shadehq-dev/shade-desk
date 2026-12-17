@@ -23,6 +23,11 @@ pub struct Site {
     /// True when Desk cloned the site's folder as a new site (`new_site`): only then is the folder Desk's to delete.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cloned: bool,
+    /// Release mode: the site's `apps/api` carries the `release-build.json` marker a SHADE image has, so the API
+    /// refuses the development-only variables (`SHADE_DEV_MODULES`, `SHADE_TEST_ENTITIES`), and the admin starts
+    /// with Nuxt DevTools disabled.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub release: bool,
 }
 
 /// A service a site can have beside its own processes, each a container of the site's.
@@ -171,6 +176,7 @@ impl Registry {
             modules: Vec::new(),
             services: Vec::new(),
             cloned: false,
+            release: false,
         });
         Ok(self.sites.last().expect("just pushed"))
     }
@@ -222,6 +228,17 @@ impl Registry {
             services.push(service);
             services.sort();
         }
+        Ok(&self.sites[index])
+    }
+
+    /// Switches a site's release mode on or off; switching it to what it is already changes nothing.
+    pub fn set_release(&mut self, name: &str, on: bool) -> Result<&Site> {
+        let index = self
+            .sites
+            .iter()
+            .position(|site| site.name == name)
+            .ok_or_else(|| Error::new(format!("No site is called \"{name}\"")))?;
+        self.sites[index].release = on;
         Ok(&self.sites[index])
     }
 

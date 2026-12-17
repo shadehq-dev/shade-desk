@@ -211,6 +211,34 @@ fn every_process_gets_the_sites_own_values() {
 }
 
 #[test]
+fn release_mode_writes_the_marker_into_apps_api_and_disables_the_admins_devtools() {
+    let dir = TempDir::new();
+    let (home, mut site) = workspace_site(dir.path());
+    let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
+    let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
+    let marker = site.folder.join("shade/apps/api/release-build.json");
+
+    // Off: no marker, and the admin starts with DevTools as the checkout's config wants.
+    desk_core::site::set_release_marker(&site, false).unwrap();
+    assert!(!marker.exists());
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    let admin = values.admin().unwrap();
+    assert!(admin.env.iter().all(|(key, _)| key != "NUXT_DEVTOOLS"));
+
+    // On: the marker the SHADE image carries, and the admin starts with DevTools disabled.
+    site.release = true;
+    desk_core::site::set_release_marker(&site, true).unwrap();
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "{\"release\":true}\n");
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    assert_eq!(env(&values.admin().unwrap(), "NUXT_DEVTOOLS"), "false");
+
+    // Off again: the marker goes.
+    desk_core::site::set_release_marker(&site, false).unwrap();
+    assert!(!marker.exists());
+}
+
+#[test]
 fn the_admin_password_lives_in_the_sites_env_block() {
     let dir = TempDir::new();
     let (_, site) = workspace_site(dir.path());

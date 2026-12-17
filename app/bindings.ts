@@ -78,6 +78,12 @@ export const commands = {
 	/**  Links a module folder of the developer's to a site, or unlinks it; a running site starts again to load it. */
 	linkModule: (site: string, folder: string, linked: boolean) => __TAURI_INVOKE<null>("link_module", { site, folder, linked }),
 	/**
+	 *  Switches a site's release mode on or off: its API then refuses the development-only variables (the
+	 *  release-build marker goes into its apps/api) and its admin starts with DevTools disabled; a running site
+	 *  starts again with it.
+	 */
+	setRelease: (site: string, on: boolean) => __TAURI_INVOKE<null>("set_release", { site, on }),
+	/**
 	 *  Switches one of a site's services on or off (mail, files, services); a running site starts again with it.
 	 *  Files sets a set-up site up again from empty after a snapshot, so it goes on only with the site's name typed;
 	 *  the services host needs a shade-programs checkout named once (`services_checkout`).
@@ -442,6 +448,8 @@ export type Site = {
 	processes: Process[],
 	/**  The services switched on for it: `mail`, `files`, `services`. */
 	services: string[],
+	/**  Release mode on: the site's API refuses the development-only variables and its admin runs without DevTools. */
+	release: boolean,
 };
 
 export type SiteEnv = {
