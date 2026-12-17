@@ -3,6 +3,11 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.3 (17 December 2026)
+
+- A persistent activity indicator in the toolbar shows whatever is going on with a site (making, removing, importing)
+  on every screen, with each operation's step and a Cancel; every removal is shown, even one keeping the data.
+
 ## 0.1.2 (16 December 2026)
 
 - The .env editor's Desk block can show and copy the admin password (timed reveal, like any secret).
