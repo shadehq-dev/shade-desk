@@ -3,6 +3,11 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.6 (17 December 2026)
+
+- Changing the data folder stops the old daemon before the app restarts, so the new daemon can bind its port (it
+  failed with "port taken" while the old one still ran).
+
 ## 0.1.5 (17 December 2026)
 
 - Choosing the data folder no longer fails with a bare OS error: the app's config folder is created before the choice
