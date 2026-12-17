@@ -518,9 +518,14 @@ commands! {
         if folder.as_os_str().is_empty() {
             return Err("No folder was given.".to_string());
         }
-        std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-        std::fs::write(desk.config_dir.join("data-folder"), folder.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
-        desk.updates.restart()
+        if folder.exists() && !folder.is_dir() {
+            return Err(format!("{} is a file, not a folder.", folder.display()));
+        }
+        std::fs::create_dir_all(&folder).map_err(|error| format!("{} cannot be made: {error}", folder.display()))?;
+        std::fs::create_dir_all(&desk.config_dir).map_err(|error| format!("{} cannot be made: {error}", desk.config_dir.display()))?;
+        let choice = desk.config_dir.join("data-folder");
+        std::fs::write(&choice, folder.to_string_lossy().as_bytes()).map_err(|error| format!("{} cannot be written: {error}", choice.display()))?;
+        desk.updates.restart().map_err(|error| format!("The app could not restart: {error}"))
     }
     fn reveal_data_folder(desk) -> () { crate::editor::reveal(desk.link.home().root()) }
     fn delete_snapshot(desk, site: String, id: String) -> () {
