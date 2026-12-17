@@ -3,6 +3,11 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.7 (17 December 2026)
+
+- A dialog field's problem (an invalid site name, a word that must match) shows once the field is left or an answer is
+  tried, not flickering in on each keystroke; the answer button still unblocks the moment the text passes.
+
 ## 0.1.6 (17 December 2026)
 
 - Changing the data folder stops the old daemon before the app restarts, so the new daemon can bind its port (it
