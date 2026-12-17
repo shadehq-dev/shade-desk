@@ -5,7 +5,7 @@ import type { Site } from '~/bindings'
 const props = defineProps<{ site: Site }>()
 const { busy, run } = useSiteActions()
 const doing = computed(() => busy.value[props.site.name])
-const up = computed(() => props.site.state === 'running' || props.site.state === 'starting')
+const up = computed(() => props.site.state === 'running' || props.site.state === 'starting' || props.site.state === 'restarting')
 </script>
 
 <template>

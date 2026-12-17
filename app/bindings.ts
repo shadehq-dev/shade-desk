@@ -474,7 +474,9 @@ export type Startup = {
 	problems: string[],
 };
 
-export type State = "stopped" | "starting" | "running" | "failed";
+export type State = "stopped" | "starting" | "running" | 
+/**  The API is restarting after a change to the site's sources; the site's other processes keep running. */
+"restarting" | "failed";
 
 export type Submodule = {
 	path: string,

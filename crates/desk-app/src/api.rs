@@ -498,7 +498,7 @@ commands! {
     fn doctor(desk) -> crate::doctor::Doctor {
         let live = desk.link.live();
         let running = live.daemon == crate::live::Daemon::Running;
-        let sites_up = live.sites.iter().any(|site| matches!(site.state, crate::live::State::Starting | crate::live::State::Running));
+        let sites_up = live.sites.iter().any(|site| matches!(site.state, crate::live::State::Starting | crate::live::State::Running | crate::live::State::Restarting));
         let tools = tokio::task::spawn_blocking(desk_core::doctor::tools).await.map_err(|error| error.to_string())?;
         let parts = desk_core::doctor::desk(desk.link.home(), running, sites_up).await;
         Ok(crate::doctor::doctor(tools, parts))

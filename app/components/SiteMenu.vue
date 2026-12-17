@@ -83,8 +83,8 @@ const items = computed<DropdownMenuItem[][]>(() => [
   [{ label: t('SiteMenu.reveal'), icon: 'i-lucide-folder-open', onSelect: () => run(() => desk.revealSite(props.site.name), t('SiteMenu.revealFailed')) }],
   [{ label: t('SiteMenu.import'), icon: 'i-lucide-file-input', onSelect: importContent }],
   [{ label: t('SiteMenu.export'), icon: 'i-lucide-file-output', disabled: props.site.state !== 'running', onSelect: exportContent }],
-  [{ label: t('SiteMenu.reset'), icon: 'i-lucide-rotate-ccw', color: 'error' as const, disabled: props.site.state === 'running' || props.site.state === 'starting', onSelect: resetSite }],
-  props.site.state === 'running' || props.site.state === 'starting'
+  [{ label: t('SiteMenu.reset'), icon: 'i-lucide-rotate-ccw', color: 'error' as const, disabled: props.site.state === 'running' || props.site.state === 'starting' || props.site.state === 'restarting', onSelect: resetSite }],
+  props.site.state === 'running' || props.site.state === 'starting' || props.site.state === 'restarting'
     ? [{ label: t('SiteMenu.removeRunning'), icon: 'i-lucide-trash', disabled: true }]
     : [{ label: t('SiteMenu.remove'), icon: 'i-lucide-trash', color: 'error' as const, onSelect: removeSite }]
 ])

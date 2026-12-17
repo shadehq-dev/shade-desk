@@ -25,6 +25,8 @@ pub enum State {
     Stopped,
     Starting,
     Running,
+    /// The API is restarting after a change to the site's sources; the site's other processes keep running.
+    Restarting,
     Failed,
 }
 
@@ -120,6 +122,7 @@ impl From<daemon::SiteState> for Site {
                 daemon::State::Stopped => State::Stopped,
                 daemon::State::Starting => State::Starting,
                 daemon::State::Running => State::Running,
+                daemon::State::Restarting => State::Restarting,
                 daemon::State::Failed => State::Failed,
             },
             message: site.message,

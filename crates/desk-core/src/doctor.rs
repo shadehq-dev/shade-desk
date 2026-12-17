@@ -148,11 +148,11 @@ pub fn holder(port: u16) -> Option<String> {
     Some(format!("{name} (pid {pid})"))
 }
 
-/// Whether a site is starting or running, so needs Desk's Postgres and Valkey.
+/// Whether a site is starting, running or restarting its API, so needs Desk's Postgres and Valkey.
 pub fn sites_up(sites: &[SiteState]) -> bool {
     sites
         .iter()
-        .any(|site| matches!(site.state, State::Starting | State::Running))
+        .any(|site| matches!(site.state, State::Starting | State::Running | State::Restarting))
 }
 
 /// Desk's own parts: the daemon, the proxy, Postgres and Valkey. `sites_up`: whether a site is starting or running,
@@ -201,9 +201,10 @@ pub async fn desk(home: &Home, daemon_running: bool, sites_up: bool) -> Vec<Chec
     ]
 }
 
-/// A running site's processes: each must answer on its port.
+/// A running site's processes: each must answer on its port. While the site is restarting its API, its processes are
+/// checked all the same: the API's check says it does not answer, which is what a restart is.
 pub async fn site(home: &Home, state: &SiteState) -> Vec<Check> {
-    if state.state != State::Running {
+    if state.state == State::Stopped || state.state == State::Failed {
         let detail = format!(
             "{:?}{}",
             state.state,

@@ -765,30 +765,38 @@ impl Values {
 /// Node, running `argv[1]` and starting it again when a file under `argv[2..]` changes: what `node --watch` does, but a
 /// change is a new modification time or size. Windows also reports a read as a change when the drive keeps last-access
 /// times (on by default on many), so with `node --watch` every process reading SHADE's sources (the admin's and the
-/// frontend's dev servers, the API itself, a virus scanner) restarted the API, a request in between failing. Each change
-/// is logged with its time, which the modules page reads (`module_dev::last_build`).
+/// frontend's dev servers, the API itself, a virus scanner) restarted the API, a request in between failing. A burst of
+/// changes (an editor writing several files) is coalesced into one restart after a short quiet, and restarts are at
+/// least a minimum interval apart, so editing does not restart the API constantly. Each change is logged with its
+/// time, which the modules page reads (`module_dev::last_build`).
 pub const API_WATCH: &str = r"
 const { spawn } = require('node:child_process'), { watch, statSync, readdirSync } = require('node:fs'), { join } = require('node:path')
 const [entry, ...paths] = process.argv.slice(1)
+// A burst of changes waits this long for quiet before the API restarts, and two restarts are at least this far apart.
+const DEBOUNCE_MS = 500, MIN_INTERVAL_MS = 2000
 const stamp = path => { try { const found = statSync(path); return found.isDirectory() ? 'folder' : `${found.mtimeMs}:${found.size}` } catch { return null } }
 const known = new Map()
 const note = path => { const now = stamp(path); if (now === 'folder') { for (const name of readdirSync(path)) note(join(path, name)) } else if (now) known.set(path, now) }
 paths.forEach(note)
-let child = null, timer = null
+let child = null, timer = null, lastRestart = 0
 const start = () => {
   const started = spawn(process.execPath, [entry], { stdio: 'inherit' })
   child = started
   started.on('exit', code => { if (child === started) console.log(`Failed running '${entry}' (exit ${code}). Waiting for file changes before restarting...`) })
 }
+const doRestart = () => {
+  const wait = MIN_INTERVAL_MS - (Date.now() - lastRestart)
+  if (wait > 0) { timer = setTimeout(doRestart, wait); return }
+  lastRestart = Date.now()
+  console.log(`Restarting '${entry}'`)
+  const old = child
+  child = null
+  if (old.exitCode === null && old.signalCode === null) { old.once('exit', start); old.kill() } else start()
+}
 const restart = file => {
   console.log(`Change detected in '${file}' at ${new Date().toISOString()}`)
   clearTimeout(timer)
-  timer = setTimeout(() => {
-    console.log(`Restarting '${entry}'`)
-    const old = child
-    child = null
-    if (old.exitCode === null && old.signalCode === null) { old.once('exit', start); old.kill() } else start()
-  }, 100)
+  timer = setTimeout(doRestart, DEBOUNCE_MS)
 }
 for (const path of paths) {
   const folder = stamp(path) === 'folder'

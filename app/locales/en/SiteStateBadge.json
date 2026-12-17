@@ -1,6 +1,7 @@
 {
   "running": "Running",
   "starting": "Starting",
+  "restarting": "Restarting",
   "failed": "Failed",
   "stopped": "Stopped"
 }

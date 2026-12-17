@@ -47,6 +47,9 @@ pub enum State {
     Stopped,
     Starting,
     Running,
+    /// The API is restarting after a change to the site's sources (the watcher restarts it without the process
+    /// ending); the site's other processes keep running.
+    Restarting,
     Failed,
 }
 
@@ -765,7 +768,10 @@ impl Daemon {
     }
 
     fn is_running(&self, name: &str) -> bool {
-        matches!(self.state_of(name).state, State::Running | State::Starting)
+        matches!(
+            self.state_of(name).state,
+            State::Running | State::Starting | State::Restarting
+        )
     }
 
     /// Stops a site, forgets its setup and starts it again: a new, empty database with a new admin. A snapshot of
@@ -1599,7 +1605,10 @@ impl Daemon {
                 ),
             );
         };
-        if states.get(name).is_none_or(|state| state.state != State::Running) {
+        if states
+            .get(name)
+            .is_none_or(|state| !matches!(state.state, State::Running | State::Restarting))
+        {
             return Route::Page(
                 StatusCode::SERVICE_UNAVAILABLE,
                 format!(
@@ -1903,21 +1912,25 @@ impl Daemon {
     }
 
     /// While a site runs: when one of its processes stops by itself, the others are stopped too (as the workspace's
-    /// `scripts/dev.mjs` does) and the site is marked failed, with the end of that process's log.
+    /// `scripts/dev.mjs` does) and the site is marked failed, with the end of that process's log. The API's watcher
+    /// restarts the API on a change to the site's sources without the process ending: while it does not answer, the
+    /// site is restarting, not failed; when it answers again, it runs again.
     async fn watch(self: Arc<Daemon>, name: &str) {
         let lock = self.run_lock(name);
         loop {
             tokio::time::sleep(WATCH_EVERY).await;
-            let mut run = lock.lock().await;
-            if run.processes.is_empty() {
-                return;
-            }
-            let ended = run
-                .processes
-                .iter_mut()
-                .find_map(|process| process.exited().map(|status| (process.name.clone(), status)));
+            let ended = {
+                let mut run = lock.lock().await;
+                if run.processes.is_empty() {
+                    return;
+                }
+                run.processes
+                    .iter_mut()
+                    .find_map(|process| process.exited().map(|status| (process.name.clone(), status)))
+            };
             if let Some((process, status)) = ended {
                 let log = self.home.logs_dir(name).join(format!("{process}.log"));
+                let mut run = lock.lock().await;
                 stop_all(&mut run).await;
                 self.set_state(name, |state| {
                     state.state = State::Failed;
@@ -1928,6 +1941,28 @@ impl Daemon {
                     state.processes.clear();
                 });
                 return;
+            }
+            let state = self.state_of(name);
+            let api_port = state
+                .processes
+                .iter()
+                .find(|process| process.name == "api")
+                .map(|process| process.port);
+            if let Some(port) = api_port {
+                let answers = http::status(port, "/health")
+                    .await
+                    .is_some_and(|code| is_ready("api", code));
+                match state.state {
+                    State::Running if !answers => self.set_state(name, |state| {
+                        state.state = State::Restarting;
+                        state.message = Some("the API is restarting after a change".into());
+                    }),
+                    State::Restarting if answers => self.set_state(name, |state| {
+                        state.state = State::Running;
+                        state.message = None;
+                    }),
+                    _ => {}
+                }
             }
         }
     }
