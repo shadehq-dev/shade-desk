@@ -3,6 +3,11 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.9 (17 December 2026)
+
+- The Database screen shows rows again: its queries now set SHADE's row-level-security session settings, without
+  which every table looked empty.
+
 ## 0.1.8 (17 December 2026)
 
 - The site tab bar's icons render again: the icon bundle's scanner skipped .ts files, where the tab icons are named,
