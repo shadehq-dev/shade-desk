@@ -3,6 +3,12 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.4 (17 December 2026)
+
+- Settings can choose where Desk's data folder lives; the new location applies from the next start and the old folder's
+  content stays put.
+- Fixed the toolbar and screen icons that no longer rendered after the icon set renamed them.
+
 ## 0.1.3 (17 December 2026)
 
 - A persistent activity indicator in the toolbar shows whatever is going on with a site (making, removing, importing)
