@@ -291,6 +291,13 @@ commands! {
         let site = self::site(&desk, &site)?;
         desk.link.call(Method::POST, &format!("/sites/{}/release", site.name), Some(&serde_json::json!({ "on": on }))).await.map(|_| ())
     }
+    /// Switches how a site runs: dev (its checkout, dev modules load) or image (the SHADE image built from it, the
+    /// API serving the built admin, dev-only variables refused); a running site starts again in the other mode.
+    fn set_mode(desk, site: String, mode: String) -> () {
+        let site = self::site(&desk, &site)?;
+        desk_core::registry::Mode::parse(&mode).map_err(|error| error.to_string())?;
+        desk.link.call(Method::POST, &format!("/sites/{}/mode", site.name), Some(&serde_json::json!({ "mode": mode }))).await.map(|_| ())
+    }
     /// Switches one of a site's services on or off (mail, files, services); a running site starts again with it.
     /// Files sets a set-up site up again from empty after a snapshot, so it goes on only with the site's name typed;
     /// the services host needs a shade-programs checkout named once (`services_checkout`).

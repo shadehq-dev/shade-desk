@@ -106,6 +106,17 @@ enum Command {
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
+    /// Switches how a site runs: dev (the default: its checkout, the watcher restarting the API, dev modules load) or
+    /// image (the SHADE image built from the checkout: one container, the API serves the built admin, dev-only
+    /// variables refused as in production). A running site starts again in the other mode.
+    Mode {
+        site: String,
+        #[arg(value_parser = ["dev", "image"])]
+        mode: String,
+    },
+    /// Rebuilds an image-mode site's image from its checkout (after a git pull, say) and starts it again when it
+    /// ran.
+    Rebuild { site: String },
     /// Switches one of a site's services on or off: mail (Mailpit), files (RustFS) or services (shade-programs). A
     /// running site starts again with it.
     Service {
@@ -496,6 +507,17 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             let body = serde_json::json!({ "on": state == "on" });
             let value = client::call(&home, Method::POST, &format!("/sites/{site}/release"), Some(&body)).await?;
             println!("release mode is {state} for {site}");
+            print_site(&serde_json::from_value(value)?);
+        }
+        Command::Mode { site, mode } => {
+            let body = serde_json::json!({ "mode": mode });
+            let value = client::call(&home, Method::POST, &format!("/sites/{site}/mode"), Some(&body)).await?;
+            println!("{site} runs in {mode} mode");
+            print_site(&serde_json::from_value(value)?);
+        }
+        Command::Rebuild { site } => {
+            println!("Rebuilding {site}'s image from its checkout (minutes the first time)…");
+            let value = client::call(&home, Method::POST, &format!("/sites/{site}/rebuild"), None).await?;
             print_site(&serde_json::from_value(value)?);
         }
         Command::Service {

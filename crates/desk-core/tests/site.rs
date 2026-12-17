@@ -213,6 +213,40 @@ fn every_process_gets_the_sites_own_values() {
 }
 
 #[test]
+fn the_image_containers_environment_uses_the_hosts_address_and_the_images_data_paths() {
+    let dir = TempDir::new();
+    let (home, mut site) = workspace_site(dir.path());
+    let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
+    let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    site.mode = desk_core::registry::Mode::Image;
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    let env = values.container_env();
+    let get = |name: &str| env.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
+    // Desk's Postgres and Valkey are the host's from inside a container.
+    assert!(
+        get("DATABASE_URL").unwrap().contains("host.docker.internal:5480"),
+        "{:?}",
+        get("DATABASE_URL")
+    );
+    assert!(
+        get("REDIS_URL").unwrap().contains("host.docker.internal:5481"),
+        "{:?}",
+        get("REDIS_URL")
+    );
+    // The image's own data paths, mounted from the site's folder.
+    assert_eq!(get("MODULE_PACKAGES_DIR"), Some("/app/data/module-packages"));
+    assert_eq!(get("STORAGE_LOCAL_ROOT"), Some("/app/data/uploads"));
+    // Dev modules are refused in an image; the container gets none.
+    assert_eq!(get("SHADE_DEV_MODULES"), Some(""));
+    // The container listens on its published port on all interfaces.
+    assert_eq!((get("PORT"), get("HOST")), (Some("5500"), Some("0.0.0.0")));
+    // The addresses the team and visitors use stay the proxy's.
+    assert_eq!(get("SHADE_API_URL"), Some("http://admin.ws.localhost:4780"));
+    assert_eq!(get("SHADE_ACCOUNT_URL"), Some("http://admin.ws.localhost:4780"));
+}
+
+#[test]
 fn release_mode_writes_the_marker_into_apps_api_and_disables_the_admins_devtools() {
     let dir = TempDir::new();
     let (home, mut site) = workspace_site(dir.path());

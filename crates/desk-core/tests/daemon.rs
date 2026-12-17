@@ -66,6 +66,30 @@ async fn release_mode_writes_the_marker_and_the_state_says_it() {
     assert!(daemon.set_release("other", true).await.is_err());
 }
 
+#[tokio::test]
+async fn a_sites_mode_is_switched_and_the_state_says_it() {
+    let dir = TempDir::new();
+    let daemon = Arc::new(daemon(&dir));
+    assert_eq!(daemon.status()[0].mode, desk_core::registry::Mode::Dev);
+
+    let state = daemon.set_mode("blog", desk_core::registry::Mode::Image).await.unwrap();
+    assert_eq!(state.mode, desk_core::registry::Mode::Image);
+    // Twice is once; a new daemon reads the mode back.
+    let state = daemon.set_mode("blog", desk_core::registry::Mode::Image).await.unwrap();
+    assert_eq!(state.mode, desk_core::registry::Mode::Image);
+    let again = Daemon::new(Home::at(dir.path().join("home"))).unwrap();
+    assert_eq!(again.status()[0].mode, desk_core::registry::Mode::Image);
+    assert!(
+        daemon
+            .set_mode("other", desk_core::registry::Mode::Image)
+            .await
+            .is_err()
+    );
+    // A dev-mode site has no image to rebuild.
+    daemon.set_mode("blog", desk_core::registry::Mode::Dev).await.unwrap();
+    assert!(daemon.rebuild("blog").await.is_err());
+}
+
 #[test]
 fn the_proxy_routes_only_running_sites() {
     let dir = TempDir::new();

@@ -84,6 +84,11 @@ export const commands = {
 	 */
 	setRelease: (site: string, on: boolean) => __TAURI_INVOKE<null>("set_release", { site, on }),
 	/**
+	 *  Switches how a site runs: dev (its checkout, dev modules load) or image (the SHADE image built from it, the
+	 *  API serving the built admin, dev-only variables refused); a running site starts again in the other mode.
+	 */
+	setMode: (site: string, mode: string) => __TAURI_INVOKE<null>("set_mode", { site, mode }),
+	/**
 	 *  Switches one of a site's services on or off (mail, files, services); a running site starts again with it.
 	 *  Files sets a set-up site up again from empty after a snapshot, so it goes on only with the site's name typed;
 	 *  the services host needs a shade-programs checkout named once (`services_checkout`).
@@ -450,6 +455,8 @@ export type Site = {
 	services: string[],
 	/**  Release mode on: the site's API refuses the development-only variables and its admin runs without DevTools. */
 	release: boolean,
+	/**  How the site runs: `dev` (its checkout) or `image` (the SHADE image built from it). */
+	mode: string,
 };
 
 export type SiteEnv = {

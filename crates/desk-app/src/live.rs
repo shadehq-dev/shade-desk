@@ -57,6 +57,8 @@ pub struct Site {
     pub services: Vec<String>,
     /// Release mode on: the site's API refuses the development-only variables and its admin runs without DevTools.
     pub release: bool,
+    /// How the site runs: `dev` (its checkout) or `image` (the SHADE image built from it).
+    pub mode: String,
 }
 
 /// An agent's action held until the developer confirms it (the daemon's `Confirmation`).
@@ -143,6 +145,7 @@ impl From<daemon::SiteState> for Site {
                 .collect(),
             services: site.services.iter().map(|service| service.name().to_string()).collect(),
             release: site.release,
+            mode: site.mode.name().to_string(),
         }
     }
 }

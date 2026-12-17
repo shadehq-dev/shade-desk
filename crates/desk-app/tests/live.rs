@@ -13,6 +13,7 @@ fn site(name: &str, state: daemon::State) -> SiteState {
         processes: Vec::new(),
         services: Vec::new(),
         release: false,
+        mode: desk_core::registry::Mode::Dev,
     }
 }
 

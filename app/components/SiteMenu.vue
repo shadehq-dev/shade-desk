@@ -41,6 +41,22 @@ async function resetSite(): Promise<void> {
   }, t('SiteMenu.resetFailed', { site }))
 }
 
+// How the site runs: from its checkout (dev: the watcher restarts the API on a change, dev modules load), or from the
+// SHADE image built from it (one container serving the built admin, dev-only variables refused as in production);
+// a running site starts again in the other mode.
+async function toggleMode(): Promise<void> {
+  const site = props.site.name
+  const mode = props.site.mode === 'image' ? 'dev' : 'image'
+  await run(async () => {
+    await desk.setMode(site, mode)
+    toast.add({
+      color: 'success',
+      icon: 'i-lucide-circle-check',
+      title: mode === 'image' ? t('SiteMenu.imageOn', { site }) : t('SiteMenu.imageOff', { site })
+    })
+  }, t('SiteMenu.modeFailed', { site }))
+}
+
 // Release mode: the site's API then refuses the development-only variables (SHADE_DEV_MODULES, SHADE_TEST_ENTITIES),
 // as a SHADE image does, and its admin starts without Nuxt DevTools; a running site starts again with the change.
 async function toggleRelease(): Promise<void> {
@@ -97,6 +113,7 @@ const items = computed<DropdownMenuItem[][]>(() => [
   (found.value ?? []).map(which => ({ label: t('SiteMenu.openIn', { editor: name(which) }), icon: 'i-lucide-code', onSelect: () => openIn(which) })),
   [{ label: t('SiteMenu.reveal'), icon: 'i-lucide-folder-open', onSelect: () => run(() => desk.revealSite(props.site.name), t('SiteMenu.revealFailed')) }],
   [{ label: props.site.release ? t('SiteMenu.releaseTurnOff') : t('SiteMenu.releaseTurnOn'), icon: 'i-lucide-shield-check', onSelect: toggleRelease }],
+  [{ label: props.site.mode === 'image' ? t('SiteMenu.runFromCheckout') : t('SiteMenu.runFromImage'), icon: 'i-lucide-box', onSelect: toggleMode }],
   [{ label: t('SiteMenu.import'), icon: 'i-lucide-file-input', onSelect: importContent }],
   [{ label: t('SiteMenu.export'), icon: 'i-lucide-file-output', disabled: props.site.state !== 'running', onSelect: exportContent }],
   [{ label: t('SiteMenu.reset'), icon: 'i-lucide-rotate-ccw', color: 'error' as const, disabled: props.site.state === 'running' || props.site.state === 'starting' || props.site.state === 'restarting', onSelect: resetSite }],
