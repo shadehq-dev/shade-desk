@@ -201,6 +201,38 @@ pub async fn desk(home: &Home, daemon_running: bool, sites_up: bool) -> Vec<Chec
     ]
 }
 
+/// One of a workspace site's development ports (`ports::DEV_SERVERS`), from whether it is free and who holds it.
+pub fn dev_port(name: &str, port: u16, free: bool, holder: Option<String>, folder: &std::path::Path) -> Check {
+    if free {
+        check(name, Ok("free".into()))
+    } else {
+        let held = holder
+            .map(|holder| format!("held by {holder}"))
+            .unwrap_or_else(|| "held".into());
+        check(
+            name,
+            Err(format!(
+                "{held}; Desk never takes port {port} — a `pnpm dev` beside Desk: `pnpm dev:stop` in {}",
+                folder.display()
+            )),
+        )
+    }
+}
+
+/// A workspace site's development ports (the admin's, the API's, the Astro site's), which Desk never takes. Free is
+/// expected; one held means a `pnpm dev` runs beside Desk (or an orphaned one from a crash keeps its port), and the
+/// workspace's `pnpm dev:stop` frees it. Decision, 17 December 2026: a held development port fails the check for a
+/// registered workspace, because `pnpm dev` beside Desk is what `doctor --dev-check` cannot run over.
+pub fn dev_servers(site: &crate::registry::Site) -> Vec<Check> {
+    ports::DEV_SERVERS
+        .iter()
+        .map(|&port| {
+            let name = format!("{} dev port {port}", site.name);
+            dev_port(&name, port, ports::is_free(port), holder(port), &site.folder)
+        })
+        .collect()
+}
+
 /// A running site's processes: each must answer on its port. While the site is restarting its API, its processes are
 /// checked all the same: the API's check says it does not answer, which is what a restart is.
 pub async fn site(home: &Home, state: &SiteState) -> Vec<Check> {

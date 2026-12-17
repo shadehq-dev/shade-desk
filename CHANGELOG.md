@@ -3,6 +3,17 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## Unreleased
+
+- `shade-desk doctor` checks a workspace site's development ports (3000, 4000, 4321) too: one held by a `pnpm dev`
+  running beside Desk (or orphaned by a crash) fails the check and names the fix, `pnpm dev:stop` in the workspace.
+- `shade-desk doctor --dev-doctor <site>` runs the workspace's own `pnpm dev:doctor` for a workspace site — the
+  read-only preflight of the `pnpm dev` instance (SHADE's .env, the compose containers, its database's members and
+  tokens, the development ports), not Desk's site — so it runs while the site runs under Desk.
+- `shade-desk doctor --dev-check` says when a taken port 3000 or 4000 is held by a dev server, and points at
+  `pnpm dev:stop`.
+- The agent instructions a site gets now say what to do when ports 3000, 4000 or 4321 are held by a node process.
+
 ## 0.1.10 (17 December 2026)
 
 - A site can run from the SHADE image built from its checkout instead of the checkout itself (`shade-desk mode <site>

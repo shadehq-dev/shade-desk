@@ -1,5 +1,6 @@
 use desk_core::Error;
-use desk_core::doctor::{Part, major, part, valkey_part};
+use desk_core::doctor::{Part, dev_port, major, part, valkey_part};
+use std::path::Path;
 
 #[test]
 fn reads_major_versions() {
@@ -58,4 +59,29 @@ fn not_started_is_expected_until_a_site_needs_it() {
     assert!(needed.detail.contains("Docker"));
     let failed = part("postgres", false, Part::Failed("port 5480 is held".into()));
     assert!(!failed.ok && !failed.not_started);
+}
+
+#[test]
+fn a_workspaces_development_port_is_free_or_a_pnpm_dev_beside_desk() {
+    let folder = Path::new(r"C:\work\shade-workspace");
+    let free = dev_port("workspace dev port 3000", 3000, true, None, folder);
+    assert!(free.ok && !free.not_started);
+    assert_eq!(free.detail, "free");
+
+    // Held by a node process (an orphaned `pnpm dev`): the fix names `pnpm dev:stop` in the workspace.
+    let held = dev_port(
+        "workspace dev port 4000",
+        4000,
+        false,
+        Some("node.exe (pid 1234)".into()),
+        folder,
+    );
+    assert!(!held.ok && !held.not_started);
+    assert!(held.detail.contains("held by node.exe (pid 1234)"));
+    assert!(held.detail.contains("`pnpm dev:stop` in C:\\work\\shade-workspace"));
+
+    // Held, and the holder could not be read (not Windows): the fix is named all the same.
+    let unknown = dev_port("workspace dev port 4321", 4321, false, None, folder);
+    assert!(!unknown.ok);
+    assert!(unknown.detail.contains("held;") && unknown.detail.contains("`pnpm dev:stop`"));
 }

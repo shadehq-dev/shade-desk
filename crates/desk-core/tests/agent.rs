@@ -27,8 +27,12 @@ fn the_section_says_where_the_site_is_and_which_tools_to_use() {
     assert!(workspace.contains("Frontend: http://blog.localhost:4780"));
     assert!(workspace.contains("http://admin.blog.localhost:4780/api/mcp"));
     assert!(workspace.contains("`query_db`") && workspace.contains("`run_tests`"));
+    // A workspace site's section names `pnpm dev:stop` in its own folder for a stray `pnpm dev`.
+    assert!(workspace.contains("`pnpm dev:stop` in this folder frees them"));
     let other = TempDir::new();
-    assert!(section(&site(other.path(), false)).contains("it has no frontend"));
+    let checkout = section(&site(other.path(), false));
+    assert!(checkout.contains("it has no frontend"));
+    assert!(checkout.contains("stop it in this folder (`pnpm dev:stop` lives in SHADE's workspace)"));
 }
 
 #[test]
