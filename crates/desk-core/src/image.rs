@@ -7,6 +7,7 @@
 use crate::Result;
 use crate::command::{output, quiet};
 use crate::container::{folder_hash, publish};
+use crate::error::Context;
 use crate::home::Home;
 use crate::process::Spec;
 use crate::registry::{Mode, Service, Site};
@@ -46,9 +47,15 @@ pub fn data_dir(home: &Home, site: &Site) -> PathBuf {
 pub fn build(site: &Site) -> Result<String> {
     let image = image(site);
     let context = site.kind.shade_dir(&site.folder);
+    // The Dockerfile's path is absolute: `docker build` resolves a relative `-f` against the working directory,
+    // not the context, and the daemon's is not the checkout.
+    let dockerfile = context.join("apps/api/Dockerfile");
     output(
         quiet("docker")
-            .args(["build", "-f", "apps/api/Dockerfile", "-t", &image])
+            .args(["build", "-f"])
+            .arg(&dockerfile)
+            .arg("-t")
+            .arg(&image)
             .arg(&context),
         &format!("building {image} from {}", context.display()),
     )?;
@@ -79,6 +86,9 @@ pub fn exists(site: &Site) -> bool {
 /// environment.
 pub fn spec(home: &Home, site: &Site, values: &Values) -> Result<Spec> {
     let image = ensure(site)?;
+    // A container of this name left by a daemon that ended without stopping the site: its data is in the mounted
+    // folder, so removing it loses nothing, and its port would else block the start.
+    remove_container(home, site)?;
     let ports = values.ports;
     let mut args: Vec<std::ffi::OsString> = vec![
         "run".into(),
@@ -88,6 +98,8 @@ pub fn spec(home: &Home, site: &Site, values: &Values) -> Result<Spec> {
     ];
     args.extend(publish(ports.api, ports.api).map(Into::into));
     let data = data_dir(home, site);
+    // Made before the mount: the image expects /app/data to exist (uploads, module packages).
+    std::fs::create_dir_all(&data).context(format!("making {}", data.display()))?;
     args.extend(["-v".into(), format!("{}:/app/data", data.display()).into()]);
     // Desk's Postgres and Valkey run on the host, not in the container's network.
     args.extend(["--add-host".into(), "host.docker.internal:host-gateway".into()]);
@@ -117,7 +129,8 @@ pub fn console(home: &Home, values: &Values, name: &str, mounts: &[PathBuf]) -> 
     let site = &values.site;
     let image = ensure(site)?;
     let mut command = quiet("docker");
-    command.args(["run", "--rm", "--pull=never"]);
+    // `-i`: a command that reads stdin (create-admin's password) gets Desk's.
+    command.args(["run", "--rm", "--pull=never", "-i"]);
     let data = data_dir(home, site);
     command.args(["-v", &format!("{}:/app/data", data.display())]);
     command.args(["--add-host", "host.docker.internal:host-gateway"]);
@@ -137,8 +150,8 @@ pub fn console(home: &Home, values: &Values, name: &str, mounts: &[PathBuf]) -> 
     Ok(command)
 }
 
-/// Removes the site's container and its image, with the site's data (`site::remove_data`). Blocking.
-pub fn remove(home: &Home, site: &Site) -> Result<()> {
+/// Removes the site's container when it exists (nothing when it does not), keeping its data. Blocking.
+pub fn remove_container(home: &Home, site: &Site) -> Result<()> {
     let name = container_name(home, site);
     let state = quiet("docker")
         .args(["container", "inspect", "-f", "{{.State.Status}}", &name])
@@ -151,6 +164,12 @@ pub fn remove(home: &Home, site: &Site) -> Result<()> {
             &format!("removing the container {name}"),
         )?;
     }
+    Ok(())
+}
+
+/// Removes the site's container and its image, with the site's data (`site::remove_data`). Blocking.
+pub fn remove(home: &Home, site: &Site) -> Result<()> {
+    remove_container(home, site)?;
     if exists(site) {
         output(
             quiet("docker").args(["rmi", &image(site)]),
