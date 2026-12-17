@@ -3,6 +3,11 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.8 (17 December 2026)
+
+- The site tab bar's icons render again: the icon bundle's scanner skipped .ts files, where the tab icons are named,
+  so they never made it into the bundle.
+
 ## 0.1.7 (17 December 2026)
 
 - A dialog field's problem (an invalid site name, a word that must match) shows once the field is left or an answer is
