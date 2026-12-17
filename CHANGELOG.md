@@ -3,6 +3,16 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.2 (16 December 2026)
+
+- The .env editor's Desk block can show and copy the admin password (timed reveal, like any secret).
+- A site that did not start has a Try again action; the working indicator clears even when making or removing a site
+  fails. The Console keeps a scrollback of the last 20 answers.
+- Import and export content from the app (site menu): a .tar in or out of Desk's data folder, with progress shown.
+- A new site's clone can be cancelled from its Being made card. The command palette lists the open site's screens and
+  can remove a stopped site. The Database screen has a searchable table list, Files previews a chosen text file, the
+  Bucket screen can upload, and Snapshots show their size. Reset (new admin, empty database) is in the site menu.
+
 ## 0.1.1 (16 December 2026)
 
 - Making a new site or removing a site's data shows what it is doing: the daemon reports each step (cloning SHADE,
