@@ -114,7 +114,7 @@ async function openErrors(): Promise<void> {
   try {
     await desk.openErrors(props.site.name)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.logs.errorsFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.logs.errorsFailed'), description: failure(error) })
   }
 }
 
@@ -123,7 +123,7 @@ async function copy(): Promise<void> {
     await navigator.clipboard.writeText(shown.value.join('\n'))
     toast.add({ color: 'success', icon: 'i-lucide-clipboard-check', title: t('pages.site.logs.copied', { count: shown.value.length }) })
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.logs.copyFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.logs.copyFailed'), description: failure(error) })
   }
 }
 
@@ -167,7 +167,7 @@ function toEnd(): void {
           <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-copy" :label="t('pages.site.logs.copy')" :disabled="!shown.length" @click="copy" />
         </div>
       </div>
-      <UAlert v-if="problem" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="problem" />
+      <UAlert v-if="problem" color="error" variant="subtle" icon="i-lucide-circle-exclamation-point" :title="problem" />
       <p class="text-label text-muted" aria-live="polite">
         {{ filtered ? t('pages.site.logs.matching', { count: shown.length, total: source.length }) : t('pages.site.logs.shown', { count: source.length }) }}
         <span v-if="paused"> · {{ t('pages.site.logs.waiting', { count: waiting }) }}</span>

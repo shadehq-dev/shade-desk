@@ -15,7 +15,7 @@ export function useSiteActions() {
       await desk[action](site)
     } catch (error) {
       // A start that failed is said on the site itself, with its log (SiteCard, the overview); anything else here.
-      if (useLive().site(site)?.state !== 'failed' || action === 'down') toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t(`useSiteActions.failed.${action}`, { site }), description: failure(error) })
+      if (useLive().site(site)?.state !== 'failed' || action === 'down') toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t(`useSiteActions.failed.${action}`, { site }), description: failure(error) })
     } finally {
       const { [site]: _, ...rest } = busy.value
       busy.value = rest
@@ -25,7 +25,7 @@ export function useSiteActions() {
     try {
       await desk.openSite(site, admin)
     } catch (error) {
-      toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('useSiteActions.failed.open', { site }), description: failure(error) })
+      toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('useSiteActions.failed.open', { site }), description: failure(error) })
     }
   }
   return { busy, run, open }

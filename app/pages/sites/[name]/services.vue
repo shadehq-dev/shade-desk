@@ -53,7 +53,7 @@ async function change(row: Row, on: boolean): Promise<void> {
     const title = on ? t('pages.site.services.switchedOn', { service: row.name }) : t('pages.site.services.switchedOff', { service: row.name })
     toast.add({ color: 'success', icon: 'i-lucide-circle-check', title })
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.services.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.services.failed'), description: failure(error) })
   } finally {
     busy.value = null
     await loadCheckout()
@@ -64,7 +64,7 @@ async function open(id: Service): Promise<void> {
   try {
     await desk.openService(props.site.name, id)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.services.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.services.failed'), description: failure(error) })
   }
 }
 </script>

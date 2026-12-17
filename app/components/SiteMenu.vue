@@ -13,7 +13,7 @@ async function run(work: () => Promise<unknown>, title: string): Promise<void> {
   try {
     await work()
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title, description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title, description: failure(error) })
   }
 }
 function openIn(which: string): Promise<void> {
@@ -85,8 +85,8 @@ const items = computed<DropdownMenuItem[][]>(() => [
   [{ label: t('SiteMenu.export'), icon: 'i-lucide-file-output', disabled: props.site.state !== 'running', onSelect: exportContent }],
   [{ label: t('SiteMenu.reset'), icon: 'i-lucide-rotate-ccw', color: 'error' as const, disabled: props.site.state === 'running' || props.site.state === 'starting', onSelect: resetSite }],
   props.site.state === 'running' || props.site.state === 'starting'
-    ? [{ label: t('SiteMenu.removeRunning'), icon: 'i-lucide-trash-2', disabled: true }]
-    : [{ label: t('SiteMenu.remove'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: removeSite }]
+    ? [{ label: t('SiteMenu.removeRunning'), icon: 'i-lucide-trash', disabled: true }]
+    : [{ label: t('SiteMenu.remove'), icon: 'i-lucide-trash', color: 'error' as const, onSelect: removeSite }]
 ])
 </script>
 

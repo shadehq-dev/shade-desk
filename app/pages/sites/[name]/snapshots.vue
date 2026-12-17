@@ -13,7 +13,7 @@ async function load(): Promise<void> {
   try {
     snapshots.value = await desk.snapshots(props.site.name)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.snapshots.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.snapshots.failed'), description: failure(error) })
   }
 }
 watch(() => props.site.name, load, { immediate: true })
@@ -39,7 +39,7 @@ async function act(key: string, work: () => Promise<unknown>, done: string): Pro
     await work()
     toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: done })
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.snapshots.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.snapshots.failed'), description: failure(error) })
   } finally {
     busy.value = null
   }
@@ -112,7 +112,7 @@ async function remove(snapshot: Snapshot): Promise<void> {
               size="sm"
               color="neutral"
               variant="outline"
-              icon="i-lucide-archive-restore"
+              icon="i-lucide-archive-arrow-up"
               :label="t('pages.site.snapshots.restore')"
               :aria-label="t('pages.site.snapshots.restoreSnapshot', { when: when(snapshot) })"
               :loading="busy === snapshot.id"
@@ -123,7 +123,7 @@ async function remove(snapshot: Snapshot): Promise<void> {
               size="sm"
               color="error"
               variant="ghost"
-              icon="i-lucide-trash-2"
+              icon="i-lucide-trash"
               :label="t('pages.site.snapshots.delete')"
               :aria-label="t('pages.site.snapshots.deleteSnapshot', { when: when(snapshot) })"
               :disabled="!!busy"

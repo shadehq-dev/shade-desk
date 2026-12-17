@@ -19,7 +19,7 @@ async function showAdmin(): Promise<void> {
     clearTimeout(adminTimer)
     adminTimer = setTimeout(() => { adminPassword.value = null }, SHOWN_FOR)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.env.passwordFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.env.passwordFailed'), description: failure(error) })
   }
 }
 async function copyAdmin(): Promise<void> {
@@ -28,7 +28,7 @@ async function copyAdmin(): Promise<void> {
     await navigator.clipboard.writeText(password)
     toast.add({ color: 'success', icon: 'i-lucide-clipboard-check', title: t('pages.site.env.passwordCopied') })
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.env.copyFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.env.copyFailed'), description: failure(error) })
   }
 }
 // The block as shown: the password's masked line opened while it is shown.
@@ -125,7 +125,7 @@ async function show(variable: EnvVariable): Promise<void> {
   try {
     shown.value = { ...shown.value, [variable.name]: await desk.envValue(props.site.name, variable.name) }
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.env.showFailed', { name: variable.name }), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.env.showFailed', { name: variable.name }), description: failure(error) })
     return
   }
   clearTimeout(timers.get(variable.name))
@@ -163,7 +163,7 @@ async function save(force = false): Promise<void> {
     const saved = await desk.saveEnv(props.site.name, edits.value, removed.value, force)
     if (!saved.saved) {
       refused.value = saved.problems
-      toast.add({ color: 'warning', icon: 'i-lucide-triangle-alert', title: t('pages.site.env.refused') })
+      toast.add({ color: 'warning', icon: 'i-lucide-triangle-exclamation-point', title: t('pages.site.env.refused') })
       return
     }
     discard()
@@ -178,7 +178,7 @@ async function save(force = false): Promise<void> {
       if (yes) await run(props.site.name, 'restart')
     }
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.site.env.saveFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.env.saveFailed'), description: failure(error) })
   } finally {
     busy.value = false
   }
@@ -208,7 +208,7 @@ async function save(force = false): Promise<void> {
         v-if="refused"
         color="warning"
         variant="subtle"
-        icon="i-lucide-triangle-alert"
+        icon="i-lucide-triangle-exclamation-point"
         :title="t('pages.site.env.refusedTitle')"
         :description="t('pages.site.env.refusedHint')"
         aria-live="polite"
@@ -221,7 +221,7 @@ async function save(force = false): Promise<void> {
         v-else-if="problems.length"
         color="warning"
         variant="subtle"
-        icon="i-lucide-triangle-alert"
+        icon="i-lucide-triangle-exclamation-point"
         :title="t('pages.site.env.problems', { count: problems.length })"
         :description="t('pages.site.env.problemsHint')"
       />

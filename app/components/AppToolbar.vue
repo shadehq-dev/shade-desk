@@ -13,7 +13,7 @@ async function cancel(name: string): Promise<void> {
     await desk.cancelSite(name)
     toast.add({ color: 'neutral', icon: 'i-lucide-circle-stop', title: t('AppToolbar.cancelled', { site: name }) })
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: failure(error) })
   }
 }
 </script>

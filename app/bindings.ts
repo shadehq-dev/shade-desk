@@ -177,6 +177,11 @@ export const commands = {
 	/**  Installs the update `check_update` found: every site and the daemon stop, and the app starts again. */
 	installUpdate: () => __TAURI_INVOKE<null>("install_update"),
 	dataFolder: () => __TAURI_INVOKE<string>("data_folder"),
+	/**
+	 *  Chooses the data folder for the next starts: kept in the app's config folder, applied as `SHADE_DESK_HOME`
+	 *  when the app starts, then the app restarts. What is in the old folder stays there.
+	 */
+	setDataFolder: (path: string) => __TAURI_INVOKE<null>("set_data_folder", { path }),
 	revealDataFolder: () => __TAURI_INVOKE<null>("reveal_data_folder"),
 	deleteSnapshot: (site: string, id: string) => __TAURI_INVOKE<null>("delete_snapshot", { site, id }),
 };

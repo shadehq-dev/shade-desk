@@ -24,7 +24,7 @@ async function check(): Promise<void> {
   try {
     checks.value = await desk.doctor()
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.settings.checkFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.settings.checkFailed'), description: failure(error) })
   } finally {
     checking.value = false
   }
@@ -34,7 +34,25 @@ async function reveal(): Promise<void> {
   try {
     await desk.revealDataFolder()
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('pages.settings.revealFailed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.settings.revealFailed'), description: failure(error) })
+  }
+}
+
+// Chooses another data folder: kept in the app's config, applied at the next start, which happens at once. What
+// is in the old folder stays there.
+async function choose(): Promise<void> {
+  const picked = await pickFolder(t('pages.settings.chooseTitle'))
+  if (!picked) return
+  const yes = await useDialog().confirm({
+    title: t('pages.settings.chooseTitle'),
+    description: t('pages.settings.chooseDescription', { folder: picked }),
+    confirm: t('pages.settings.chooseConfirm')
+  })
+  if (!yes) return
+  try {
+    await desk.setDataFolder(picked)
+  } catch (error) {
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.settings.chooseFailed'), description: failure(error) })
   }
 }
 
@@ -67,6 +85,7 @@ const icon = (check: Check) => check.notStarted ? 'i-lucide-circle-dashed' : che
       <div class="flex flex-wrap items-center gap-2">
         <code class="min-w-0 flex-1 truncate rounded-md border border-default bg-muted px-2 py-1.5 font-mono text-xs" :title="folder">{{ folder }}</code>
         <UButton color="neutral" variant="outline" icon="i-lucide-folder-open" :label="t('pages.settings.reveal')" @click="reveal" />
+        <UButton color="neutral" variant="outline" icon="i-lucide-folder-input" :label="t('pages.settings.choose')" @click="choose" />
       </div>
     </section>
 

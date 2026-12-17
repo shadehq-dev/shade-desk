@@ -35,10 +35,21 @@ impl Updates {
         let _ = self.app.set(app);
     }
 
-    fn app(&self) -> Result<&tauri::AppHandle, String> {
-        if cfg!(debug_assertions) {
-            return Err("A development build is not updated; build Shade Desk again instead.".into());
+    /// Starts the app again (after the data folder changed); never returns when it works.
+    pub fn restart(&self) -> Result<(), String> {
+        match self.app.get() {
+            Some(app) => app.restart(),
+            None => Err("The app is not ready.".to_string()),
         }
+    }
+
+    #[cfg(debug_assertions)]
+    fn app(&self) -> Result<&tauri::AppHandle, String> {
+        Err("A development build is not updated; build Shade Desk again instead.".into())
+    }
+
+    #[cfg(not(debug_assertions))]
+    fn app(&self) -> Result<&tauri::AppHandle, String> {
         self.app
             .get()
             .ok_or_else(|| "Shade Desk's window is not open.".to_string())

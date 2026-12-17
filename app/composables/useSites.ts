@@ -5,7 +5,7 @@
 export function useSites() {
   const toast = useToast()
   const dialog = useDialog()
-  const failed = (title: string, error: unknown) => toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title, description: failure(error) })
+  const failed = (title: string, error: unknown) => toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title, description: failure(error) })
 
   async function add(): Promise<void> {
     const folder = await pickFolder(t('useSites.pickFolder'))

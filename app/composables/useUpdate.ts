@@ -22,7 +22,7 @@ export function useUpdate() {
       dismissed.value = false
       if (!quiet && !available.value) toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: t('useUpdate.newest') })
     } catch (error) {
-      if (!quiet) toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('useUpdate.lookFailed'), description: failure(error) })
+      if (!quiet) toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('useUpdate.lookFailed'), description: failure(error) })
     } finally {
       looking.value = false
     }
@@ -41,7 +41,7 @@ export function useUpdate() {
     try {
       await desk.installUpdate()
     } catch (error) {
-      toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('useUpdate.installFailed'), description: failure(error) })
+      toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('useUpdate.installFailed'), description: failure(error) })
       available.value = null
     } finally {
       installing.value = false

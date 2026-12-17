@@ -22,7 +22,7 @@ async function answer(name: string | null): Promise<void> {
   try {
     await desk.answerConfirmation(confirmation.id, name)
   } catch (error) {
-    toast.add({ color: 'error', icon: 'i-lucide-circle-alert', title: t('ConfirmationPrompt.failed'), description: failure(error) })
+    toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('ConfirmationPrompt.failed'), description: failure(error) })
   } finally {
     busy.value = false
   }
