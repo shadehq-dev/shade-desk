@@ -19,7 +19,8 @@ export default defineNuxtConfig({
     provider: 'none',
     fallbackToApi: false,
     serverBundle: false,
-    clientBundle: { scan: true }
+    // The scanner's default glob skips .ts files, where the tab bar's icons are named (useSiteScreens.ts).
+    clientBundle: { scan: { globInclude: ['**/*.{vue,jsx,tsx,ts,md,mdc,mdx,yml,yaml}'] } }
   },
 
   // The front's dev server (plans/d3-plan-2026-11-14.md, section 10).
