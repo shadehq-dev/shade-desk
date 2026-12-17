@@ -98,7 +98,18 @@ fn a_snapshot_puts_back_the_database_the_uploads_and_the_setup() {
         write(&site::uploads_dir(&home, "blog"), "media/a.txt", "a");
 
         let taken = snapshot::take(&home, &site, &postgres, "first").unwrap();
-        assert_eq!(snapshot::list(&home, "blog").unwrap(), std::slice::from_ref(&taken));
+        // The list fills in each snapshot's folder size; the one just taken is written with 0.
+        let listed = snapshot::list(&home, "blog").unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            (
+                listed[0].id.as_str(),
+                listed[0].label.as_str(),
+                listed[0].taken_at.as_str()
+            ),
+            (taken.id.as_str(), taken.label.as_str(), taken.taken_at.as_str())
+        );
+        assert!(listed[0].size > 0);
 
         // Everything changes after it.
         sql(&postgres, &password, "INSERT INTO pages VALUES ('About');");

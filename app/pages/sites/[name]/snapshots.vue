@@ -22,6 +22,16 @@ onNews((news) => {
 })
 
 const when = (snapshot: Snapshot) => new Date(snapshot.takenAt).toLocaleString()
+const size = (snapshot: Snapshot) => {
+  const units = ['B', 'KiB', 'MiB', 'GiB']
+  let value = snapshot.size
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: unit ? 1 : 0 }).format(value)} ${units[unit]}`
+}
 
 async function act(key: string, work: () => Promise<unknown>, done: string): Promise<void> {
   busy.value = key
@@ -94,7 +104,7 @@ async function remove(snapshot: Snapshot): Promise<void> {
               {{ snapshot.label || t('pages.site.snapshots.noLabel') }}
             </p>
             <p class="text-label text-muted">
-              {{ t('pages.site.snapshots.takenAt') }} <time :datetime="snapshot.takenAt">{{ when(snapshot) }}</time> · <span class="font-mono">{{ snapshot.id }}</span>
+              {{ t('pages.site.snapshots.takenAt') }} <time :datetime="snapshot.takenAt">{{ when(snapshot) }}</time> · {{ size(snapshot) }} · <span class="font-mono">{{ snapshot.id }}</span>
             </p>
           </div>
           <div class="flex gap-2">
