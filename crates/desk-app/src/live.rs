@@ -73,6 +73,8 @@ pub struct Snapshot {
     pub label: String,
     /// `2026-11-14T15:30:12Z`.
     pub taken_at: String,
+    /// The snapshot folder's size in bytes (capped at u32::MAX for the bindings).
+    pub size: u32,
 }
 
 impl From<desk_core::snapshot::Snapshot> for Snapshot {
@@ -81,6 +83,7 @@ impl From<desk_core::snapshot::Snapshot> for Snapshot {
             id: snapshot.id,
             label: snapshot.label,
             taken_at: snapshot.taken_at,
+            size: snapshot.size.min(u32::MAX as u64) as u32,
         }
     }
 }

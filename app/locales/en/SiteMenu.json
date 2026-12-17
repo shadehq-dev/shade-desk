@@ -16,5 +16,12 @@
   "importedOn": "Switched on: {modules}",
   "export": "Export content…",
   "exportFailed": "The export did not work",
-  "exported": "Exported {site}"
+  "exported": "Exported {site}",
+  "reset": "Reset (new admin, empty database)…",
+  "resetTitle": "Reset {site}?",
+  "resetDescription": "{site}'s database and uploads are emptied and it starts again from scratch with a new admin (a snapshot of what is there is taken first). Its secrets stay.",
+  "typeName": "Type {site} to confirm",
+  "resetConfirm": "Reset",
+  "resetFailed": "{site} could not be reset",
+  "reseted": "{site} is starting again from empty"
 }
