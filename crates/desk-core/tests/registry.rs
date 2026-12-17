@@ -1,7 +1,7 @@
 mod fixtures;
 
 use desk_core::layout::Kind;
-use desk_core::registry::{Registry, Service, check_name, name_from_folder};
+use desk_core::registry::{Mode, Registry, Service, check_name, name_from_folder};
 use fixtures::TempDir;
 use std::path::Path;
 
@@ -184,4 +184,30 @@ fn release_mode_is_switched_on_and_off_and_saved() {
     assert!(!site.release);
     registry.save(&file).unwrap();
     assert!(!std::fs::read_to_string(&file).unwrap().contains("release"));
+}
+
+#[test]
+fn mode_is_dev_by_default_and_switched_and_saved() {
+    let dir = TempDir::new();
+    fixtures::shade_checkout(&dir.path().join("blog"));
+    let mut registry = Registry::default();
+    let site = registry.add(&dir.path().join("blog"), None).unwrap();
+    assert_eq!(site.mode, Mode::Dev);
+    assert_eq!(Mode::parse("dev").unwrap(), Mode::Dev);
+    assert_eq!(Mode::parse("image").unwrap(), Mode::Image);
+    assert!(Mode::parse("prod").is_err());
+
+    // Twice is once, and the mode is kept in sites.json only when not dev.
+    registry.set_mode("blog", Mode::Image).unwrap();
+    let site = registry.set_mode("blog", Mode::Image).unwrap();
+    assert_eq!(site.mode, Mode::Image);
+    assert!(registry.set_mode("shop", Mode::Image).is_err());
+    let file = dir.path().join("sites.json");
+    registry.save(&file).unwrap();
+    assert!(std::fs::read_to_string(&file).unwrap().contains(r#""mode": "image""#));
+    assert_eq!(Registry::load(&file).unwrap().get("blog").unwrap().mode, Mode::Image);
+
+    registry.set_mode("blog", Mode::Dev).unwrap();
+    registry.save(&file).unwrap();
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("mode"));
 }

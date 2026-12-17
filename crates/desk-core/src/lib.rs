@@ -15,6 +15,7 @@ pub mod files;
 pub mod git;
 pub mod home;
 pub mod http;
+pub mod image;
 pub mod import;
 pub mod layout;
 pub mod logs;

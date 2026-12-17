@@ -6,7 +6,7 @@ use crate::home::Home;
 use crate::postgres::Postgres;
 use crate::process::{self, Running, Spec};
 use crate::proxy::{self, Body, Route, Router, Target};
-use crate::registry::{Registry, Service, Site};
+use crate::registry::{Mode, Registry, Service, Site};
 use crate::site::{self, Ports, Stored, Values};
 use crate::snapshot::{self, Snapshot};
 use crate::valkey::Valkey;
@@ -75,9 +75,12 @@ pub struct SiteState {
     /// The services switched on for it (plans/d4-plan-2026-11-14.md).
     #[serde(default)]
     pub services: Vec<Service>,
-    /// Release mode on: the site's API carries the release-build marker and its admin runs without DevTools.
+    /// Release mode on: the site's `apps/api` carries the release-build marker and its admin runs without DevTools.
     #[serde(default)]
     pub release: bool,
+    /// How the site runs: `dev` (the default) or `image` (the SHADE image built from its checkout).
+    #[serde(default)]
+    pub mode: Mode,
 }
 
 /// What an import brought.
@@ -344,6 +347,7 @@ impl Daemon {
             processes: Vec::new(),
             services: site.services.clone(),
             release: site.release,
+            mode: site.mode,
         }
     }
 
@@ -1574,7 +1578,12 @@ impl Daemon {
                 ),
             );
         }
-        let wanted = if admin { "admin" } else { "site" };
+        // In image mode the API serves the built admin on its own origin, so the admin's address goes to the API.
+        let wanted = match (admin, self.site(name).map(|site| site.mode)) {
+            (true, Ok(Mode::Image)) => "api",
+            (true, _) => "admin",
+            (false, _) => "site",
+        };
         match state.processes.iter().find(|process| process.name == wanted) {
             Some(process) => Route::Port(process.port),
             None if !admin && state.frontend_url.is_none() => Route::Page(
@@ -1704,6 +1713,10 @@ impl Daemon {
             let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
             // The release-build marker matches the site's release mode, should the checkout have lost it.
             site::set_release_marker(&site_owned, site_owned.release)?;
+            if site_owned.mode == Mode::Image {
+                // The setup's console commands run in the image, so it is built before them (minutes once).
+                crate::image::ensure(&site_owned)?;
+            }
             site::set_up(&values, &mut stored, &postgres, &valkey)?;
             services::start(&home, &site_owned)?;
             values.point_mail(&mut stored)?;
@@ -1723,8 +1736,18 @@ impl Daemon {
                 )));
             }
         }
-        self.message(&site.name, "starting the API");
-        self.start_one(site, run, values.api(), api, "/health").await?;
+        if site.mode == Mode::Image {
+            // One container runs the API, which serves the built admin on its own origin: there is no admin process.
+            self.message(&site.name, "starting the API (the image)");
+            let spec = {
+                let (home, site, values) = (self.home.clone(), site.clone(), values.clone());
+                blocking(move || crate::image::spec(&home, &site, &values)).await?
+            };
+            self.start_one(site, run, spec, api, "/health").await?;
+        } else {
+            self.message(&site.name, "starting the API");
+            self.start_one(site, run, values.api(), api, "/health").await?;
+        }
         // Health answers once start-up is done: the migrations in, the modules loaded, the first heartbeat written.
         // What it cannot say (a module left out, no worker) SHADE's status does; the site runs either way.
         self.message(&site.name, "asking SHADE how it is");
@@ -1760,8 +1783,11 @@ impl Daemon {
             )),
         }
         let warning = (!warnings.is_empty()).then(|| warnings.join("\n"));
-        self.message(&site.name, "starting the admin");
-        self.start_one(site, run, values.admin()?, admin, "/").await?;
+        if site.mode != Mode::Image {
+            // In image mode the API serves the built admin itself: there is no admin process to start.
+            self.message(&site.name, "starting the admin");
+            self.start_one(site, run, values.admin()?, admin, "/").await?;
+        }
         if let Some(spec) = values.frontend(&stored)? {
             self.message(&site.name, "starting the frontend");
             self.start_one(site, run, spec, frontend, "/").await?;
@@ -1800,6 +1826,54 @@ impl Daemon {
             registry.save(&self.home.sites_file())?;
         }
         self.set_state(name, |state| state.release = on);
+        if running {
+            self.up(name).await
+        } else {
+            Ok(self.state_of(name))
+        }
+    }
+
+    /// Switches how a site runs (dev or image). A running site starts again in the other mode; an image-mode site's
+    /// image is built on its next start when this machine does not have it.
+    pub async fn set_mode(self: &Arc<Daemon>, name: &str, mode: Mode) -> Result<SiteState> {
+        let site = self.site(name)?;
+        if site.mode == mode {
+            return Ok(self.state_of(name));
+        }
+        let running = self.is_running(name);
+        if running {
+            self.down(name).await?;
+        }
+        {
+            let mut registry = self.registry.lock().expect("registry");
+            registry.set_mode(name, mode)?;
+            registry.save(&self.home.sites_file())?;
+        }
+        self.set_state(name, |state| state.mode = mode);
+        if running {
+            self.up(name).await
+        } else {
+            Ok(self.state_of(name))
+        }
+    }
+
+    /// Rebuilds an image-mode site's image from its checkout (after a `git pull`, say) and starts it again when it
+    /// ran. A dev-mode site has no image.
+    pub async fn rebuild(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
+        let site = self.site(name)?;
+        if site.mode != Mode::Image {
+            return Err(Error::new(format!(
+                "{name} runs from its checkout (dev mode), not an image: shade-desk mode {name} image"
+            )));
+        }
+        let running = self.is_running(name);
+        if running {
+            self.down(name).await?;
+        }
+        {
+            let site = site.clone();
+            blocking(move || crate::image::build(&site)).await?;
+        }
         if running {
             self.up(name).await
         } else {
@@ -2303,6 +2377,20 @@ impl Daemon {
                     .and_then(|state| Ok(serde_json::to_value(state)?)),
                 Err(error) => Err(Error::new(error.to_string())),
             },
+            (&Method::POST, ["sites", name, "mode"]) => match serde_json::from_slice::<ModeRequest>(&body) {
+                Ok(request) => match Mode::parse(&request.mode) {
+                    Ok(mode) => self
+                        .set_mode(name, mode)
+                        .await
+                        .and_then(|state| Ok(serde_json::to_value(state)?)),
+                    Err(error) => Err(error),
+                },
+                Err(error) => Err(Error::new(error.to_string())),
+            },
+            (&Method::POST, ["sites", name, "rebuild"]) => self
+                .rebuild(name)
+                .await
+                .and_then(|state| Ok(serde_json::to_value(state)?)),
             (&Method::POST, ["sites", name, "services", service]) => {
                 match (Service::parse(service), serde_json::from_slice::<SwitchRequest>(&body)) {
                     (Ok(service), Ok(request)) => {
@@ -2473,6 +2561,12 @@ pub struct SwitchRequest {
     /// For the services host: the shade-programs checkout to build its image from, named once.
     #[serde(default)]
     pub checkout: Option<PathBuf>,
+}
+
+/// Which mode a site runs in: `dev` (its checkout) or `image` (the SHADE image built from it).
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ModeRequest {
+    pub mode: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -28,6 +28,41 @@ pub struct Site {
     /// with Nuxt DevTools disabled.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub release: bool,
+    /// How the site runs: `dev` (the default) or `image` (the SHADE image built from the site's checkout).
+    #[serde(default, skip_serializing_if = "is_dev")]
+    pub mode: Mode,
+}
+
+fn is_dev(mode: &Mode) -> bool {
+    *mode == Mode::Dev
+}
+
+/// How a site runs: from its git checkout in dev mode (the default: the watcher restarts the API on a change, dev
+/// modules load), or from the SHADE image built from that checkout (one container, the API serves the built
+/// admin, the development-only variables are refused as in production).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Dev,
+    Image,
+}
+
+impl Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Dev => "dev",
+            Mode::Image => "image",
+        }
+    }
+
+    pub fn parse(name: &str) -> Result<Mode> {
+        match name {
+            "dev" => Ok(Mode::Dev),
+            "image" => Ok(Mode::Image),
+            _ => Err(Error::new(format!("\"{name}\" is not a mode; there are dev and image"))),
+        }
+    }
 }
 
 /// A service a site can have beside its own processes, each a container of the site's.
@@ -177,6 +212,7 @@ impl Registry {
             services: Vec::new(),
             cloned: false,
             release: false,
+            mode: Mode::Dev,
         });
         Ok(self.sites.last().expect("just pushed"))
     }
@@ -228,6 +264,17 @@ impl Registry {
             services.push(service);
             services.sort();
         }
+        Ok(&self.sites[index])
+    }
+
+    /// Switches how a site runs (dev or image); switching it to what it already is changes nothing.
+    pub fn set_mode(&mut self, name: &str, mode: Mode) -> Result<&Site> {
+        let index = self
+            .sites
+            .iter()
+            .position(|site| site.name == name)
+            .ok_or_else(|| Error::new(format!("No site is called \"{name}\"")))?;
+        self.sites[index].mode = mode;
         Ok(&self.sites[index])
     }
 

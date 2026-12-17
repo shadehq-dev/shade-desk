@@ -143,6 +143,7 @@ fn a_workspace_has_its_shortcuts() {
         services: Vec::new(),
         cloned: false,
         release: false,
+        mode: desk_core::registry::Mode::Dev,
     };
     let found = listing(&site, "", false).unwrap();
     let shortcuts: Vec<(&str, &str)> = found

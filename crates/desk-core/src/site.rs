@@ -222,6 +222,8 @@ pub struct Values {
     pub site: Site,
     pub ports: Ports,
     pub shade_dir: PathBuf,
+    /// Desk's data folder, for the image container's mounts (`crate::image`).
+    home: Home,
     /// The database as the running role, which owns nothing (SHADE's `DATABASE_URL`).
     pub database_url: String,
     /// The database as its owner, for the migrations (`DATABASE_OWNER_URL`).
@@ -250,6 +252,7 @@ impl Values {
         Ok(Values {
             ports: Ports::of(site),
             shade_dir: site.kind.shade_dir(&site.folder),
+            home: home.clone(),
             database_url: postgres.role_url(&app_role(&database)?, &database, &passwords.app),
             database_owner_url: postgres.url(&database, &passwords.owner),
             database_backup_url: postgres.role_url(&backup_role(&database)?, &database, &passwords.backup),
@@ -304,6 +307,28 @@ impl Values {
             env.push(("APP_SECRET_PREVIOUS".to_string(), previous.clone()));
         }
         env.extend(self.services_env.iter().cloned());
+        env
+    }
+
+    /// The environment of the site's image container (`crate::image::spec`): SHADE's values, with Desk's own
+    /// addresses as the host's address from inside a container (`host.docker.internal`), Desk's data paths as the
+    /// image's `/app/data` (mounted from the site's folder), and no dev modules — an image refuses them, and would
+    /// not start with them set. The container listens on its published port on all interfaces.
+    pub fn container_env(&self) -> Vec<(String, String)> {
+        let mut env = self.shade_env();
+        for (name, value) in env.iter_mut() {
+            match name.as_str() {
+                "DATABASE_URL" | "DATABASE_OWNER_URL" | "DATABASE_BACKUP_URL" | "REDIS_URL" => {
+                    *value = value.replace("127.0.0.1", "host.docker.internal")
+                }
+                "MODULE_PACKAGES_DIR" => *value = "/app/data/module-packages".to_string(),
+                "STORAGE_LOCAL_ROOT" => *value = "/app/data/uploads".to_string(),
+                "SHADE_DEV_MODULES" => *value = String::new(),
+                _ => {}
+            }
+        }
+        env.push(("PORT".to_string(), self.ports.api.to_string()));
+        env.push(("HOST".to_string(), "0.0.0.0".to_string()));
         env
     }
 
@@ -411,7 +436,15 @@ impl Values {
             ),
             ("SHADE_USER_URL".into(), admin_url(&self.site.name)),
             ("SHADE_MEDIA_BASE_URL".into(), String::new()),
-            ("SHADE_DEV_MODULES".into(), self.dev_modules.clone()),
+            // An image-mode site's API refuses dev modules, so its frontend loads none either.
+            (
+                "SHADE_DEV_MODULES".into(),
+                if self.site.mode == crate::registry::Mode::Image {
+                    String::new()
+                } else {
+                    self.dev_modules.clone()
+                },
+            ),
             // Astro's starter: its links' address, instead of asking SHADE for its Site URL.
             ("SITE_URL".into(), frontend_url(&self.site.name)),
         ];
@@ -420,8 +453,13 @@ impl Values {
         Ok(Some(self.spec("site", "node", args, dir, env)))
     }
 
-    /// SHADE's console command `name` (`apps/api/src/console/<name>.ts`), with SHADE's environment.
-    fn console(&self, name: &str) -> Result<Command> {
+    /// SHADE's console command `name` (`apps/api/src/console/<name>.ts`), with SHADE's environment. On an
+    /// image-mode site it is the image's own `console/<name>.mjs`, run as a one-shot container
+    /// (`crate::image::console`); `mounts` are host files the command reads or writes (an export's, an import's).
+    fn console_with(&self, name: &str, mounts: &[PathBuf]) -> Result<Command> {
+        if self.site.mode == crate::registry::Mode::Image {
+            return crate::image::console(&self.home, self, name, mounts);
+        }
         let api = self.shade_dir.join("apps/api");
         let script = format!("src/console/{name}.ts");
         if !api.join(&script).is_file() {
@@ -433,6 +471,10 @@ impl Values {
         let mut command = quiet("node");
         command.arg(script).current_dir(api).envs(self.shade_env());
         Ok(command)
+    }
+
+    fn console(&self, name: &str) -> Result<Command> {
+        self.console_with(name, &[])
     }
 
     /// Runs a step; what it said goes to the site's `setup.log`, and its stdout comes back.
@@ -452,7 +494,7 @@ impl Values {
     /// Writes a content export (never people or secrets) to `file` with SHADE's `export --content --out`, and returns
     /// what it said. Blocking.
     pub fn export_content(&self, file: &Path) -> Result<String> {
-        let mut command = self.console("export")?;
+        let mut command = self.console_with("export", &[file.to_path_buf()])?;
         command.args(["--content", "--out"]).arg(file);
         self.run_step("the content export (export --content)", &mut command, None)
     }
@@ -741,7 +783,7 @@ impl Values {
     /// Loads a content export with SHADE's `import --content` into the site, which must be empty; returns what it said.
     /// Blocking.
     pub fn import(&self, file: &Path) -> Result<String> {
-        let mut command = self.console("import")?;
+        let mut command = self.console_with("import", &[file.to_path_buf()])?;
         command.arg("--content").arg(file);
         self.run_step("the exported content (import --content)", &mut command, None)
     }
@@ -1215,6 +1257,8 @@ pub fn remove_data(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valke
     if site.release {
         set_release_marker(site, false)?;
     }
+    // An image-mode site's container and image go too.
+    crate::image::remove(home, site)?;
     remove_env_block(site)
 }
 
