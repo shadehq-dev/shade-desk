@@ -168,7 +168,7 @@ async function copyToken(): Promise<void> {
       </h2>
       <div class="flex flex-wrap gap-2">
         <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-activity" :label="t('pages.site.console.status')" :loading="busy === 'status'" :disabled="!ready || busy !== null" @click="show('status')" />
-        <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-stethoscope" :label="t('pages.site.console.doctor')" :loading="busy === 'doctor'" :disabled="!ready || busy !== null" @click="show('doctor')" />
+        <!-- doctor is the Health section above (run again each start, with Run again): not repeated in the answers. -->
         <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-database-zap" :label="t('pages.site.console.migrate')" :loading="busy === 'migrate'" :disabled="busy !== null" @click="migrate" />
         <UButton size="sm" color="error" variant="outline" icon="i-lucide-key-round" :label="t('pages.site.console.rotate')" :loading="busy === 'rotate-secrets'" :disabled="busy !== null" @click="rotate" />
       </div>

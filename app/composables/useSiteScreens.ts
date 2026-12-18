@@ -3,10 +3,11 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 /*
  * A site's screens as tabs (the site screen's bar and the command palette share this): overview, logs, files, .env,
  * database, snapshots, modules, services, console, tests, queue, and mail and bucket when those services are on.
- * A site in the production profile shows only what runs and observes it: the checkout's screens (files, .env,
- * modules) and the tests are development-only and left out.
+ * A site in the production profile shows only what runs and observes it: the checkout's screens (files, modules)
+ * and the tests are development-only and left out. The .env stays: a production instance needs its environment
+ * (SHADE_TRUSTED_MODULE_KEYS, say), which Desk passes to the container.
  */
-const DEV_ONLY_TABS = ['files', 'env', 'modules', 'tests'] as const
+const DEV_ONLY_TABS = ['files', 'modules', 'tests'] as const
 
 export function siteScreens(name: string, services: string[], mode = 'dev'): NavigationMenuItem[] {
   const screens: [tab: string | null, item: NavigationMenuItem][] = [

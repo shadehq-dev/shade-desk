@@ -6,7 +6,6 @@
   "commands": "Commands",
   "commandsHint": "SHADE's own console commands, each answering in JSON. Apply migrations takes a snapshot first; rotating the secrets stops and starts the site.",
   "status": "Status",
-  "doctor": "Doctor",
   "migrate": "Apply migrations",
   "rotate": "Rotate secrets",
   "failed": "{command} could not run",

@@ -3,6 +3,15 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## Unreleased
+
+- A production-profile site keeps its **.env** screen (the checkout's files, modules and tests still redirect to the
+  overview): an image-run site's container has no .env file to read, so the site's own variables —
+  `SHADE_TRUSTED_MODULE_KEYS`, say — are now passed to the container as environment, Desk's values winning where both
+  set a name, exactly as a dev process reads them.
+- The Console's commands no longer list doctor beside the Health section (it repeated the same checks in the answers;
+  Health with Run again is the one place).
+
 ## 0.1.14 (18 December 2026)
 
 - A site in the production profile no longer reaches the checkout's screens at all: files, .env, modules and tests
