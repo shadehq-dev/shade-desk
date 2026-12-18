@@ -2,25 +2,38 @@
 import type { Git, Site } from '~/bindings'
 
 // Where a site's checkout stands in git, read when the overview opens and on asking: its branch and commit, how far
-// ahead of and behind its upstream, what is not committed, and the submodules not checked out as pinned.
+// ahead of and behind its upstream, what is not committed, and the submodules not checked out as pinned. Asking
+// fetches the remotes first, so the ahead and behind are against the remote now; without a network the last fetch's
+// state is read and the fetch's error shown.
 const props = defineProps<{ site: Site }>()
 const git = ref<Git | null>(null)
 const problem = ref<string | null>(null)
 const reading = ref(false)
 
-async function load(): Promise<void> {
+async function load(fetch = false): Promise<void> {
   reading.value = true
   try {
-    git.value = await desk.git(props.site.name)
+    git.value = fetch ? await desk.fetchGit(props.site.name) : await desk.git(props.site.name)
     problem.value = null
   } catch (error) {
-    git.value = null
-    problem.value = failure(error)
+    if (!fetch) {
+      git.value = null
+      problem.value = failure(error)
+    } else {
+      // The fetch needs the remote; the status read does not.
+      try {
+        git.value = await desk.git(props.site.name)
+        problem.value = failure(error)
+      } catch (readError) {
+        git.value = null
+        problem.value = failure(readError)
+      }
+    }
   } finally {
     reading.value = false
   }
 }
-watch(() => props.site.name, load, { immediate: true })
+watch(() => props.site.name, () => load(), { immediate: true })
 </script>
 
 <template>
@@ -36,7 +49,7 @@ watch(() => props.site.name, load, { immediate: true })
         icon="i-lucide-refresh-cw"
         :aria-label="t('SiteGit.refresh')"
         :loading="reading"
-        @click="load"
+        @click="load(true)"
       />
     </div>
     <p v-if="problem" class="text-ui text-muted">

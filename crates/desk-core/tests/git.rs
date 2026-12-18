@@ -1,6 +1,6 @@
 mod fixtures;
 
-use desk_core::git::{parse_status, parse_submodules, status};
+use desk_core::git::{fetch, parse_status, parse_submodules, status};
 use fixtures::TempDir;
 
 fn git(dir: &std::path::Path, args: &[&str]) {
@@ -111,4 +111,33 @@ fn reads_a_real_checkout_and_refuses_a_folder_without_git() {
 
     let plain = TempDir::new();
     assert!(status(plain.path()).unwrap_err().0.contains("is not a git checkout"));
+}
+
+#[test]
+fn a_fetch_brings_the_remotes_new_commits_into_the_behind_count() {
+    let dir = TempDir::new();
+    let root = dir.path();
+    // A local bare repo as the remote: no network needed.
+    git(root, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    git(root, &["clone", "-q", "origin.git", "site"]);
+    let site = root.join("site");
+    fixtures::write(&site, "a.ts", "one");
+    git(&site, &["add", "a.ts"]);
+    git(&site, &["commit", "-q", "-m", "first"]);
+    git(&site, &["push", "-q", "origin", "main"]);
+    // Another clone makes a commit on the remote the site does not have yet.
+    git(root, &["clone", "-q", "origin.git", "other"]);
+    let other = root.join("other");
+    fixtures::write(&other, "b.ts", "two");
+    git(&other, &["add", "b.ts"]);
+    git(&other, &["commit", "-q", "-m", "second"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+
+    // Without a fetch, the ahead and behind are against the last fetch (here: the clone), so nothing behind yet.
+    let before = status(&site).unwrap();
+    assert_eq!((before.ahead, before.behind), (0, 0));
+    fetch(&site).unwrap();
+    let after = status(&site).unwrap();
+    assert_eq!((after.ahead, after.behind), (0, 1));
+    assert_eq!(after.upstream.as_deref(), Some("origin/main"));
 }

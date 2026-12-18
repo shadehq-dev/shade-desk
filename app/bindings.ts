@@ -129,6 +129,11 @@ export const commands = {
 	 *  as pinned.
 	 */
 	git: (site: string) => __TAURI_INVOKE<Git>("git", { site }),
+	/**
+	 *  Fetches the site's remotes first, then where its checkout stands: the ahead and behind against the remote
+	 *  now, not at the last fetch by something else.
+	 */
+	fetchGit: (site: string) => __TAURI_INVOKE<Git>("fetch_git", { site }),
 	/**  Opens a file of a site's folder in an editor of `editors`, at a line when one is given; a folder as a project. */
 	openFile: (site: string, path: string, editor: string, line: number | null) => __TAURI_INVOKE<null>("open_file", { site, path, editor, line }),
 	/**  Shows a file or folder of a site's folder in the file manager. */

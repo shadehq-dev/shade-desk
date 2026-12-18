@@ -1,6 +1,6 @@
 {
   "title": "Git",
-  "refresh": "Read git again",
+  "refresh": "Fetch the remotes and read git again",
   "detached": "No branch (a detached commit)",
   "ahead": { "one": "{count} ahead", "other": "{count} ahead" },
   "behind": { "one": "{count} behind", "other": "{count} behind" },

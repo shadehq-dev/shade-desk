@@ -171,8 +171,13 @@ enum Command {
         all: bool,
     },
     /// Where a site's checkout stands in git: its branch, ahead and behind, what is not committed, and the submodules
-    /// whose checkout is not the commit pinned.
-    Git { site: String },
+    /// whose checkout is not the commit pinned. With --fetch, the remotes are fetched first, so ahead and behind are
+    /// against the remote now (the fetch updates the remote-tracking refs only, never the folder or branch).
+    Git {
+        site: String,
+        #[arg(long)]
+        fetch: bool,
+    },
     /// One of SHADE's console commands on a site, with --json where it has it: status, doctor, migrate (after a
     /// snapshot), create-member, create-token or rotate-secrets (a new APP_SECRET, everything sealed again with it).
     /// With --password-stdin, create-member's password is read from the first line of stdin.
@@ -634,8 +639,13 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             let value = client::call(&home, Method::POST, &format!("/sites/{site}/files"), Some(&body)).await?;
             print_listing(&serde_json::from_value(value)?);
         }
-        Command::Git { site } => {
-            let value = client::call(&home, Method::GET, &format!("/sites/{site}/git"), None).await?;
+        Command::Git { site, fetch } => {
+            let (method, path) = if fetch {
+                (Method::POST, format!("/sites/{site}/git/fetch"))
+            } else {
+                (Method::GET, format!("/sites/{site}/git"))
+            };
+            let value = client::call(&home, method, &path, None).await?;
             print_git(&serde_json::from_value(value)?);
         }
         Command::Console { site, command, args } => return console_command(&home, &site, command, args).await,
@@ -924,10 +934,11 @@ async fn doctor_command(home: &Home, dev_check: Option<String>, dev_doctor: Opti
     let registry = desk_core::registry::Registry::load(&home.sites_file())?;
     for site in &sites {
         checks.extend(doctor::site(home, site).await);
-        // A workspace's own development ports: a `pnpm dev` beside Desk (or orphaned) holds one of them.
-        if let Ok(registered) = registry.get(&site.name)
-            && registered.kind == desk_core::layout::Kind::Workspace
-        {
+    }
+    // A workspace's own development ports, whether or not the daemon runs: a `pnpm dev` beside Desk (or orphaned
+    // by a crash) holds one of them, and `doctor --dev-check` needs 3000 and 4000 free.
+    for registered in &registry.sites {
+        if registered.kind == desk_core::layout::Kind::Workspace {
             checks.extend(doctor::dev_servers(registered));
         }
     }
