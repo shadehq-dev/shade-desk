@@ -1,27 +1,18 @@
 <script setup lang="ts">
 import type { ConsoleAnswer, Site } from '~/bindings'
 
-// SHADE's console on a site: Health (doctor's checks, run again each time the site starts, with Apply migrations beside
-// a failed migrations check), then its commands as buttons and two small forms, each answer shown readably below. A
-// token made here is taken out of the answer and shown once, never kept.
+// SHADE's console on a site: its commands as buttons (doctor is the health checks) and two small forms, each answer
+// shown readably in the scrollback below, like status and the rest. A token made here is taken out of the answer
+// and shown once, never kept.
 const props = defineProps<{ site: Site }>()
 const toast = useToast()
 const dialog = useDialog()
 
 const busy = ref<string | null>(null)
-const health = ref<ConsoleAnswer | null>(null)
-const healthFailed = ref<string | null>(null)
 const answers = ref<ConsoleAnswer[]>([])
 const SCROLLBACK = 20
 const token = ref<string | null>(null)
 const ready = computed(() => props.site.state === 'running')
-
-interface Check { name: string, status: string }
-const migrationsFailed = computed(() => {
-  if (!health.value?.json) return false
-  const checks = (JSON.parse(health.value.json) as { checks?: Check[] }).checks ?? []
-  return checks.some(check => check.name === 'migrations' && check.status === 'failed')
-})
 
 async function run(command: string, args: string[] = [], input: string | null = null, typed = ''): Promise<ConsoleAnswer | null> {
   busy.value = command
@@ -34,23 +25,6 @@ async function run(command: string, args: string[] = [], input: string | null = 
     busy.value = null
   }
 }
-
-async function checkHealth(): Promise<void> {
-  if (!ready.value) return
-  healthFailed.value = null
-  busy.value = 'doctor'
-  try {
-    health.value = await desk.console(props.site.name, 'doctor', [], null, '')
-  } catch (error) {
-    healthFailed.value = failure(error)
-  } finally {
-    busy.value = null
-  }
-}
-onMounted(checkHealth)
-watch(() => props.site.state, (state, before) => {
-  if (state === 'running' && before !== 'running') void checkHealth()
-})
 
 async function show(command: string, args: string[] = [], input: string | null = null, typed = ''): Promise<boolean> {
   const said = await run(command, args, input, typed)
@@ -67,7 +41,7 @@ async function migrate(): Promise<void> {
     confirm: t('pages.site.console.migrateConfirm')
   })
   if (!yes) return
-  if (await show('migrate')) await checkHealth()
+  await show('migrate')
 }
 
 async function rotate(): Promise<void> {
@@ -127,48 +101,13 @@ async function copyToken(): Promise<void> {
       {{ t('pages.site.console.notRunning') }}
     </p>
 
-    <section class="grid grid-cols-1 gap-3" aria-labelledby="console-health">
-      <div class="flex flex-wrap items-center gap-2">
-        <h2 id="console-health" class="text-sm font-semibold text-highlighted">
-          {{ t('pages.site.console.health') }}
-        </h2>
-        <UButton
-          v-if="migrationsFailed"
-          size="sm"
-          icon="i-lucide-database-zap"
-          :label="t('pages.site.console.migrate')"
-          :loading="busy === 'migrate'"
-          :disabled="!ready || busy !== null"
-          @click="migrate"
-        />
-        <UButton
-          class="ms-auto"
-          size="sm"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-refresh-cw"
-          :label="t('pages.site.console.runAgain')"
-          :loading="busy === 'doctor'"
-          :disabled="!ready || busy !== null"
-          @click="checkHealth"
-        />
-      </div>
-      <p v-if="healthFailed" class="text-ui text-error">
-        {{ healthFailed }}
-      </p>
-      <ConsoleResult v-else-if="health" :answer="health" />
-      <p v-else-if="ready" class="text-ui text-muted">
-        {{ t('pages.site.console.checking') }}
-      </p>
-    </section>
-
     <section class="grid grid-cols-1 gap-3" aria-labelledby="console-commands">
       <h2 id="console-commands" class="text-sm font-semibold text-highlighted">
         {{ t('pages.site.console.commands') }}
       </h2>
       <div class="flex flex-wrap gap-2">
         <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-activity" :label="t('pages.site.console.status')" :loading="busy === 'status'" :disabled="!ready || busy !== null" @click="show('status')" />
-        <!-- doctor is the Health section above (run again each start, with Run again): not repeated in the answers. -->
+        <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-stethoscope" :label="t('pages.site.console.doctor')" :loading="busy === 'doctor'" :disabled="!ready || busy !== null" @click="show('doctor')" />
         <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-database-zap" :label="t('pages.site.console.migrate')" :loading="busy === 'migrate'" :disabled="busy !== null" @click="migrate" />
         <UButton size="sm" color="error" variant="outline" icon="i-lucide-key-round" :label="t('pages.site.console.rotate')" :loading="busy === 'rotate-secrets'" :disabled="busy !== null" @click="rotate" />
       </div>

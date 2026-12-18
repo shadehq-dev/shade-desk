@@ -9,8 +9,8 @@ the app are released together.
   overview): an image-run site's container has no .env file to read, so the site's own variables —
   `SHADE_TRUSTED_MODULE_KEYS`, say — are now passed to the container as environment, Desk's values winning where both
   set a name, exactly as a dev process reads them.
-- The Console's commands no longer list doctor beside the Health section (it repeated the same checks in the answers;
-  Health with Run again is the one place).
+- The Console has no separate Health section anymore: doctor is one of the commands, like status, and answers in
+  the scrollback like the rest (the automatic health check at the top repeated it).
 
 ## 0.1.14 (18 December 2026)
 
