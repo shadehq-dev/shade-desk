@@ -3,7 +3,7 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
-## Unreleased
+## 0.1.15 (18 December 2026)
 
 - A production-profile site keeps its **.env** screen (the checkout's files, modules and tests still redirect to the
   overview): an image-run site's container has no .env file to read, so the site's own variables —
