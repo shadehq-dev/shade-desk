@@ -329,6 +329,16 @@ impl Values {
         }
         env.push(("PORT".to_string(), self.ports.api.to_string()));
         env.push(("HOST".to_string(), "0.0.0.0".to_string()));
+        // The container has no .env file to read, so the site's own variables (SHADE_TRUSTED_MODULE_KEYS, say)
+        // go in as environment, as a dev process reads them from the file: Desk's values win, as process
+        // environment wins over .env there.
+        if let Ok(text) = std::fs::read_to_string(env_path(&self.site)) {
+            for (name, value) in crate::env_editor::values(&text) {
+                if !env.iter().any(|(set, _)| *set == name) {
+                    env.push((name, value));
+                }
+            }
+        }
         env
     }
 

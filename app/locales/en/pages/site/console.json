@@ -1,10 +1,7 @@
 {
   "notRunning": "Most commands need the site running: start it first. Apply migrations and Rotate secrets work while it is stopped.",
-  "health": "Health",
-  "runAgain": "Run again",
-  "checking": "Asking SHADE's doctor…",
   "commands": "Commands",
-  "commandsHint": "SHADE's own console commands, each answering in JSON. Apply migrations takes a snapshot first; rotating the secrets stops and starts the site.",
+  "commandsHint": "SHADE's own console commands, each answering in JSON: doctor is the health checks. Apply migrations takes a snapshot first; rotating the secrets stops and starts the site.",
   "status": "Status",
   "doctor": "Doctor",
   "migrate": "Apply migrations",

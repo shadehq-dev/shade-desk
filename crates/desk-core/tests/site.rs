@@ -250,6 +250,33 @@ fn the_image_containers_environment_uses_the_hosts_address_and_the_images_data_p
 }
 
 #[test]
+fn the_containers_environment_also_carries_the_sites_own_env_file() {
+    let dir = TempDir::new();
+    let (home, site) = workspace_site(dir.path());
+    let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
+    let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
+    let mut stored = Stored::load(&home, &site.name).unwrap();
+    let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
+    let get =
+        |env: &[(String, String)], name: &str| env.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+    // Without a .env, the container gets Desk's values only.
+    let env = values.container_env();
+    assert_eq!(get(&env, "SHADE_TRUSTED_MODULE_KEYS").as_deref(), None);
+
+    // With one, its variables go to the container too (a production instance needs them, e.g.
+    // SHADE_TRUSTED_MODULE_KEYS), and Desk's own value wins where both set a name.
+    fixtures::write(
+        &site.folder,
+        "shade/.env",
+        "SHADE_TRUSTED_MODULE_KEYS=key-1,key-2\nSHADE_LOG_FORMAT=json\n",
+    );
+    let env = values.container_env();
+    assert_eq!(get(&env, "SHADE_TRUSTED_MODULE_KEYS").as_deref(), Some("key-1,key-2"));
+    // Desk sets SHADE_LOG_FORMAT itself; its value wins over the file's, as process environment wins over .env.
+    assert_eq!(get(&env, "SHADE_LOG_FORMAT").as_deref(), Some("text"));
+}
+
+#[test]
 fn release_mode_writes_the_marker_into_apps_api_and_disables_the_admins_devtools() {
     let dir = TempDir::new();
     let (home, mut site) = workspace_site(dir.path());

@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 
-// A site's own screen: its state and buttons above its screens (overview, logs, database, snapshots, services, console, queue, and mail and bucket when those are on — a site in the
-// production profile also has no files, .env, modules or tests screen), or that no site has that name.
+// A site's own screen: its state and buttons above its screens (overview, logs, .env, database, snapshots, services, console, queue, and mail and bucket when those are on — a
+// site in the production profile also has no files, modules or tests screen), or that no site has that name.
 const route = useRoute()
 const name = computed(() => String(route.params.name))
 const { live, site } = useLive()
 const current = computed(() => site(name.value))
 const { remember } = useSiteTabs()
-// The checkout's screens (files, .env, modules, tests) do not exist for a site in the production profile: they
-// redirect to its overview.
-const DEV_ONLY_SCREENS = ['files', 'env', 'modules', 'tests']
+// The checkout's screens (files, modules, tests) do not exist for a site in the production profile: they redirect
+// to its overview. The .env stays: a production instance needs its environment.
+const DEV_ONLY_SCREENS = ['files', 'modules', 'tests']
 watch(() => route.path, () => {
   if (!name.value) return
   const tab = route.path.split('/')[3] ?? null
