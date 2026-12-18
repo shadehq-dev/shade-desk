@@ -197,7 +197,7 @@ fn exclude(folder: &Path) -> Result<()> {
         text.push('\n');
     }
     if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
+        std::fs::create_dir_all(dir).context(format!("making {}", dir.display()))?;
     }
     std::fs::write(&file, text).context(format!("writing {}", file.display()))
 }
@@ -266,18 +266,19 @@ pub fn remove(site: &Site, others: &[Site]) -> Result<()> {
     {
         let empty = servers.is_empty() && json.as_object().is_some_and(|object| object.len() == 1);
         if empty {
-            std::fs::remove_file(&path)?;
+            std::fs::remove_file(&path).context(format!("removing {}", path.display()))?;
         } else {
-            std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&json)?))?;
+            std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&json)?))
+                .context(format!("writing {}", path.display()))?;
         }
     }
     let path = instructions(site);
     if let Some(old) = read(&path)? {
         let rest = without_section(&old);
         if rest.trim().is_empty() {
-            std::fs::remove_file(&path)?;
+            std::fs::remove_file(&path).context(format!("removing {}", path.display()))?;
         } else if rest != old {
-            std::fs::write(&path, rest)?;
+            std::fs::write(&path, rest).context(format!("writing {}", path.display()))?;
         }
     }
     Ok(())

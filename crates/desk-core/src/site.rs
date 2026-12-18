@@ -535,10 +535,10 @@ impl Values {
     /// Adds a step and what it said to the site's `setup.log`.
     fn log_step(&self, what: &str, said: &str) -> Result<()> {
         let log = self.logs.join("setup.log");
-        std::fs::create_dir_all(&self.logs)?;
+        std::fs::create_dir_all(&self.logs).context(format!("making {}", self.logs.display()))?;
         let mut text = std::fs::read_to_string(&log).unwrap_or_default();
         text.push_str(&format!("[shade-desk] {what}\n{said}\n"));
-        std::fs::write(log, text)?;
+        std::fs::write(&log, text).context(format!("writing {}", log.display()))?;
         Ok(())
     }
 
@@ -1245,9 +1245,9 @@ pub fn remove_env_block(site: &Site) -> Result<()> {
     };
     let rest = env_file::without_block(&existing);
     if rest.trim().is_empty() {
-        std::fs::remove_file(&path)?;
+        std::fs::remove_file(&path).context(format!("removing {}", path.display()))?;
     } else if rest != existing {
-        std::fs::write(&path, rest)?;
+        std::fs::write(&path, rest).context(format!("writing {}", path.display()))?;
     }
     Ok(())
 }
