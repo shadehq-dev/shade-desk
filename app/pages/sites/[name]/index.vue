@@ -28,6 +28,35 @@ const columns: TableColumn<Process>[] = [
   { accessorKey: 'pid', header: t('pages.site.overview.pid') }
 ]
 const failed = computed(() => props.site.state === 'failed')
+
+// The admin password, from Desk's block in the site's .env: in the production profile there is no .env screen, so
+// the overview reveals it itself, hidden again after a few seconds like any secret.
+const adminPassword = ref<string | null>(null)
+let adminTimer: ReturnType<typeof setTimeout> | undefined
+const SHOWN_FOR = 8000
+async function showAdmin(): Promise<void> {
+  if (adminPassword.value !== null) {
+    adminPassword.value = null
+    clearTimeout(adminTimer)
+    return
+  }
+  try {
+    adminPassword.value = await desk.adminPassword(props.site.name)
+    clearTimeout(adminTimer)
+    adminTimer = setTimeout(() => { adminPassword.value = null }, SHOWN_FOR)
+  } catch (error) {
+    useToast().add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.overview.passwordFailed'), description: failure(error) })
+  }
+}
+async function copyAdmin(): Promise<void> {
+  try {
+    const password = adminPassword.value ?? await desk.adminPassword(props.site.name)
+    await navigator.clipboard.writeText(password)
+    useToast().add({ color: 'success', icon: 'i-lucide-clipboard-check', title: t('pages.site.overview.passwordCopied') })
+  } catch (error) {
+    useToast().add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('pages.site.overview.passwordFailed'), description: failure(error) })
+  }
+}
 </script>
 
 <template>
@@ -71,7 +100,12 @@ const failed = computed(() => props.site.state === 'failed')
         <dt class="text-muted">
           {{ t('pages.site.overview.password') }}
         </dt>
-        <dd class="text-ui text-default">
+        <dd v-if="site.mode === 'production'" class="flex flex-wrap items-center gap-2 text-ui text-default">
+          <span v-if="adminPassword !== null" class="font-mono text-xs">{{ adminPassword }}</span>
+          <UButton size="xs" color="neutral" variant="outline" :icon="adminPassword !== null ? 'i-lucide-eye-off' : 'i-lucide-eye'" :label="adminPassword !== null ? t('pages.site.overview.hidePassword') : t('pages.site.overview.showPassword')" @click="showAdmin" />
+          <UButton v-if="adminPassword !== null" size="xs" color="neutral" variant="outline" icon="i-lucide-clipboard" :aria-label="t('pages.site.overview.passwordCopied')" @click="copyAdmin" />
+        </dd>
+        <dd v-else class="text-ui text-default">
           {{ t('pages.site.overview.passwordHint') }}
           <ULink :to="`/sites/${site.name}/env`" class="underline">
             {{ t('pages.site.overview.envTab') }}

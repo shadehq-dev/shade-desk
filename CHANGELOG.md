@@ -3,6 +3,15 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## Unreleased
+
+- A site in the production profile no longer reaches the checkout's screens at all: files, .env, modules and tests
+  redirect to its overview (the tabs were already hidden), so the .env screen's error on an image-run site and the
+  repo copy in Files are gone. The overview's sign-in password now has its own show-and-copy reveal there, instead of
+  a link to the .env tab.
+- `env --check` on an image-run site could not read its scratch file (the one-shot container did not mount it);
+  fixed, so the agent's `site_env` check answer works in the production profile too.
+
 ## 0.1.13 (18 December 2026)
 
 - A new site runs in the **production profile** by default (`shade-desk mode <site> production|dev` switches): the
