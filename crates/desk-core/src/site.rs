@@ -436,10 +436,10 @@ impl Values {
             ),
             ("SHADE_USER_URL".into(), admin_url(&self.site.name)),
             ("SHADE_MEDIA_BASE_URL".into(), String::new()),
-            // An image-mode site's API refuses dev modules, so its frontend loads none either.
+            // An image-run site's API refuses dev modules, so its frontend loads none either.
             (
                 "SHADE_DEV_MODULES".into(),
-                if self.site.mode == crate::registry::Mode::Image {
+                if self.site.mode.runs_image() {
                     String::new()
                 } else {
                     self.dev_modules.clone()
@@ -454,10 +454,10 @@ impl Values {
     }
 
     /// SHADE's console command `name` (`apps/api/src/console/<name>.ts`), with SHADE's environment. On an
-    /// image-mode site it is the image's own `console/<name>.mjs`, run as a one-shot container
+    /// image-run site it is the image's own `console/<name>.mjs`, run as a one-shot container
     /// (`crate::image::console`); `mounts` are host files the command reads or writes (an export's, an import's).
     fn console_with(&self, name: &str, mounts: &[PathBuf]) -> Result<Command> {
-        if self.site.mode == crate::registry::Mode::Image {
+        if self.site.mode.runs_image() {
             return crate::image::console(&self.home, self, name, mounts);
         }
         let api = self.shade_dir.join("apps/api");
@@ -1254,10 +1254,10 @@ pub fn remove_data(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valke
             std::fs::remove_dir_all(&dir).context(format!("removing {}", dir.display()))?;
         }
     }
-    if site.release {
+    if site.release_effective() {
         set_release_marker(site, false)?;
     }
-    // An image-mode site's container and image go too.
+    // An image-run site's container and image go too.
     crate::image::remove(home, site)?;
     remove_env_block(site)
 }

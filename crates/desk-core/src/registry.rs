@@ -25,10 +25,10 @@ pub struct Site {
     pub cloned: bool,
     /// Release mode: the site's `apps/api` carries the `release-build.json` marker a SHADE image has, so the API
     /// refuses the development-only variables (`SHADE_DEV_MODULES`, `SHADE_TEST_ENTITIES`), and the admin starts
-    /// with Nuxt DevTools disabled.
+    /// with Nuxt DevTools disabled. Always on in production mode.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub release: bool,
-    /// How the site runs: `dev` (the default) or `image` (the SHADE image built from the site's checkout).
+    /// How the site runs: `production` (the default for a new site) or `dev`.
     #[serde(default, skip_serializing_if = "is_dev")]
     pub mode: Mode,
 }
@@ -37,15 +37,17 @@ fn is_dev(mode: &Mode) -> bool {
     *mode == Mode::Dev
 }
 
-/// How a site runs: from its git checkout in dev mode (the default: the watcher restarts the API on a change, dev
-/// modules load), or from the SHADE image built from that checkout (one container, the API serves the built
-/// admin, the development-only variables are refused as in production).
+/// How a site runs: `production` (the default for a new site: the SHADE image built from the site's checkout, one
+/// container serving the built admin, with release mode on, so the development-only variables are refused exactly
+/// as in production), `image` (the same container without the release marker's guarantees on a checkout) or `dev`
+/// (from its git checkout: the watcher restarts the API on a change, dev modules load).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     #[default]
     Dev,
     Image,
+    Production,
 }
 
 impl Mode {
@@ -53,6 +55,7 @@ impl Mode {
         match self {
             Mode::Dev => "dev",
             Mode::Image => "image",
+            Mode::Production => "production",
         }
     }
 
@@ -60,8 +63,22 @@ impl Mode {
         match name {
             "dev" => Ok(Mode::Dev),
             "image" => Ok(Mode::Image),
-            _ => Err(Error::new(format!("\"{name}\" is not a mode; there are dev and image"))),
+            "production" => Ok(Mode::Production),
+            _ => Err(Error::new(format!(
+                "\"{name}\" is not a mode; there are production, image and dev"
+            ))),
         }
+    }
+
+    /// Whether the site runs from the SHADE image built from its checkout (one container, the API serving the
+    /// built admin), in production or image mode.
+    pub fn runs_image(self) -> bool {
+        matches!(self, Mode::Image | Mode::Production)
+    }
+
+    /// Whether the site runs in the production profile.
+    pub fn is_production(self) -> bool {
+        matches!(self, Mode::Production)
     }
 }
 
@@ -104,6 +121,12 @@ impl Site {
     /// The site's first port: its API's.
     pub fn first_port(&self) -> u16 {
         ports::block(self.slot)
+    }
+
+    /// Whether the release-build marker belongs in the site's `apps/api`: release mode, or the production profile
+    /// (which is always release mode).
+    pub fn release_effective(&self) -> bool {
+        self.release || self.mode.is_production()
     }
 }
 
@@ -211,8 +234,10 @@ impl Registry {
             modules: Vec::new(),
             services: Vec::new(),
             cloned: false,
-            release: false,
-            mode: Mode::Dev,
+            // New sites run in the production profile by default (release mode on); a site registered before it
+            // existed keeps dev.
+            release: true,
+            mode: Mode::Production,
         });
         Ok(self.sites.last().expect("just pushed"))
     }
@@ -267,24 +292,38 @@ impl Registry {
         Ok(&self.sites[index])
     }
 
-    /// Switches how a site runs (dev or image); switching it to what it already is changes nothing.
+    /// Switches how a site runs (production, image or dev); switching it to what it already is changes nothing.
+    /// Production mode is release mode too: switching to it switches release on, switching away from it switches
+    /// release off again (it was on because of production); a site leaving image mode keeps its release flag.
     pub fn set_mode(&mut self, name: &str, mode: Mode) -> Result<&Site> {
         let index = self
             .sites
             .iter()
             .position(|site| site.name == name)
             .ok_or_else(|| Error::new(format!("No site is called \"{name}\"")))?;
+        if self.sites[index].mode.is_production() && !mode.is_production() {
+            self.sites[index].release = false;
+        }
         self.sites[index].mode = mode;
+        if mode.is_production() {
+            self.sites[index].release = true;
+        }
         Ok(&self.sites[index])
     }
 
-    /// Switches a site's release mode on or off; switching it to what it is already changes nothing.
+    /// Switches a site's release mode on or off; switching it to what it is already changes nothing. A site in
+    /// production mode is always in release mode and cannot switch it off.
     pub fn set_release(&mut self, name: &str, on: bool) -> Result<&Site> {
         let index = self
             .sites
             .iter()
             .position(|site| site.name == name)
             .ok_or_else(|| Error::new(format!("No site is called \"{name}\"")))?;
+        if self.sites[index].mode.is_production() && !on {
+            return Err(Error::new(format!(
+                "{name} runs in production mode, which is always release mode: shade-desk mode {name} dev or image first"
+            )));
+        }
         self.sites[index].release = on;
         Ok(&self.sites[index])
     }

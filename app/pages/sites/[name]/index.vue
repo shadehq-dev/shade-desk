@@ -2,8 +2,9 @@
 import type { TableColumn } from '@nuxt/ui'
 import type { Process, Site } from '~/bindings'
 
-// A site's overview: why it failed or what it is doing, its addresses and folder, where its checkout stands in git,
-// and its processes with their ports.
+// A site's overview: why it failed or what it is doing, its addresses and folder, where its checkout stands in git
+// (not in the production profile: the site runs the built image, not the checkout), and its processes with their
+// ports.
 const props = defineProps<{ site: Site }>()
 const { open, run } = useSiteActions()
 const { startedAt } = useLive()
@@ -78,7 +79,7 @@ const failed = computed(() => props.site.state === 'failed')
         </dd>
       </dl>
     </section>
-    <SiteGit :site="site" />
+    <SiteGit v-if="site.mode !== 'production'" :site="site" />
     <section class="grid grid-cols-1 gap-2" aria-labelledby="processes">
       <h2 id="processes" class="text-sm font-semibold text-highlighted">
         {{ t('pages.site.overview.processes') }}

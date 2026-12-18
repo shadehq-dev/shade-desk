@@ -17,6 +17,13 @@ fn daemon(dir: &TempDir) -> Daemon {
     daemon
 }
 
+/// A daemon whose site runs in dev mode: the console-backed screens run the checkout's commands, not the image's.
+async fn daemon_dev(dir: &TempDir) -> Arc<Daemon> {
+    let daemon = Arc::new(daemon(dir));
+    daemon.set_mode("blog", desk_core::registry::Mode::Dev).await.unwrap();
+    daemon
+}
+
 #[tokio::test]
 async fn sites_are_added_kept_and_removed() {
     let dir = TempDir::new();
@@ -46,6 +53,10 @@ async fn release_mode_writes_the_marker_and_the_state_says_it() {
     let daemon = daemon(&dir);
     let daemon = Arc::new(daemon);
     let marker = dir.path().join("blog/apps/api/release-build.json");
+    // A new site is in the production profile: release is on, and cannot be switched off there.
+    assert!(daemon.status()[0].release);
+    assert!(daemon.set_release("blog", false).await.is_err());
+    daemon.set_mode("blog", desk_core::registry::Mode::Dev).await.unwrap();
     assert!(!daemon.status()[0].release);
     assert!(!marker.exists());
 
@@ -70,10 +81,16 @@ async fn release_mode_writes_the_marker_and_the_state_says_it() {
 async fn a_sites_mode_is_switched_and_the_state_says_it() {
     let dir = TempDir::new();
     let daemon = Arc::new(daemon(&dir));
-    assert_eq!(daemon.status()[0].mode, desk_core::registry::Mode::Dev);
+    // A new site runs in the production profile: image-run and release mode on.
+    let state = daemon.status()[0].clone();
+    assert_eq!(state.mode, desk_core::registry::Mode::Production);
+    assert!(state.mode.runs_image());
+    assert!(state.release);
 
     let state = daemon.set_mode("blog", desk_core::registry::Mode::Image).await.unwrap();
     assert_eq!(state.mode, desk_core::registry::Mode::Image);
+    // Switching away from production switched release off.
+    assert!(!state.release);
     // Twice is once; a new daemon reads the mode back.
     let state = daemon.set_mode("blog", desk_core::registry::Mode::Image).await.unwrap();
     assert_eq!(state.mode, desk_core::registry::Mode::Image);
@@ -85,6 +102,13 @@ async fn a_sites_mode_is_switched_and_the_state_says_it() {
             .await
             .is_err()
     );
+    // Back to production: release mode on with it.
+    let state = daemon
+        .set_mode("blog", desk_core::registry::Mode::Production)
+        .await
+        .unwrap();
+    assert_eq!(state.mode, desk_core::registry::Mode::Production);
+    assert!(state.release);
     // A dev-mode site has no image to rebuild.
     daemon.set_mode("blog", desk_core::registry::Mode::Dev).await.unwrap();
     assert!(daemon.rebuild("blog").await.is_err());
@@ -478,7 +502,7 @@ async fn the_control_api_lists_a_sites_files_and_reads_its_git() {
 #[tokio::test]
 async fn console_commands_wait_for_a_set_up_site_and_the_list() {
     let dir = TempDir::new();
-    let daemon = Arc::new(daemon(&dir));
+    let daemon = daemon_dev(&dir).await;
     let (port, token) = control(&daemon).await;
     let auth = [("authorization", token.as_str())];
     let wait = Duration::from_secs(10);
@@ -519,7 +543,7 @@ if (at < 0) {
 #[tokio::test]
 async fn a_sites_env_is_listed_without_secrets_checked_and_saved_with_a_copy() {
     let dir = TempDir::new();
-    let daemon = Arc::new(daemon(&dir));
+    let daemon = daemon_dev(&dir).await;
     let folder = dir.path().join("blog");
     fixtures::write(&folder, "apps/api/src/console/env.ts", FAKE_ENV);
     let env = format!(
@@ -697,7 +721,7 @@ writeFileSync(join(out, 'module.ts'), 'export default {}\n')
 #[tokio::test]
 async fn a_sites_plugins_are_checked_and_a_new_one_made_and_linked() {
     let dir = TempDir::new();
-    let daemon = Arc::new(daemon(&dir));
+    let daemon = daemon_dev(&dir).await;
     let folder = dir.path().join("blog");
     fixtures::write(&folder, "apps/api/src/console/module.ts", FAKE_PLUGIN_CHECK);
     fixtures::write(&folder, "shade/module-sdk/bin/shade-module.mjs", FAKE_PLUGIN_INIT);
@@ -869,7 +893,7 @@ async fn a_sites_plugins_are_checked_and_a_new_one_made_and_linked() {
 #[tokio::test]
 async fn the_queue_waits_for_a_set_up_site_and_takes_only_its_days_and_ids() {
     let dir = TempDir::new();
-    let daemon = Arc::new(daemon(&dir));
+    let daemon = daemon_dev(&dir).await;
     let (port, token) = control(&daemon).await;
     let auth = [("authorization", token.as_str())];
     let wait = Duration::from_secs(10);

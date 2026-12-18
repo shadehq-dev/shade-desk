@@ -286,19 +286,20 @@ commands! {
     }
     /// Switches a site's release mode on or off: its API then refuses the development-only variables (the
     /// release-build marker goes into its apps/api) and its admin starts with DevTools disabled; a running site
-    /// starts again with it.
+    /// starts again with it. A site in production mode cannot switch it off.
     fn set_release(desk, site: String, on: bool) -> () {
         let site = self::site(&desk, &site)?;
         desk.link.call(Method::POST, &format!("/sites/{}/release", site.name), Some(&serde_json::json!({ "on": on }))).await.map(|_| ())
     }
-    /// Rebuilds an image-mode site's image from its checkout (after a git pull, say) and starts it again when it
+    /// Rebuilds an image-run site's image from its checkout (after a git pull, say) and starts it again when it
     /// ran; a dev-mode site has no image.
     fn rebuild_site(desk, site: String) -> () {
         let site = self::site(&desk, &site)?;
         desk.link.call(Method::POST, &format!("/sites/{}/rebuild", site.name), None).await.map(|_| ())
     }
-    /// Switches how a site runs: dev (its checkout, dev modules load) or image (the SHADE image built from it, the
-    /// API serving the built admin, dev-only variables refused); a running site starts again in the other mode.
+    /// Switches how a site runs: production (the default for a new site: the SHADE image built from the checkout,
+    /// release mode on, dev-only variables refused as in production), image (the same without release mode) or
+    /// dev (its checkout, dev modules load); a running site starts again in the other mode.
     fn set_mode(desk, site: String, mode: String) -> () {
         let site = self::site(&desk, &site)?;
         desk_core::registry::Mode::parse(&mode).map_err(|error| error.to_string())?;

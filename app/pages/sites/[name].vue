@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 
-// A site's own screen: its state and buttons above its screens (overview, logs, files, .env, database, snapshots, modules, services, console, tests, queue, and mail and bucket when those are on), or that no
-// site has that name.
+// A site's own screen: its state and buttons above its screens (overview, logs, database, snapshots, services, console, queue, and mail and bucket when those are on — a site in the
+// production profile also has no files, .env, modules or tests screen), or that no site has that name.
 const route = useRoute()
 const name = computed(() => String(route.params.name))
 const { live, site } = useLive()
@@ -11,7 +11,7 @@ const { remember } = useSiteTabs()
 watch(() => route.path, () => {
   if (name.value) remember(name.value, route.path.split('/')[3] ?? null)
 }, { immediate: true })
-const tabs = computed<NavigationMenuItem[]>(() => siteScreens(name.value, current.value?.services ?? []))
+const tabs = computed<NavigationMenuItem[]>(() => siteScreens(name.value, current.value?.services ?? [], current.value?.mode ?? 'dev'))
 </script>
 
 <template>
