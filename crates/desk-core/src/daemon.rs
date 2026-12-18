@@ -1133,6 +1133,18 @@ impl Daemon {
         blocking(move || crate::git::status(&site.folder)).await
     }
 
+    /// Fetches the site's remotes, then where its checkout stands: the ahead and behind against the remote now.
+    /// The only git write Desk makes, and only when asked; it updates the remote-tracking refs, never the folder
+    /// or the branch.
+    pub async fn fetch_git(&self, name: &str) -> Result<crate::git::Git> {
+        let site = self.site(name)?;
+        blocking(move || {
+            crate::git::fetch(&site.folder)?;
+            crate::git::status(&site.folder)
+        })
+        .await
+    }
+
     /// One of SHADE's console commands Desk runs on a set-up site (`console::COMMANDS`), as the developer asked in the
     /// window or with `shade-desk console`; `migrate` and `rotate-secrets` go through Desk's own steps.
     pub async fn console(self: &Arc<Daemon>, name: &str, request: console::Request) -> Result<console::Answer> {
@@ -2283,6 +2295,10 @@ impl Daemon {
             (&Method::GET, ["sites", name, "git"]) => {
                 self.git(name).await.and_then(|git| Ok(serde_json::to_value(git)?))
             }
+            (&Method::POST, ["sites", name, "git", "fetch"]) => self
+                .fetch_git(name)
+                .await
+                .and_then(|git| Ok(serde_json::to_value(git)?)),
             (&Method::POST, ["sites", name, "console"]) => match serde_json::from_slice::<console::Request>(&body) {
                 Ok(request) => self
                     .console(name, request)

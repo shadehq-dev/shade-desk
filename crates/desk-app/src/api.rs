@@ -396,6 +396,13 @@ commands! {
         let answer = desk.link.call(Method::GET, &format!("/sites/{}/git", site.name), None).await?;
         serde_json::from_value::<desk_core::git::Git>(answer).map(Into::into).map_err(|error| error.to_string())
     }
+    /// Fetches the site's remotes first, then where its checkout stands: the ahead and behind against the remote
+    /// now, not at the last fetch by something else.
+    fn fetch_git(desk, site: String) -> crate::checkout::Git {
+        let site = self::site(&desk, &site)?;
+        let answer = desk.link.call(Method::POST, &format!("/sites/{}/git/fetch", site.name), None).await?;
+        serde_json::from_value::<desk_core::git::Git>(answer).map(Into::into).map_err(|error| error.to_string())
+    }
     /// Opens a file of a site's folder in an editor of `editors`, at a line when one is given; a folder as a project.
     fn open_file(desk, site: String, path: String, editor: String, line: Option<u32>) -> () {
         let site = self::site(&desk, &site)?;

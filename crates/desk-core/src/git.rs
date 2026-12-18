@@ -1,6 +1,7 @@
 //! Where a site's checkout stands in git: its branch, how far ahead of and behind its upstream, what is not committed,
 //! and, for SHADE's workspace, each submodule whose checkout is not the commit the workspace pins. Read with the `git`
-//! command, which new sites are cloned with; nothing is ever changed.
+//! command, which new sites are cloned with. Nothing is ever changed but on request: `fetch` updates the
+//! remote-tracking refs only, so the ahead and behind of `status` are against the remote's current state.
 
 use crate::{Error, Result, command};
 use serde::{Deserialize, Serialize};
@@ -50,10 +51,25 @@ pub struct Submodule {
 /// one waiting on a lock or a network file system is stopped rather than holding the request.
 pub const LIMIT: Duration = Duration::from_secs(30);
 
+/// How long a fetch may take: longer than a status, it talks to the remote.
+pub const FETCH_LIMIT: Duration = Duration::from_secs(120);
+
 fn git(folder: &Path, args: &[&str], what: &str) -> Result<String> {
+    git_within(folder, args, what, LIMIT)
+}
+
+fn git_within(folder: &Path, args: &[&str], what: &str, limit: Duration) -> Result<String> {
     let mut command = command::quiet("git");
     command.arg("-C").arg(folder).args(args);
-    command::finish(Ok(command::output_within(&mut command, Vec::new(), LIMIT, what)?), what)
+    command::finish(Ok(command::output_within(&mut command, Vec::new(), limit, what)?), what)
+}
+
+/// Fetches the checkout's remotes (`git fetch --prune`), so the ahead and behind of `status` are against what the
+/// remote has now, not at the last fetch by something else. This changes only the remote-tracking refs, never the
+/// folder or the branch: the one write Desk makes to a site's git, and only when asked (the window's refresh, the
+/// command line's `--fetch`).
+pub fn fetch(folder: &Path) -> Result<()> {
+    git_within(folder, &["fetch", "--prune"], "git fetch", FETCH_LIMIT).map(|_| ())
 }
 
 fn short(commit: &str) -> String {
