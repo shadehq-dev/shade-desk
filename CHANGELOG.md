@@ -3,7 +3,7 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
-## Unreleased
+## 0.1.17 (18 December 2026)
 
 - A start of an image-run site no longer fails with "port taken" when a previous daemon died without stopping it:
   the site's leftover container (which holds its port) is removed before the ports are checked, not after.
