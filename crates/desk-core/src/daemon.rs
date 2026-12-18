@@ -1741,6 +1741,13 @@ impl Daemon {
         let Ports {
             api, admin, frontend, ..
         } = values.ports;
+        if site.mode.runs_image() {
+            // A container of this site's left by a daemon that ended without stopping it holds its port: its
+            // data is in the mounted folder, so removing it loses nothing. Before the port check, or the check
+            // fails on the very container this start would replace.
+            let (home, site) = (self.home.clone(), site.clone());
+            blocking(move || crate::image::remove_container(&home, &site)).await?;
+        }
         for port in [api, admin, frontend] {
             if !ports::is_free(port) {
                 return Err(Error::new(format!(
