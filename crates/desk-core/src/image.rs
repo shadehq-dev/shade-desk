@@ -130,10 +130,11 @@ pub const MAIL_CERT_MOUNT: &str = "/app/mail-cert";
 /// Where a mounted host file sits inside a one-shot container: `/desk-mounts/<file name>`. Not the host path —
 /// a Windows path (`C:\…`) as a mount's destination breaks `docker run -v`'s `src:dst[:mode]` parsing.
 pub fn container_mount(mount: &std::path::Path) -> String {
-    format!(
-        "/desk-mounts/{}",
-        mount.file_name().unwrap_or_default().to_string_lossy()
-    )
+    let name = mount.file_name().unwrap_or_default().to_string_lossy();
+    // A Windows host path's separators are `\`, which POSIX file_name does not split: take the part after the
+    // last separator of either kind.
+    let name = name.rsplit(['/', '\\']).next().unwrap_or(&name);
+    format!("/desk-mounts/{name}")
 }
 
 /// One of SHADE's console commands (`console/<name>.mjs` in the image) as a one-shot container: `docker run --rm`,
