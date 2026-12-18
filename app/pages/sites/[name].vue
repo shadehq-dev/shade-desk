@@ -8,8 +8,17 @@ const name = computed(() => String(route.params.name))
 const { live, site } = useLive()
 const current = computed(() => site(name.value))
 const { remember } = useSiteTabs()
+// The checkout's screens (files, .env, modules, tests) do not exist for a site in the production profile: they
+// redirect to its overview.
+const DEV_ONLY_SCREENS = ['files', 'env', 'modules', 'tests']
 watch(() => route.path, () => {
-  if (name.value) remember(name.value, route.path.split('/')[3] ?? null)
+  if (!name.value) return
+  const tab = route.path.split('/')[3] ?? null
+  if (current.value?.mode === 'production' && tab && DEV_ONLY_SCREENS.includes(tab)) {
+    navigateTo(`/sites/${name.value}`)
+    return
+  }
+  remember(name.value, tab)
 }, { immediate: true })
 const tabs = computed<NavigationMenuItem[]>(() => siteScreens(name.value, current.value?.services ?? [], current.value?.mode ?? 'dev'))
 </script>

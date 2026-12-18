@@ -13,6 +13,10 @@
   "password": "Password",
   "passwordHint": "In the site's .env — see the",
   "envTab": "Env tab",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
+  "passwordCopied": "Admin password copied",
+  "passwordFailed": "The password could not be read",
   "openAdmin": "Open {site}'s admin in the browser",
   "runningFor": "Running for {time}"
 }

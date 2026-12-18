@@ -692,7 +692,9 @@ impl Values {
     pub fn check_env(&self, text: &str, scratch: &Path) -> Result<Vec<crate::env_editor::Problem>> {
         secrets::write_private(scratch, &crate::env_editor::as_run(text, &self.shade_env())?)?;
         let checked = (|| {
-            let mut command = self.console("env")?;
+            // The scratch file goes along as a mount: on an image-run site the command runs in a container,
+            // which cannot see Desk's data folder without it.
+            let mut command = self.console_with("env", &[scratch.to_path_buf()])?;
             command.arg("--check").arg(scratch).arg("--json");
             crate::command::output_within(
                 &mut command,
