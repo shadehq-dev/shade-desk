@@ -3,11 +3,13 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
-## Unreleased
+## 0.1.12 (17 December 2026)
 
 - The Git section's refresh button fetches the site's remotes before reading git again, so "ahead" and "behind" are
   against the remote now, not at the last fetch by something else; without a network it reads the last fetch's state
   and says the fetch failed. `shade-desk git <site> --fetch` does the same on the command line.
+- `shade-desk doctor` checks a workspace site's development ports (3000, 4000, 4321) even while the daemon is down, so
+  a `pnpm dev` beside Desk is reported before anything is started.
 
 ## 0.1.11 (17 December 2026)
 
