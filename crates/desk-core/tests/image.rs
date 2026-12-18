@@ -1,7 +1,7 @@
 mod fixtures;
 
 use desk_core::home::Home;
-use desk_core::image::{container_name, data_dir, image, is_image};
+use desk_core::image::{container_mount, container_name, data_dir, image, is_image};
 use desk_core::registry::{Mode, Registry};
 use fixtures::TempDir;
 
@@ -27,6 +27,22 @@ fn the_image_is_tagged_with_the_checkouts_commit_or_local() {
     site.mode = Mode::Image;
     assert!(is_image(&site));
     assert_eq!(image(&site), "shade-desk-blog:local");
+}
+
+#[test]
+fn mounted_files_sit_at_a_container_path_not_the_windows_host_path() {
+    // A Windows host path as a -v destination breaks docker's src:dst[:mode] parsing ("invalid mode"), so mounted
+    // files go to /desk-mounts/<name> and the command names that path.
+    assert_eq!(
+        container_mount(std::path::Path::new(
+            r"C:\Users\Dimitri\Shade-sites\sites\blog\env-check-85a7.env"
+        )),
+        "/desk-mounts/env-check-85a7.env"
+    );
+    assert_eq!(
+        container_mount(std::path::Path::new("/tmp/export.tar")),
+        "/desk-mounts/export.tar"
+    );
 }
 
 #[test]

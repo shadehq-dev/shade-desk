@@ -105,9 +105,9 @@ pub fn spec(home: &Home, site: &Site, values: &Values) -> Result<Spec> {
     // Desk's Postgres and Valkey run on the host, not in the container's network.
     args.extend(["--add-host".into(), "host.docker.internal:host-gateway".into()]);
     if site.services.contains(&Service::Mail) {
-        // The Mailpit certificate, mounted at the same path it has on the host.
+        // The Mailpit certificate, at the container path `NODE_EXTRA_CA_CERTS` names (`container_env`).
         let cert = crate::services::mail::certificate_file(home, &site.name);
-        args.extend(["-v".into(), format!("{}:{}:ro", cert.display(), cert.display()).into()]);
+        args.extend(["-v".into(), format!("{}:{}:ro", cert.display(), MAIL_CERT_MOUNT).into()]);
     }
     let env = values.container_env();
     for (name, _) in &env {
@@ -124,8 +124,21 @@ pub fn spec(home: &Home, site: &Site, values: &Values) -> Result<Spec> {
     })
 }
 
+/// Where the Mailpit certificate sits inside the image's containers (`NODE_EXTRA_CA_CERTS` points there).
+pub const MAIL_CERT_MOUNT: &str = "/app/mail-cert";
+
+/// Where a mounted host file sits inside a one-shot container: `/desk-mounts/<file name>`. Not the host path —
+/// a Windows path (`C:\…`) as a mount's destination breaks `docker run -v`'s `src:dst[:mode]` parsing.
+pub fn container_mount(mount: &std::path::Path) -> String {
+    format!(
+        "/desk-mounts/{}",
+        mount.file_name().unwrap_or_default().to_string_lossy()
+    )
+}
+
 /// One of SHADE's console commands (`console/<name>.mjs` in the image) as a one-shot container: `docker run --rm`,
-/// with `mounts` (host files the command reads or writes, at the same path inside) beside the image's own mounts.
+/// with `mounts` (host files the command reads or writes, at `container_mount` inside) beside the image's own
+/// mounts. The command's path arguments must be the `container_mount` paths (`Values::mount_arg`).
 pub fn console(home: &Home, values: &Values, name: &str, mounts: &[PathBuf]) -> Result<Command> {
     let site = &values.site;
     let image = ensure(site)?;
@@ -137,10 +150,10 @@ pub fn console(home: &Home, values: &Values, name: &str, mounts: &[PathBuf]) -> 
     command.args(["--add-host", "host.docker.internal:host-gateway"]);
     if site.services.contains(&Service::Mail) {
         let cert = crate::services::mail::certificate_file(home, &site.name);
-        command.args(["-v", &format!("{}:{}:ro", cert.display(), cert.display())]);
+        command.args(["-v", &format!("{}:{}:ro", cert.display(), MAIL_CERT_MOUNT)]);
     }
     for mount in mounts {
-        command.args(["-v", &format!("{}:{}", mount.display(), mount.display())]);
+        command.args(["-v", &format!("{}:{}", mount.display(), container_mount(mount))]);
     }
     let env = values.container_env();
     for (key, _) in &env {

@@ -324,6 +324,11 @@ impl Values {
                 "MODULE_PACKAGES_DIR" => *value = "/app/data/module-packages".to_string(),
                 "STORAGE_LOCAL_ROOT" => *value = "/app/data/uploads".to_string(),
                 "SHADE_DEV_MODULES" => *value = String::new(),
+                // The Mailpit certificate is mounted at a container path (a Windows host path breaks -v's
+                // parsing), so the trust variable names that path.
+                "NODE_EXTRA_CA_CERTS" if self.site.services.contains(&Service::Mail) => {
+                    *value = crate::image::MAIL_CERT_MOUNT.to_string()
+                }
                 _ => {}
             }
         }
@@ -487,6 +492,17 @@ impl Values {
         self.console_with(name, &[])
     }
 
+    /// A mounted host file's path as the console command should name it: inside an image-run site's one-shot
+    /// container it sits at `crate::image::container_mount` (a Windows host path breaks `docker run -v`'s
+    /// parsing as a destination), else it is the host path itself.
+    fn mount_arg(&self, file: &Path) -> std::ffi::OsString {
+        if self.site.mode.runs_image() {
+            crate::image::container_mount(file).into()
+        } else {
+            file.into()
+        }
+    }
+
     /// Runs a step; what it said goes to the site's `setup.log`, and its stdout comes back.
     fn run_step(&self, what: &str, command: &mut Command, input: Option<&str>) -> Result<String> {
         let result = match input {
@@ -505,7 +521,7 @@ impl Values {
     /// what it said. Blocking.
     pub fn export_content(&self, file: &Path) -> Result<String> {
         let mut command = self.console_with("export", &[file.to_path_buf()])?;
-        command.args(["--content", "--out"]).arg(file);
+        command.args(["--content", "--out"]).arg(self.mount_arg(file));
         self.run_step("the content export (export --content)", &mut command, None)
     }
 
@@ -705,7 +721,7 @@ impl Values {
             // The scratch file goes along as a mount: on an image-run site the command runs in a container,
             // which cannot see Desk's data folder without it.
             let mut command = self.console_with("env", &[scratch.to_path_buf()])?;
-            command.arg("--check").arg(scratch).arg("--json");
+            command.arg("--check").arg(self.mount_arg(scratch)).arg("--json");
             crate::command::output_within(
                 &mut command,
                 Vec::new(),
@@ -796,7 +812,7 @@ impl Values {
     /// Blocking.
     pub fn import(&self, file: &Path) -> Result<String> {
         let mut command = self.console_with("import", &[file.to_path_buf()])?;
-        command.arg("--content").arg(file);
+        command.arg("--content").arg(self.mount_arg(file));
         self.run_step("the exported content (import --content)", &mut command, None)
     }
 
