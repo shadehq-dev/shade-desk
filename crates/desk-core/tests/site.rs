@@ -26,7 +26,10 @@ fn workspace_site(dir: &Path) -> (Home, desk_core::registry::Site) {
         r#"{"bin":{"astro":"./bin/astro.mjs"}}"#,
     );
     let mut registry = Registry::default();
-    let site = registry.add(&folder, Some("ws")).unwrap().clone();
+    let mut site = registry.add(&folder, Some("ws")).unwrap().clone();
+    // These specs are the dev mode's (the watcher, the admin's dev server); the production profile runs the image.
+    site.mode = desk_core::registry::Mode::Dev;
+    site.release = false;
     (Home::at(dir.join("home")), site)
 }
 

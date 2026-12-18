@@ -35,7 +35,7 @@ const summary = computed(() => {
   <UCard :ui="{ body: 'grid gap-3 sm:p-4' }">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <h2 class="text-base font-semibold text-highlighted">
-        <ULink :to="link(site.name)" class="text-highlighted hover:underline">
+        <ULink :to="link(site.name, site.mode)" class="text-highlighted hover:underline">
           {{ site.name }}
         </ULink>
       </h2>

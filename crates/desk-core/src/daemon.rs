@@ -1590,9 +1590,9 @@ impl Daemon {
                 ),
             );
         }
-        // In image mode the API serves the built admin on its own origin, so the admin's address goes to the API.
+        // An image-run site's API serves the built admin on its own origin, so the admin's address goes to the API.
         let wanted = match (admin, self.site(name).map(|site| site.mode)) {
-            (true, Ok(Mode::Image)) => "api",
+            (true, Ok(mode)) if mode.runs_image() => "api",
             (true, _) => "admin",
             (false, _) => "site",
         };
@@ -1723,9 +1723,10 @@ impl Daemon {
         let (values, mut stored) = tokio::task::spawn_blocking(move || -> Result<(Values, Stored)> {
             let mut stored = Stored::load(&home, &site_owned.name)?;
             let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
-            // The release-build marker matches the site's release mode, should the checkout have lost it.
-            site::set_release_marker(&site_owned, site_owned.release)?;
-            if site_owned.mode == Mode::Image {
+            // The release-build marker matches the site's release mode (always on in production mode), should the
+            // checkout have lost it.
+            site::set_release_marker(&site_owned, site_owned.release_effective())?;
+            if site_owned.mode.runs_image() {
                 // The setup's console commands run in the image, so it is built before them (minutes once).
                 crate::image::ensure(&site_owned)?;
             }
@@ -1748,7 +1749,7 @@ impl Daemon {
                 )));
             }
         }
-        if site.mode == Mode::Image {
+        if site.mode.runs_image() {
             // One container runs the API, which serves the built admin on its own origin: there is no admin process.
             self.message(&site.name, "starting the API (the image)");
             let spec = {
@@ -1795,8 +1796,8 @@ impl Daemon {
             )),
         }
         let warning = (!warnings.is_empty()).then(|| warnings.join("\n"));
-        if site.mode != Mode::Image {
-            // In image mode the API serves the built admin itself: there is no admin process to start.
+        if !site.mode.runs_image() {
+            // An image-run site's API serves the built admin itself: there is no admin process to start.
             self.message(&site.name, "starting the admin");
             self.start_one(site, run, values.admin()?, admin, "/").await?;
         }
@@ -1818,9 +1819,14 @@ impl Daemon {
     /// after a snapshot, as a reset does.
     /// Switches a site's release mode on or off: the release-build marker goes into (or out of) its `apps/api`, so the
     /// API started next refuses the development-only variables exactly like a SHADE image, and the admin starts with
-    /// DevTools disabled. A running site starts again with it.
+    /// DevTools disabled. A running site starts again with it. A site in production mode cannot switch it off.
     pub async fn set_release(self: &Arc<Daemon>, name: &str, on: bool) -> Result<SiteState> {
         let site = self.site(name)?;
+        if site.mode.is_production() && !on {
+            return Err(Error::new(format!(
+                "{name} runs in production mode, which is always release mode: shade-desk mode {name} dev or image first"
+            )));
+        }
         if site.release == on {
             return Ok(self.state_of(name));
         }
@@ -1845,8 +1851,9 @@ impl Daemon {
         }
     }
 
-    /// Switches how a site runs (dev or image). A running site starts again in the other mode; an image-mode site's
-    /// image is built on its next start when this machine does not have it.
+    /// Switches how a site runs (production, image or dev). A running site starts again in the other mode; an
+    /// image-run site's image is built on its next start when this machine does not have it. Production mode is
+    /// release mode too, so the marker goes into the checkout's `apps/api` with the switch.
     pub async fn set_mode(self: &Arc<Daemon>, name: &str, mode: Mode) -> Result<SiteState> {
         let site = self.site(name)?;
         if site.mode == mode {
@@ -1856,12 +1863,16 @@ impl Daemon {
         if running {
             self.down(name).await?;
         }
-        {
+        let release = {
             let mut registry = self.registry.lock().expect("registry");
-            registry.set_mode(name, mode)?;
+            let release = registry.set_mode(name, mode)?.release;
             registry.save(&self.home.sites_file())?;
-        }
-        self.set_state(name, |state| state.mode = mode);
+            release
+        };
+        self.set_state(name, |state| {
+            state.mode = mode;
+            state.release = release;
+        });
         if running {
             self.up(name).await
         } else {
@@ -1869,13 +1880,13 @@ impl Daemon {
         }
     }
 
-    /// Rebuilds an image-mode site's image from its checkout (after a `git pull`, say) and starts it again when it
+    /// Rebuilds an image-run site's image from its checkout (after a `git pull`, say) and starts it again when it
     /// ran. A dev-mode site has no image.
     pub async fn rebuild(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
         let site = self.site(name)?;
-        if site.mode != Mode::Image {
+        if !site.mode.runs_image() {
             return Err(Error::new(format!(
-                "{name} runs from its checkout (dev mode), not an image: shade-desk mode {name} image"
+                "{name} runs from its checkout (dev mode), not an image: shade-desk mode {name} image or production"
             )));
         }
         let running = self.is_running(name);

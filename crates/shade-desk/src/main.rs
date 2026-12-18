@@ -100,21 +100,23 @@ enum Command {
     },
     /// Switches a site's release mode on or off: on, its API carries the release-build marker a SHADE image has, so
     /// the development-only variables (SHADE_DEV_MODULES, SHADE_TEST_ENTITIES) are refused, and its admin starts with
-    /// DevTools disabled. A running site starts again with it.
+    /// DevTools disabled. A running site starts again with it. A site in production mode cannot switch it off.
     Release {
         site: String,
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
-    /// Switches how a site runs: dev (the default: its checkout, the watcher restarting the API, dev modules load) or
-    /// image (the SHADE image built from the checkout: one container, the API serves the built admin, dev-only
-    /// variables refused as in production). A running site starts again in the other mode.
+    /// Switches how a site runs: production (the default for a new site: the SHADE image built from the checkout, one
+    /// container serving the built admin, release mode on, dev-only variables refused as in production) or dev (its
+    /// checkout, the watcher restarting the API, dev modules load). image is the same container as production without
+    /// the profile's release marker on the checkout; kept for sites already in it. A running site starts again in
+    /// the other mode.
     Mode {
         site: String,
-        #[arg(value_parser = ["dev", "image"])]
+        #[arg(value_parser = ["production", "image", "dev"])]
         mode: String,
     },
-    /// Rebuilds an image-mode site's image from its checkout (after a git pull, say) and starts it again when it
+    /// Rebuilds an image-run site's image from its checkout (after a git pull, say) and starts it again when it
     /// ran.
     Rebuild { site: String },
     /// Switches one of a site's services on or off: mail (Mailpit), files (RustFS) or services (shade-programs). A

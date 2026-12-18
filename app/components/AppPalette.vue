@@ -41,13 +41,13 @@ const groups = computed(() => [
   {
     id: 'sites',
     label: t('AppPalette.goTo'),
-    items: live.value.sites.map(site => ({ label: site.name, suffix: t(`SiteStateBadge.${site.state}`), icon: 'i-lucide-globe', onSelect: () => run(() => router.push(link(site.name))) }))
+    items: live.value.sites.map(site => ({ label: site.name, suffix: t(`SiteStateBadge.${site.state}`), icon: 'i-lucide-globe', onSelect: () => run(() => router.push(link(site.name, site.mode))) }))
   },
   ...here.value
     ? [{
         id: 'screens-here',
         label: t('AppPalette.hereScreens', { site: here.value.name }),
-        items: siteScreens(here.value.name, here.value.services).map(tab => ({ label: tab.label as string, icon: tab.icon, onSelect: () => run(() => router.push(String(tab.to))) }))
+        items: siteScreens(here.value.name, here.value.services, here.value.mode).map(tab => ({ label: tab.label as string, icon: tab.icon, onSelect: () => run(() => router.push(String(tab.to))) }))
       }]
     : [],
   {

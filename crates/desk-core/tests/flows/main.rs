@@ -213,6 +213,9 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
     let added = registry.add(&folder, Some("fake")).unwrap().clone();
     registry.sites[0] = Site {
         slot: ports::MAX_SITES - 1,
+        // The flow runs the site's own processes, so it runs in dev mode, not the production profile new sites get.
+        mode: desk_core::registry::Mode::Dev,
+        release: false,
         ..added
     };
     registry.save(&home.sites_file()).unwrap();

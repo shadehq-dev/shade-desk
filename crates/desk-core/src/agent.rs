@@ -51,6 +51,14 @@ pub fn section(site: &Site) -> String {
     } else {
         "- While Desk runs the site, do not also start it with `pnpm dev` or Docker Compose. If ports 3000, 4000 or 4321 are held by a node process, a `pnpm dev` runs beside Desk: stop it in this folder (`pnpm dev:stop` lives in SHADE's workspace)."
     };
+    // In the production profile the site runs the built image: tests and module linking are for dev-mode sites.
+    let dev_tools = if site.mode.is_production() {
+        format!(
+            " `link_module` loads a module folder from elsewhere. (Tests and module linking are refused while this site runs in the production profile; `shade-desk mode {name} dev` switches it to the checkout.)"
+        )
+    } else {
+        " `link_module` loads a module folder from elsewhere.".to_string()
+    };
     format!(
         "{SECTION_START}
 ## Shade Desk
@@ -69,8 +77,8 @@ The `{SERVER}` MCP server (`.mcp.json`) runs the site:
 - `query_db` reads the database (read-only, CSV).
 - `site_bucket` lists the uploads in the site's file bucket, a folder at a time (read only; with the files service on).
 - `snapshot` before a risky change; `restore`, `migrate` and `reset` ask the developer first and take a snapshot.
-- `run_tests` runs SHADE's unit or browser tests; they wait while another session's checks or browser tests hold SHADE's lock.
-- `link_module` loads a module folder from elsewhere; `open_url` opens the site in the developer's browser.
+- `run_tests` runs SHADE's unit or browser tests; they wait while another session's checks or browser tests hold SHADE's lock.{dev_tools}
+- `open_url` opens the site in the developer's browser.
 
 A site's content (pages, entries, settings) goes through SHADE's own MCP at {admin}/api/mcp, with an `ai` member's
 `mcp` token, not through Desk.

@@ -1,8 +1,9 @@
-//! A site run from the SHADE image built from its checkout (`Site::mode == Mode::Image`): one container running
-//! the API, which also serves the built admin on its own origin, with the `release-build.json` marker baked in, so
-//! the development-only variables (`SHADE_DEV_MODULES`, `SHADE_TEST_ENTITIES`) are refused exactly as in production.
-//! The image is tagged with the checkout's commit, so a new commit is a new image and `shade-desk rebuild <site>`
-//! builds it. Module development stays on dev-mode sites: an image cannot load unsigned module folders.
+//! A site run from the SHADE image built from its checkout (`Site::mode.runs_image()`: production or image mode):
+//! one container running the API, which also serves the built admin on its own origin, with the
+//! `release-build.json` marker baked in, so the development-only variables (`SHADE_DEV_MODULES`,
+//! `SHADE_TEST_ENTITIES`) are refused exactly as in production. The image is tagged with the checkout's commit,
+//! so a new commit is a new image and `shade-desk rebuild <site>` builds it. Module development stays on dev-mode
+//! sites: an image cannot load unsigned module folders.
 
 use crate::Result;
 use crate::command::{output, quiet};
@@ -10,7 +11,7 @@ use crate::container::{folder_hash, publish};
 use crate::error::Context;
 use crate::home::Home;
 use crate::process::Spec;
-use crate::registry::{Mode, Service, Site};
+use crate::registry::{Service, Site};
 use crate::site::Values;
 use std::path::PathBuf;
 use std::process::Command;
@@ -179,7 +180,7 @@ pub fn remove(home: &Home, site: &Site) -> Result<()> {
     Ok(())
 }
 
-/// Whether the site runs from the image.
+/// Whether the site runs from the image (production or image mode).
 pub fn is_image(site: &Site) -> bool {
-    site.mode == Mode::Image
+    site.mode.runs_image()
 }

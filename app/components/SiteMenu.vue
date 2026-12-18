@@ -9,11 +9,18 @@ const { found, chosen, editor, name } = useEditor()
 const { remove } = useSites()
 const toast = useToast()
 
+// True while one of the menu's actions (a mode switch, a rebuild, …) is on its way: a running site starts again
+// with it, which can take minutes, so the other switch items wait.
+const acting = ref(false)
+
 async function run(work: () => Promise<unknown>, title: string): Promise<void> {
+  acting.value = true
   try {
     await work()
   } catch (error) {
     toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title, description: failure(error) })
+  } finally {
+    acting.value = false
   }
 }
 function openIn(which: string): Promise<void> {
@@ -41,24 +48,24 @@ async function resetSite(): Promise<void> {
   }, t('SiteMenu.resetFailed', { site }))
 }
 
-// How the site runs: from its checkout (dev: the watcher restarts the API on a change, dev modules load), or from the
-// SHADE image built from it (one container serving the built admin, dev-only variables refused as in production);
-// a running site starts again in the other mode.
-async function toggleMode(): Promise<void> {
+// How the site runs: production (the default: the SHADE image built from the checkout, one container serving the
+// built admin, release mode on) or dev (its checkout, the watcher restarting the API, dev modules load); a running
+// site starts again in the other mode. A site still in the old image-only mode (no longer offered) can switch to
+// either.
+async function setMode(mode: 'production' | 'dev'): Promise<void> {
   const site = props.site.name
-  const mode = props.site.mode === 'image' ? 'dev' : 'image'
   await run(async () => {
     await desk.setMode(site, mode)
     toast.add({
       color: 'success',
       icon: 'i-lucide-circle-check',
-      title: mode === 'image' ? t('SiteMenu.imageOn', { site }) : t('SiteMenu.imageOff', { site })
+      title: mode === 'production' ? t('SiteMenu.productionOn', { site }) : t('SiteMenu.devOn', { site })
     })
   }, t('SiteMenu.modeFailed', { site }))
 }
 
-// Rebuilds the site's image from its checkout (after a git pull, say); an image-mode site only. A running site
-// starts again with the new image.
+// Rebuilds the site's image from its checkout (after a git pull, say); an image-run site only (production or
+// image mode). A running site starts again with the new image.
 async function rebuildImage(): Promise<void> {
   const site = props.site.name
   await run(async () => {
@@ -119,12 +126,23 @@ async function importContent(): Promise<void> {
   }, t('SiteMenu.importFailed'))
 }
 
+// A switch of mode, release or a rebuild starts the site again when it runs, so while it is starting or restarting
+// (or a switch is already on its way) these wait: the daemon would queue them behind the start anyway.
+const switching = computed(() => acting.value || props.site.state === 'starting' || props.site.state === 'restarting')
+
 const items = computed<DropdownMenuItem[][]>(() => [
   (found.value ?? []).map(which => ({ label: t('SiteMenu.openIn', { editor: name(which) }), icon: 'i-lucide-code', onSelect: () => openIn(which) })),
   [{ label: t('SiteMenu.reveal'), icon: 'i-lucide-folder-open', onSelect: () => run(() => desk.revealSite(props.site.name), t('SiteMenu.revealFailed')) }],
-  [{ label: props.site.release ? t('SiteMenu.releaseTurnOff') : t('SiteMenu.releaseTurnOn'), icon: 'i-lucide-shield-check', onSelect: toggleRelease }],
-  [{ label: props.site.mode === 'image' ? t('SiteMenu.runFromCheckout') : t('SiteMenu.runFromImage'), icon: 'i-lucide-box', onSelect: toggleMode }],
-  ...props.site.mode === 'image' ? [[{ label: t('SiteMenu.rebuild'), icon: 'i-lucide-hammer', onSelect: rebuildImage }]] : [],
+  // Release mode is part of the production profile, so there is nothing to switch there.
+  ...props.site.mode === 'production' ? [] : [[{ label: props.site.release ? t('SiteMenu.releaseTurnOff') : t('SiteMenu.releaseTurnOn'), icon: 'i-lucide-shield-check', disabled: switching.value, onSelect: toggleRelease }]],
+  ...props.site.mode === 'dev'
+    ? [[{ label: t('SiteMenu.runProduction'), icon: 'i-lucide-globe', disabled: switching.value, onSelect: () => setMode('production') }]]
+    : [
+        [{ label: t('SiteMenu.runFromCheckout'), icon: 'i-lucide-code', disabled: switching.value, onSelect: () => setMode('dev') }],
+        // A site still in the image-only mode also gets the production profile offered.
+        ...props.site.mode === 'image' ? [[{ label: t('SiteMenu.runProduction'), icon: 'i-lucide-globe', disabled: switching.value, onSelect: () => setMode('production') }]] : []
+      ],
+  ...(props.site.mode === 'image' || props.site.mode === 'production') ? [[{ label: t('SiteMenu.rebuild'), icon: 'i-lucide-hammer', disabled: switching.value, onSelect: rebuildImage }]] : [],
   [{ label: t('SiteMenu.import'), icon: 'i-lucide-file-input', onSelect: importContent }],
   [{ label: t('SiteMenu.export'), icon: 'i-lucide-file-output', disabled: props.site.state !== 'running', onSelect: exportContent }],
   [{ label: t('SiteMenu.reset'), icon: 'i-lucide-rotate-ccw', color: 'error' as const, disabled: props.site.state === 'running' || props.site.state === 'starting' || props.site.state === 'restarting', onSelect: resetSite }],

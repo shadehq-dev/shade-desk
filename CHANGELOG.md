@@ -3,6 +3,16 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## Unreleased
+
+- A new site runs in the **production profile** by default (`shade-desk mode <site> production|dev` switches): the
+  SHADE image built from its checkout in one container, with release mode on, so the development-only variables are
+  refused exactly as in production. A site registered before this keeps dev mode; `image` is still accepted for sites
+  already in it. The app's site menu offers the switch (and waits while the site is starting or restarting), and a
+  production site's screens are only the ones that run and observe it (overview, logs, database, snapshots, services,
+  console, queue, mail, bucket): the checkout's files, .env, modules and the tests stay on dev sites. The agent's
+  `run_tests` and `link_module` are refused on a production site.
+
 ## 0.1.12 (17 December 2026)
 
 - The Git section's refresh button fetches the site's remotes before reading git again, so "ahead" and "behind" are

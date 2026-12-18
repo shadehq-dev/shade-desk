@@ -19,10 +19,11 @@ fn the_image_is_tagged_with_the_checkouts_commit_or_local() {
     let (_home, site) = site(&dir, "blog");
     // The fixture is no git repository: the tag is `local`.
     assert_eq!(image(&site), "shade-desk-blog:local");
-    assert!(!is_image(&site));
-    let mut registry = Registry::default();
-    registry.add(&site.folder, Some("blog")).unwrap();
+    // A new site is in the production profile: image-run. Dev mode is not.
+    assert!(is_image(&site));
     let mut site = site.clone();
+    site.mode = Mode::Dev;
+    assert!(!is_image(&site));
     site.mode = Mode::Image;
     assert!(is_image(&site));
     assert_eq!(image(&site), "shade-desk-blog:local");

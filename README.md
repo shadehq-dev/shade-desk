@@ -150,14 +150,16 @@ shade-desk list
   get all three addresses, the admin's dev server only `DATABASE_URL`. A site an older Desk set up with one role is set
   up again from scratch on its next `up`.
 - `shade-desk logs <site> [api|admin|site|setup|tests] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
-- `shade-desk mode <site> image` runs the site from the SHADE image built from its checkout (`dev`, the default, runs
-  it from the checkout: the watcher restarting the API on a change, dev modules loading, easy module development).
-  Image mode is one container on the site's API port: the API serves the built admin, so
-  `http://admin.<site>.localhost:4780` answers straight from it, and the development-only variables
-  (`SHADE_DEV_MODULES`, `SHADE_TEST_ENTITIES`) are refused exactly as in production. Its data is in Desk's
-  `sites/<site>/data`. `shade-desk rebuild <site>` builds the image again after the checkout changed (the image is
-  tagged with the checkout's commit). A running site starts again when the mode changes; the app's site menu has
-  the same switch.
+- `shade-desk mode <site> production|dev` switches how the site runs; a new site starts in `production`. The
+  production profile runs the site from the SHADE image built from its checkout, with release mode on: one container
+  on the site's API port, the API serving the built admin, so `http://admin.<site>.localhost:4780` answers straight
+  from it, and the development-only variables (`SHADE_DEV_MODULES`, `SHADE_TEST_ENTITIES`) are refused exactly as in
+  production. Its data is in Desk's `sites/<site>/data`. `dev` runs the site from the checkout (the watcher
+  restarting the API on a change, dev modules loading, easy module development). `image` is still accepted for sites
+  already in it: the same container as production, without the profile. `shade-desk rebuild <site>` builds the image
+  again after the checkout changed (the image is tagged with the checkout's commit). A running site starts again when
+  the mode changes; the app's site menu has the same switch, and a production site shows only the screens that run and
+  observe it (logs, console, database, queue, snapshots), not the checkout's (files, .env, modules, tests).
 - `shade-desk files <site> [path] [--all]` lists one folder of the site's checkout, without what git ignores, `.git`
   and `node_modules` unless `--all`; `shade-desk git <site>` says its branch, how far ahead of and behind its
   upstream, what is not committed and, in the workspace, each submodule not checked out at the commit pinned.

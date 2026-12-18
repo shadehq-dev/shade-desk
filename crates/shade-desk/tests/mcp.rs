@@ -90,6 +90,9 @@ async fn setup_with(client: Client, protocol: Option<ProtocolVersion>) -> Setup 
     let home = Home::at(dir.path().join("home"));
     let daemon = Arc::new(Daemon::new(home.clone()).unwrap());
     daemon.add(&folder, None).unwrap();
+    // The tools these tests exercise run against the checkout, so the site is in dev mode, not the production
+    // profile a new site gets.
+    daemon.set_mode("blog", desk_core::registry::Mode::Dev).await.unwrap();
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let info = DaemonInfo {
         pid: std::process::id(),
@@ -342,6 +345,31 @@ async fn a_plugin_folder_is_linked_to_the_site() {
     assert!(!failed(&result), "{}", text(&result));
     let registry = desk_core::registry::Registry::load(&setup.home.sites_file()).unwrap();
     assert!(registry.get("blog").unwrap().modules.is_empty());
+}
+
+#[tokio::test]
+async fn a_production_site_refuses_the_development_only_tools() {
+    let setup = setup().await;
+    // Back to the production profile a new site gets, through the control API as the command line does.
+    shade_desk::client::call(
+        &setup.home,
+        hyper::Method::POST,
+        "/sites/blog/mode",
+        Some(&serde_json::json!({ "mode": "production" })),
+    )
+    .await
+    .unwrap();
+    for (tool, arguments) in [
+        ("run_tests", serde_json::json!({})),
+        ("link_module", serde_json::json!({ "folder": "/tmp/module" })),
+    ] {
+        let result = call(&setup, tool, arguments).await;
+        assert!(failed(&result), "{tool}: {}", text(&result));
+        assert!(text(&result).contains("production mode"), "{tool}: {}", text(&result));
+    }
+    // The observation tools still answer.
+    let result = call(&setup, "site_status", serde_json::json!({})).await;
+    assert!(!failed(&result), "{}", text(&result));
 }
 
 #[tokio::test]

@@ -26,7 +26,9 @@ const MAX_LINES: usize = 500;
 
 const INSTRUCTIONS: &str = "Shade Desk runs SHADE sites on this machine, each at http://<site>.localhost:4780 with its \
 admin at http://admin.<site>.localhost:4780. These tools start and stop sites, read their logs and database, take and \
-restore snapshots, run SHADE's tests and say where its checkout stands in git. A site's content (pages, entries, settings) goes through SHADE's own MCP at \
+restore snapshots, run SHADE's tests and say where its checkout stands in git. A site in the production profile (the \
+default) runs the built image with release mode on: the observation tools (logs, database, queue, doctor) are there, \
+but tests and module linking are not — switch the site to dev first. A site's content (pages, entries, settings) goes through SHADE's own MCP at \
 <admin address>/api/mcp, not through Desk.";
 
 type ToolResult = std::result::Result<CallToolResult, ErrorData>;
@@ -199,6 +201,19 @@ impl Desk {
 
     async fn site_call(&self, name: &str, action: &str) -> desk_core::Result<serde_json::Value> {
         client::call(&self.home, Method::POST, &format!("/sites/{name}/{action}"), None).await
+    }
+
+    /// Refuses a development-only tool on a site in the production profile: the site runs the built image with
+    /// release mode on, so there is no checkout to develop or test against — only the observation tools make sense.
+    async fn refuse_production(&self, name: &str) -> desk_core::Result<()> {
+        let state = self.state(name).await?;
+        if state.mode.is_production() {
+            return Err(Error::new(format!(
+                "{name} runs in production mode (the built image, release mode on), where this does not apply: \
+switch it to dev first (shade-desk mode {name} dev)"
+            )));
+        }
+        Ok(())
     }
 
     async fn snapshots(&self, name: &str) -> desk_core::Result<serde_json::Value> {
@@ -485,6 +500,7 @@ impl Desk {
     async fn run_tests(&self, Parameters(args): Parameters<TestArgs>) -> ToolResult {
         let result = async {
             let name = self.site_name(args.site)?;
+            self.refuse_production(&name).await?;
             let suite = match args.suite.as_deref().unwrap_or("unit") {
                 "unit" => Suite::Unit,
                 "browser" => Suite::Browser,
@@ -603,6 +619,7 @@ impl Desk {
     async fn link_module(&self, Parameters(args): Parameters<LinkArgs>) -> ToolResult {
         let result = async {
             let name = self.site_name(args.site)?;
+            self.refuse_production(&name).await?;
             let body = serde_json::json!({ "folder": args.folder, "linked": args.linked.unwrap_or(true) });
             client::call(&self.home, Method::POST, &format!("/sites/{name}/modules"), Some(&body)).await
         };

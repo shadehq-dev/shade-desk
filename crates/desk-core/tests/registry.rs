@@ -166,10 +166,18 @@ fn release_mode_is_switched_on_and_off_and_saved() {
     let dir = TempDir::new();
     fixtures::shade_checkout(&dir.path().join("blog"));
     let mut registry = Registry::default();
+    // A new site is in the production profile, which is always release mode.
     let site = registry.add(&dir.path().join("blog"), None).unwrap();
-    assert!(!site.release);
+    assert_eq!(site.mode, Mode::Production);
+    assert!(site.release);
+    assert!(site.release_effective());
+    // A production-mode site cannot switch release off.
+    assert!(registry.set_release("blog", false).is_err());
 
-    // Twice is once, and the flag is kept in sites.json only when on.
+    // In dev mode the flag switches freely; twice is once, and it is kept in sites.json only when on.
+    registry.set_mode("blog", Mode::Dev).unwrap();
+    let site = registry.set_mode("blog", Mode::Dev).unwrap();
+    assert!(!site.release);
     registry.set_release("blog", true).unwrap();
     let site = registry.set_release("blog", true).unwrap();
     assert!(site.release);
@@ -187,27 +195,59 @@ fn release_mode_is_switched_on_and_off_and_saved() {
 }
 
 #[test]
-fn mode_is_dev_by_default_and_switched_and_saved() {
+fn mode_is_production_by_default_and_switched_and_saved() {
     let dir = TempDir::new();
     fixtures::shade_checkout(&dir.path().join("blog"));
     let mut registry = Registry::default();
     let site = registry.add(&dir.path().join("blog"), None).unwrap();
-    assert_eq!(site.mode, Mode::Dev);
-    assert_eq!(Mode::parse("dev").unwrap(), Mode::Dev);
+    assert_eq!(site.mode, Mode::Production);
+    assert_eq!(Mode::parse("production").unwrap(), Mode::Production);
     assert_eq!(Mode::parse("image").unwrap(), Mode::Image);
+    assert_eq!(Mode::parse("dev").unwrap(), Mode::Dev);
     assert!(Mode::parse("prod").is_err());
+    assert!(Mode::Production.runs_image() && Mode::Image.runs_image() && !Mode::Dev.runs_image());
+    assert!(Mode::Production.is_production() && !Mode::Image.is_production());
 
-    // Twice is once, and the mode is kept in sites.json only when not dev.
+    // Twice is once, and the mode is kept in sites.json only when not dev. Switching away from production switches
+    // release off; switching to it switches release on.
     registry.set_mode("blog", Mode::Image).unwrap();
     let site = registry.set_mode("blog", Mode::Image).unwrap();
     assert_eq!(site.mode, Mode::Image);
+    assert!(!site.release);
     assert!(registry.set_mode("shop", Mode::Image).is_err());
     let file = dir.path().join("sites.json");
     registry.save(&file).unwrap();
     assert!(std::fs::read_to_string(&file).unwrap().contains(r#""mode": "image""#));
     assert_eq!(Registry::load(&file).unwrap().get("blog").unwrap().mode, Mode::Image);
 
+    registry.set_mode("blog", Mode::Production).unwrap();
+    let site = registry.get("blog").unwrap();
+    assert_eq!(site.mode, Mode::Production);
+    assert!(site.release);
+    registry.save(&file).unwrap();
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains(r#""mode": "production""#)
+    );
+
     registry.set_mode("blog", Mode::Dev).unwrap();
     registry.save(&file).unwrap();
     assert!(!std::fs::read_to_string(&file).unwrap().contains("mode"));
+}
+
+#[test]
+fn a_site_without_a_mode_in_sites_json_stays_dev() {
+    // A registry written before the production profile existed has no mode: it keeps dev, not production.
+    let dir = TempDir::new();
+    let file = dir.path().join("sites.json");
+    std::fs::write(
+        &file,
+        r#"{ "sites": [{ "name": "blog", "folder": "/blog", "kind": "shade", "slot": 0 }] }"#,
+    )
+    .unwrap();
+    let registry = Registry::load(&file).unwrap();
+    let site = registry.get("blog").unwrap();
+    assert_eq!(site.mode, Mode::Dev);
+    assert!(!site.release_effective());
 }
