@@ -1,5 +1,6 @@
 //! Generated secrets, and files only their owner may read.
 
+use crate::error::Context;
 use crate::{Error, Result};
 use std::path::Path;
 
@@ -15,7 +16,7 @@ pub fn random_hex(bytes: usize) -> Result<String> {
 /// `%LOCALAPPDATA%`.
 pub fn write_private(path: &Path, contents: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+        std::fs::create_dir_all(parent).context(format!("making {}", parent.display()))?;
     }
     // A name of its own, so two writers of one file never share a partial one.
     let name = path
@@ -28,10 +29,12 @@ pub fn write_private(path: &Path, contents: &str) -> Result<()> {
         options.write(true).create(true).truncate(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&partial)?;
+        let mut file = options
+            .open(&partial)
+            .context(format!("writing {}", partial.display()))?;
         std::io::Write::write_all(&mut file, contents.as_bytes())?;
         file.sync_all()?;
     }
-    std::fs::rename(&partial, path)?;
+    std::fs::rename(&partial, path).context(format!("moving {} to {}", partial.display(), path.display()))?;
     Ok(())
 }

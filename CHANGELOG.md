@@ -3,6 +3,12 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## Unreleased
+
+- File errors on a start or a remove now name what Desk tried (the path and the step): a bare "Access is denied.
+  (os error 5)" became "opening …/logs/api.log for appending: Access is denied. (os error 5)", and likewise for the
+  setup and import logs, the agent's files in the checkout, Desk's own secret files and the .env block's removal.
+
 ## 0.1.17 (18 December 2026)
 
 - A start of an image-run site no longer fails with "port taken" when a previous daemon died without stopping it:

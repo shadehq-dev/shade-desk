@@ -629,11 +629,12 @@ impl Daemon {
     fn import_log(&self, name: &str, line: &str) -> Result<()> {
         use std::io::Write;
         let dir = self.home.logs_dir(name);
-        std::fs::create_dir_all(&dir)?;
+        std::fs::create_dir_all(&dir).context(format!("making {}", dir.display()))?;
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(dir.join("import.log"))?;
+            .open(dir.join("import.log"))
+            .context(format!("opening {}", dir.join("import.log").display()))?;
         writeln!(file, "[shade-desk] {line}")?;
         Ok(())
     }
@@ -1065,8 +1066,8 @@ impl Daemon {
         }
         let log = test_run::log_file(&self.home, name);
         let begun = std::fs::create_dir_all(self.home.logs_dir(name))
-            .and_then(|()| std::fs::write(&log, ""))
-            .map_err(Error::from)
+            .context(format!("making {}", self.home.logs_dir(name).display()))
+            .and_then(|()| std::fs::write(&log, "").context(format!("writing {}", log.display())))
             .and_then(|()| test_run::remember(&self.home, name, &record));
         if let Err(error) = begun {
             self.tests.lock().expect("tests").remove(name);

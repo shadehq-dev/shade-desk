@@ -74,17 +74,26 @@ impl Log {
     /// Opens `path` for appending, moving it aside first when it is past `limit` already.
     pub async fn open(path: &Path, limit: u64) -> Result<Log> {
         if let Some(parent) = path.parent() {
-            tokio::fs::create_dir_all(parent).await?;
+            tokio::fs::create_dir_all(parent)
+                .await
+                .context(format!("making {}", parent.display()))?;
         }
         if tokio::fs::metadata(path).await.is_ok_and(|meta| meta.len() > limit) {
-            tokio::fs::rename(path, Log::previous(path)).await?;
+            tokio::fs::rename(path, Log::previous(path))
+                .await
+                .context(format!("moving {} aside", path.display()))?;
         }
         let file = tokio::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(path)
-            .await?;
-        let size = file.metadata().await?.len();
+            .await
+            .context(format!("opening {} for appending", path.display()))?;
+        let size = file
+            .metadata()
+            .await
+            .context(format!("reading {}", path.display()))?
+            .len();
         Ok(Log {
             path: path.to_path_buf(),
             file,
