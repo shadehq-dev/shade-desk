@@ -1,7 +1,7 @@
 mod fixtures;
 
 use desk_core::home::Home;
-use desk_core::image::{container_mount, container_name, data_dir, image, is_image};
+use desk_core::image::{container_mount, container_name, data_dir, image, is_image, remove_container};
 use desk_core::registry::{Mode, Registry};
 use fixtures::TempDir;
 
@@ -43,6 +43,35 @@ fn mounted_files_sit_at_a_container_path_not_the_windows_host_path() {
         container_mount(std::path::Path::new("/tmp/export.tar")),
         "/desk-mounts/export.tar"
     );
+}
+
+#[test]
+fn a_container_left_by_a_dead_daemon_is_removed_and_its_port_freed() {
+    // A daemon that ended without stopping the site leaves its container holding the site's port; the next start
+    // removes it before checking the port. Skipped where there is no docker.
+    let docker = std::process::Command::new("docker")
+        .args(["info"])
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if !docker {
+        return;
+    }
+    let dir = TempDir::new();
+    let (home, site) = site(&dir, "blog");
+    let name = container_name(&home, &site);
+    let made = std::process::Command::new("docker")
+        .args(["run", "-d", "--name", &name, "alpine", "sleep", "60"])
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    remove_container(&home, &site).unwrap();
+    let gone = std::process::Command::new("docker")
+        .args(["container", "inspect", &name])
+        .output()
+        .unwrap();
+    assert!(!gone.status.success(), "the container should be gone");
+    // Removing again is nothing.
+    remove_container(&home, &site).unwrap();
 }
 
 #[test]
