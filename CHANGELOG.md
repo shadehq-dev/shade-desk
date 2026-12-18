@@ -3,7 +3,7 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
-## Unreleased
+## 0.1.16 (18 December 2026)
 
 - Console commands that take a file on an image-run site (`env --check`, export, import) failed with docker's
   "invalid mode": the file was mounted at its Windows host path, whose drive-letter colon breaks `-v`'s parsing.
