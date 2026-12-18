@@ -3,7 +3,7 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
-## Unreleased
+## 0.1.13 (18 December 2026)
 
 - A new site runs in the **production profile** by default (`shade-desk mode <site> production|dev` switches): the
   SHADE image built from its checkout in one container, with release mode on, so the development-only variables are
