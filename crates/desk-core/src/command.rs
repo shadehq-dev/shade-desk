@@ -121,7 +121,21 @@ pub fn output_within(
     })
 }
 
-/// A finished program's stdout, trimmed, or what it printed when it failed.
+/// The last `limit` lines of `text`, trimmed; empty when it says nothing.
+fn tail(text: &str, limit: usize) -> String {
+    text.trim()
+        .lines()
+        .rev()
+        .take(limit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A finished program's stdout, trimmed, or what it printed when it failed: the last lines of each stream on its own,
+/// so one stream's noise cannot push the other's error out of the message.
 pub fn finish(result: std::io::Result<std::process::Output>, what: &str) -> Result<String> {
     let out = result.map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => Error::new(format!("{what}: the program is not installed or not on PATH")),
@@ -135,23 +149,11 @@ pub fn finish(result: std::io::Result<std::process::Output>, what: &str) -> Resu
         String::from_utf8_lossy(&out.stdout),
     ]
     .iter()
-    .map(|text| text.trim().to_string())
+    .map(|text| tail(text, 15))
     .filter(|text| !text.is_empty())
     .collect::<Vec<_>>()
     .join("\n");
-    let tail: Vec<&str> = said
-        .lines()
-        .rev()
-        .take(15)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    Err(Error::new(format!(
-        "{what} failed ({}):\n{}",
-        out.status,
-        tail.join("\n")
-    )))
+    Err(Error::new(format!("{what} failed ({}):\n{said}", out.status)))
 }
 
 /// Makes this process's own stdin, stdout and stderr not inheritable, so a long-lived program it starts (the daemon,
