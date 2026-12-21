@@ -17,11 +17,11 @@ export const commands = {
 	down: (site: string) => __TAURI_INVOKE<null>("down", { site }),
 	/**  Stops a site and starts it again, as `shade-desk restart`. */
 	restart: (site: string) => __TAURI_INVOKE<null>("restart", { site }),
-	/**  Opens a site's frontend, or its admin, in the developer's browser: only a site's own addresses. */
-	openSite: (site: string, admin: boolean) => __TAURI_INVOKE<null>("open_site", { site, admin }),
-	/**  Opens the errors page of a site's admin in the browser: an error line's way to what the admin recorded. */
+	/**  Opens a site's frontend, or its dash, in the developer's browser: only a site's own addresses. */
+	openSite: (site: string, dash: boolean) => __TAURI_INVOKE<null>("open_site", { site, dash }),
+	/**  Opens the errors page of a site's dash in the browser: an error line's way to what the dash recorded. */
 	openErrors: (site: string) => __TAURI_INVOKE<null>("open_errors", { site }),
-	/**  The logs a site has so far (api, admin, site, setup, tests). */
+	/**  The logs a site has so far (api, dash, site, setup, tests). */
 	logs: (site: string) => __TAURI_INVOKE<string[]>("logs", { site }),
 	/**  Follows a site's log: its last lines, then each new one, as the news `log` under `follow` (the window's id). */
 	followLog: (site: string, process: string, follow: string) => __TAURI_INVOKE<null>("follow_log", { site, process, follow }),
@@ -79,7 +79,7 @@ export const commands = {
 	linkModule: (site: string, folder: string, linked: boolean) => __TAURI_INVOKE<null>("link_module", { site, folder, linked }),
 	/**
 	 *  Switches a site's release mode on or off: its API then refuses the development-only variables (the
-	 *  release-build marker goes into its apps/api) and its admin starts with DevTools disabled; a running site
+	 *  release-build marker goes into its apps/api) and its dash starts with DevTools disabled; a running site
 	 *  starts again with it. A site in production mode cannot switch it off.
 	 */
 	setRelease: (site: string, on: boolean) => __TAURI_INVOKE<null>("set_release", { site, on }),
@@ -153,11 +153,11 @@ export const commands = {
 	 *  value, Desk's block, and what SHADE's `env --check` finds with Desk's values in.
 	 */
 	siteEnv: (site: string) => __TAURI_INVOKE<SiteEnv>("site_env", { site }),
-	/**  The site's admin password from Desk's block in its `.env`, asked for only to show it for a few seconds. */
+	/**  The site's owner password from Desk's block in its `.env`, asked for only to show it for a few seconds. */
 	adminPassword: (site: string) => __TAURI_INVOKE<string>("admin_password", { site }),
 	/**  One variable's value in a site's `.env`, a secret's too, which the window shows for a few seconds. */
 	envValue: (site: string, name: string) => __TAURI_INVOKE<string>("env_value", { site, name }),
-	/**  Starts a stopped site again from an empty database with a new admin, after a snapshot of what was there. */
+	/**  Starts a stopped site again from an empty database with a new owner account, after a snapshot of what was there. */
 	resetSite: (site: string) => __TAURI_INVOKE<Site>("reset_site", { site }),
 	/**
 	 *  Cancels a new site's clone: it stops at the next step and cleans up. The site may not be registered yet, so
@@ -457,14 +457,14 @@ export type Site = {
 	state: State,
 	/**  Why it failed, or what it is doing while it starts. */
 	message: string | null,
-	adminUrl: string,
+	dashUrl: string,
 	frontendUrl: string | null,
 	/**  Its Mailpit inbox, with mail on. */
 	mailUrl: string | null,
 	processes: Process[],
 	/**  The services switched on for it: `mail`, `files`, `services`. */
 	services: string[],
-	/**  Release mode on: the site's API refuses the development-only variables and its admin runs without DevTools. */
+	/**  Release mode on: the site's API refuses the development-only variables and its dash runs without DevTools. */
 	release: boolean,
 	/**  How the site runs: `dev` (its checkout) or `image` (the SHADE image built from it). */
 	mode: string,

@@ -11,11 +11,13 @@ use crate::postgres::{Postgres, RolePasswords, SecretColumn, app_role, backup_ro
 use crate::process::{Spec, node_bin};
 use crate::registry::{Service, Site};
 use crate::valkey::Valkey;
-use crate::{Error, Result, env_file, ports, secrets};
+use crate::{Error, Result, env_file, http, ports, secrets};
+use hyper::Method;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 /// The database addresses only the API and SHADE's console commands get.
 const OWNER_AND_BACKUP: [&str; 2] = ["DATABASE_OWNER_URL", "DATABASE_BACKUP_URL"];
@@ -34,7 +36,8 @@ const APP_SECRET: &str = "APP_SECRET";
 /// The `APP_SECRET` before a rotation, kept until SHADE has sealed everything again with the new one.
 const APP_SECRET_PREVIOUS: &str = "APP_SECRET_PREVIOUS";
 const SETUP: &str = "SETUP";
-const BUILD_TOKEN: &str = "SHADE_API_TOKEN";
+/// The frontend's build token in `site.env`.
+pub const BUILD_TOKEN: &str = "SHADE_API_TOKEN";
 const SEEDED: &str = "SEEDED";
 /// The password of the role `query_db` reads the database with.
 const READ_PASSWORD: &str = "READ_PASSWORD";
@@ -53,7 +56,7 @@ const MAIL_SET: &str = "MAIL_SET";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ports {
     pub api: u16,
-    pub admin: u16,
+    pub dash: u16,
     pub frontend: u16,
     /// Mailpit's SMTP and its inbox (plans/d4-plan-2026-11-14.md, section 2).
     pub mail_smtp: u16,
@@ -70,7 +73,7 @@ impl Ports {
         let first = site.first_port();
         Ports {
             api: first,
-            admin: first + 1,
+            dash: first + 1,
             frontend: first + 2,
             mail_smtp: first + 3,
             mail_inbox: first + 4,
@@ -81,9 +84,10 @@ impl Ports {
     }
 }
 
-/// Where the team opens the admin: the site's `SHADE_API_URL`.
-pub fn admin_url(name: &str) -> String {
-    format!("http://admin.{name}.localhost:{}", ports::PROXY)
+/// Where the team opens the dash: the site's `SHADE_DASH_URL` (and `SHADE_API_URL`, which the dash host also
+/// answers on, its dev server forwarding the API's paths).
+pub fn dash_url(name: &str) -> String {
+    format!("http://dash.{name}.localhost:{}", ports::PROXY)
 }
 
 /// The marker a SHADE image carries (`apps/api/Dockerfile` bakes it in) and `apps/api/src/config.ts` reads beside the
@@ -277,12 +281,13 @@ impl Values {
             ("DATABASE_BACKUP_URL", self.database_backup_url.clone()),
             ("REDIS_URL", self.redis_url.clone()),
             ("APP_SECRET", self.app_secret.clone()),
-            ("SHADE_API_URL", admin_url(&self.site.name)),
-            ("SHADE_ADMIN_URL", String::new()),
+            ("SHADE_API_URL", dash_url(&self.site.name)),
+            // Where the team opens the dash: its sign-in, passkeys and the links in the team's emails use it.
+            ("SHADE_DASH_URL", dash_url(&self.site.name)),
             ("SHADE_USER_URL", String::new()),
-            // The site's own admin address: the sign-in cookie and the account links land on the host the team
+            // The site's own dash address: the sign-in cookie and the account links land on the host the team
             // actually opens, not on a guessed one.
-            ("SHADE_ACCOUNT_URL", admin_url(&self.site.name)),
+            ("SHADE_ACCOUNT_URL", dash_url(&self.site.name)),
             ("SHADE_API_ROLE", "all".to_string()),
             // Modules' migrations run only when the API starts (and core's with them).
             ("MIGRATE_ON_START", "true".to_string()),
@@ -399,27 +404,27 @@ impl Values {
         paths
     }
 
-    /// The admin's dev server, forwarding the API's paths to the site's API.
-    pub fn admin(&self) -> Result<Spec> {
-        let dir = self.shade_dir.join("apps/admin");
+    /// The dash's dev server, forwarding the API's paths to the site's API.
+    pub fn dash(&self) -> Result<Spec> {
+        let dir = self.shade_dir.join("apps/dash");
         let nuxt = node_bin(&dir, "nuxt", "nuxt")?;
-        // The admin's dev server gets SHADE's environment but the owner's and the backup role's addresses.
+        // The dash's dev server gets SHADE's environment but the owner's and the backup role's addresses.
         let mut env = self.shade_env();
         env.retain(|(name, _)| !OWNER_AND_BACKUP.contains(&name.as_str()));
-        env.push(("NUXT_PORT".into(), self.ports.admin.to_string()));
+        env.push(("NUXT_PORT".into(), self.ports.dash.to_string()));
         env.push(("NUXT_HOST".into(), "127.0.0.1".into()));
         // Nuxt's own port would else follow the API's PORT from SHADE's .env.
-        env.push(("PORT".into(), self.ports.admin.to_string()));
+        env.push(("PORT".into(), self.ports.dash.to_string()));
         env.push((
             "SHADE_API_DEV_URL".into(),
             format!("http://localhost:{}", self.ports.api),
         ));
         if self.site.release {
-            // Release mode: the admin's dev server runs without Nuxt DevTools, as a built admin does.
+            // Release mode: the dash's dev server runs without Nuxt DevTools, as a built dash does.
             env.push(("NUXT_DEVTOOLS".into(), "false".into()));
         }
         Ok(self.spec(
-            "admin",
+            "dash",
             "node",
             vec![nuxt.into(), "dev".into(), "--dotenv".into(), "../../.env".into()],
             dir,
@@ -449,7 +454,7 @@ impl Values {
                 "SHADE_API_TOKEN".into(),
                 stored.build_token().unwrap_or_default().to_string(),
             ),
-            ("SHADE_USER_URL".into(), admin_url(&self.site.name)),
+            ("SHADE_USER_URL".into(), dash_url(&self.site.name)),
             ("SHADE_MEDIA_BASE_URL".into(), String::new()),
             // An image-run site's API refuses dev modules, so its frontend loads none either.
             (
@@ -542,9 +547,9 @@ impl Values {
         Ok(())
     }
 
-    /// The frontend's build token, made for the site's admin with SHADE's `create-token --json` (no sign-in, no API
+    /// The frontend's build token, made for the site's owner with SHADE's `create-token --json` (no sign-in, no API
     /// needed). The token is read from its stdout and never logged.
-    fn build_token(&self) -> Result<String> {
+    pub fn build_token(&self) -> Result<String> {
         let mut command = self.console("create-token")?;
         command
             .args(["--email", ADMIN_EMAIL, "--kind", "build"])
@@ -735,14 +740,66 @@ impl Values {
             .map_err(|error| Error::new(format!("{error} ({})", String::from_utf8_lossy(&out.stderr).trim())))
     }
 
-    /// The site's admin, made with SHADE's `create-admin --json`, the password on stdin.
-    fn create_admin(&self, password: &str) -> Result<()> {
-        let mut command = self.console("create-admin")?;
-        command
-            .args(["--email", ADMIN_EMAIL, "--name", ADMIN_NAME])
-            .args(["--password-stdin", "--json"]);
-        let printed = self.run_step("the admin (create-admin)", &mut command, Some(&format!("{password}\n")))?;
-        admin_made(&printed)
+    /// The site's owner account, made through the dash host's web route (`POST /api/auth/owner-setup` on
+    /// `dash.<site>.localhost`, exactly as on a deployed instance), with the one-time code the API prints in its
+    /// startup log. Async: it waits for the API to have printed the code and then asks the dash host.
+    pub async fn create_owner(&self, password: &str) -> Result<()> {
+        let what = "the owner account (POST /api/auth/owner-setup on the dash host)";
+        let code = self.owner_code().await.ok_or_else(|| {
+            Error::new(format!(
+                "{what}: the API's log has no owner-setup code; is the API running?"
+            ))
+        })?;
+        let host = format!("dash.{}.localhost:{}", self.site.name, ports::PROXY);
+        let origin = dash_url(&self.site.name);
+        let answer = http::request_as(
+            Method::POST,
+            ports::PROXY,
+            "/api/auth/owner-setup",
+            &[("origin", origin.as_str())],
+            Some(&serde_json::json!({
+                "code": code,
+                "email": ADMIN_EMAIL,
+                "name": ADMIN_NAME,
+                "password": password,
+            })),
+            Duration::from_secs(30),
+            &host,
+        )
+        .await?;
+        let body = String::from_utf8_lossy(&answer.body);
+        if !answer.status.is_success() || !body.contains(ADMIN_EMAIL) {
+            self.log_step(
+                what,
+                &format!(
+                    "answered {}: {}",
+                    answer.status,
+                    body.chars().take(300).collect::<String>()
+                ),
+            )?;
+            return Err(Error::new(format!(
+                "{what} was refused ({}): {}",
+                answer.status,
+                body.chars().take(200).collect::<String>()
+            )));
+        }
+        self.log_step(what, "made")?;
+        Ok(())
+    }
+
+    /// The one-time owner-setup code from the API's log (`…enter this code to create the owner account: XXXX-…`),
+    /// the last one printed: an earlier one stays valid to its hour, the last is the one that works longest. Waits
+    /// for the API to have printed it (it prints at start-up and repeats while no owner exists).
+    async fn owner_code(&self) -> Option<String> {
+        let log = self.logs.join("api.log");
+        for _ in 0..120 {
+            let text = tokio::fs::read_to_string(&log).await.ok()?;
+            if let Some(code) = owner_code_in(&text) {
+                return Some(code);
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        None
     }
 
     /// How the site is, from SHADE's `status --json` (the database, migrations, the worker's heartbeat, modules), with
@@ -844,7 +901,7 @@ impl Values {
         }
         let env: Vec<(String, String)> = vec![
             ("SHADE_API_URL".into(), format!("http://localhost:{}", self.ports.api)),
-            ("SHADE_ADMIN_URL".into(), admin_url(&self.site.name)),
+            ("SHADE_DASH_URL".into(), dash_url(&self.site.name)),
             ("SHADE_SITE_URL".into(), frontend_url(&self.site.name)),
             ("SHADE_ADMIN_EMAIL".into(), ADMIN_EMAIL.into()),
             ("SHADE_ADMIN_PASSWORD".into(), admin_password(&self.site)?),
@@ -858,7 +915,7 @@ impl Values {
 
 /// Node, running `argv[1]` and starting it again when a file under `argv[2..]` changes: what `node --watch` does, but a
 /// change is a new modification time or size. Windows also reports a read as a change when the drive keeps last-access
-/// times (on by default on many), so with `node --watch` every process reading SHADE's sources (the admin's and the
+/// times (on by default on many), so with `node --watch` every process reading SHADE's sources (the dash's and the
 /// frontend's dev servers, the API itself, a virus scanner) restarted the API, a request in between failing. A burst of
 /// changes (an editor writing several files) is coalesced into one restart after a short quiet, and restarts are at
 /// least a minimum interval apart, so editing does not restart the API constantly. Each change is logged with its
@@ -967,22 +1024,15 @@ pub fn token_from(printed: &str) -> Result<String> {
     }
 }
 
-/// Checks what `create-admin --json` printed (its last line: `{ id, email, role }`) names Desk's admin.
-pub fn admin_made(printed: &str) -> Result<()> {
-    #[derive(Deserialize)]
-    struct Made {
-        email: String,
-        role: String,
-    }
-    let made: Made = serde_json::from_str(printed.lines().last().unwrap_or_default())
-        .map_err(|error| Error::new(format!("create-admin printed no team member: {error}")))?;
-    if made.email != ADMIN_EMAIL || made.role != "admin" {
-        return Err(Error::new(format!(
-            "create-admin made {} as {}, not {ADMIN_EMAIL} as admin",
-            made.email, made.role
-        )));
-    }
-    Ok(())
+/// The one-time owner-setup code in the API's log `text`: the API prints
+/// `…enter this code to create the owner account: XXXX-XXXX-XXXX` (Crockford base32, grouped in fours) at start-up
+/// and every few minutes while no owner exists. The last one printed is returned.
+pub fn owner_code_in(text: &str) -> Option<String> {
+    let marker = "enter this code to create the owner account: ";
+    let line = text.lines().rev().find(|line| line.contains(marker))?;
+    let code = line.split(marker).nth(1)?.trim();
+    let plain: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    (plain.len() == 12 && plain.chars().all(|c| c.is_ascii_alphanumeric())).then(|| code.to_string())
 }
 
 /// What SHADE's `status --json` reports of a site.
@@ -1227,8 +1277,8 @@ pub fn write_env_block(site: &Site, password: &str) -> Result<()> {
     };
     let lines = vec![
         format!(
-            "# Under Shade Desk this site's admin is {}; sign in there with:",
-            admin_url(&site.name)
+            "# Under Shade Desk this site's dash is {}; sign in there with:",
+            dash_url(&site.name)
         ),
         format!("# Admin email: {ADMIN_EMAIL}"),
         format!("{PASSWORD_LINE}{password}"),
@@ -1291,9 +1341,10 @@ pub fn remove_data(home: &Home, site: &Site, postgres: &Postgres, valkey: &Valke
 }
 
 /// Sets the site up when it is not yet: a new database (an unfinished one is dropped first), its Valkey number
-/// emptied, core's migrations, the admin, and Desk's block in the site's `.env`. Blocking: run it off the async
-/// threads.
-pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey: &Valkey) -> Result<()> {
+/// emptied, core's migrations, and Desk's block in the site's `.env`. Returns the owner account's password when the
+/// site was set up fresh (the owner itself is made afterwards through the dash host's web route, once the API runs:
+/// `Values::create_owner`), or None when the site was set up already. Blocking: run it off the async threads.
+pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey: &Valkey) -> Result<Option<String>> {
     let name = database_name(&values.site.name);
     let passwords = stored.role_passwords()?;
     // A database an older Desk made has no running role: SHADE refuses to run as its owner, so it is made again from
@@ -1301,7 +1352,7 @@ pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey:
     if stored.is_set_up() && postgres.database_exists(&name)? && postgres.role_exists(&app_role(&name)?)? {
         // The roles' passwords follow site.env, should someone have changed one of them.
         postgres.ensure_database(&name, &passwords)?;
-        return Ok(());
+        return Ok(None);
     }
     for key in SETUP_KEYS {
         stored.unset(key)?;
@@ -1314,10 +1365,6 @@ pub fn set_up(values: &Values, stored: &mut Stored, postgres: &Postgres, valkey:
 
     let admin_password = secrets::random_hex(16)?;
     write_env_block(&values.site, &admin_password)?;
-    values.create_admin(&admin_password)?;
-    if values.site.kind.frontend_dir(&values.site.folder).is_some() {
-        let token = values.build_token()?;
-        stored.set(BUILD_TOKEN, &token)?;
-    }
-    stored.set(SETUP, "done")
+    stored.set(SETUP, "done")?;
+    Ok(Some(admin_password))
 }

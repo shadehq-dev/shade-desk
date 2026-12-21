@@ -24,7 +24,7 @@ pub struct Site {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cloned: bool,
     /// Release mode: the site's `apps/api` carries the `release-build.json` marker a SHADE image has, so the API
-    /// refuses the development-only variables (`SHADE_DEV_MODULES`, `SHADE_TEST_ENTITIES`), and the admin starts
+    /// refuses the development-only variables (`SHADE_DEV_MODULES`, `SHADE_TEST_ENTITIES`), and the dash starts
     /// with Nuxt DevTools disabled. Always on in production mode.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub release: bool,
@@ -38,7 +38,7 @@ fn is_dev(mode: &Mode) -> bool {
 }
 
 /// How a site runs: `production` (the default for a new site: the SHADE image built from the site's checkout, one
-/// container serving the built admin, with release mode on, so the development-only variables are refused exactly
+/// container serving the built dash, with release mode on, so the development-only variables are refused exactly
 /// as in production), `image` (the same container without the release marker's guarantees on a checkout) or `dev`
 /// (from its git checkout: the watcher restarts the API on a change, dev modules load).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -71,7 +71,7 @@ impl Mode {
     }
 
     /// Whether the site runs from the SHADE image built from its checkout (one container, the API serving the
-    /// built admin), in production or image mode.
+    /// built dash), in production or image mode.
     pub fn runs_image(self) -> bool {
         matches!(self, Mode::Image | Mode::Production)
     }
@@ -135,8 +135,8 @@ pub struct Registry {
     pub sites: Vec<Site>,
 }
 
-/// Names become host names (`<name>.localhost`, `admin.<name>.localhost`) and database names (`desk_<name>`): lowercase
-/// letters, digits and inner hyphens, at most 30 characters; `admin` would clash with the admin's own address.
+/// Names become host names (`<name>.localhost`, `dash.<name>.localhost`) and database names (`desk_<name>`): lowercase
+/// letters, digits and inner hyphens, at most 30 characters; `dash` would clash with the dash's own address.
 pub fn check_name(name: &str) -> Result<()> {
     check_slug(name, "a site's name")
 }
@@ -150,12 +150,12 @@ pub fn check_slug(name: &str, what: &str) -> Result<()> {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         && !name.starts_with('-')
         && !name.ends_with('-')
-        && name != "admin";
+        && name != "dash";
     if valid {
         Ok(())
     } else {
         Err(Error::new(format!(
-            "\"{name}\" cannot be {what}: lowercase letters, digits and inner hyphens, at most 30, and not \"admin\""
+            "\"{name}\" cannot be {what}: lowercase letters, digits and inner hyphens, at most 30, and not \"dash\""
         )))
     }
 }

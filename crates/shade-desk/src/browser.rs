@@ -4,12 +4,12 @@ use desk_core::Result;
 use desk_core::command::quiet;
 use desk_core::daemon::SiteState;
 
-/// The address `shade-desk open` and the `open_url` tool give: the frontend, or the admin when it is asked for or the
+/// The address `shade-desk open` and the `open_url` tool give: the frontend, or the dash when it is asked for or the
 /// site has no frontend.
-pub fn site_url(site: &SiteState, admin: bool) -> String {
-    match (admin, &site.frontend_url) {
+pub fn site_url(site: &SiteState, dash: bool) -> String {
+    match (dash, &site.frontend_url) {
         (false, Some(frontend)) => frontend.clone(),
-        _ => site.admin_url.clone(),
+        _ => site.dash_url.clone(),
     }
 }
 

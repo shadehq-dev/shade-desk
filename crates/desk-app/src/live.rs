@@ -48,14 +48,14 @@ pub struct Site {
     pub state: State,
     /// Why it failed, or what it is doing while it starts.
     pub message: Option<String>,
-    pub admin_url: String,
+    pub dash_url: String,
     pub frontend_url: Option<String>,
     /// Its Mailpit inbox, with mail on.
     pub mail_url: Option<String>,
     pub processes: Vec<Process>,
     /// The services switched on for it: `mail`, `files`, `services`.
     pub services: Vec<String>,
-    /// Release mode on: the site's API refuses the development-only variables and its admin runs without DevTools.
+    /// Release mode on: the site's API refuses the development-only variables and its dash runs without DevTools.
     pub release: bool,
     /// How the site runs: `dev` (its checkout) or `image` (the SHADE image built from it).
     pub mode: String,
@@ -131,7 +131,7 @@ impl From<daemon::SiteState> for Site {
             },
             message: site.message,
             mail_url,
-            admin_url: site.admin_url,
+            dash_url: site.dash_url,
             frontend_url: site.frontend_url,
             processes: site
                 .processes

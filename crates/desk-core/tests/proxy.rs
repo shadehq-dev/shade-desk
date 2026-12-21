@@ -9,10 +9,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 #[test]
-fn host_names_pick_the_admin_the_frontend_or_desk() {
+fn host_names_pick_the_dash_the_frontend_or_desk() {
     assert_eq!(target("localhost"), Target::Index);
     assert_eq!(target("127.0.0.1"), Target::Index);
-    assert_eq!(target("admin.blog.localhost"), Target::Admin("blog"));
+    assert_eq!(target("dash.blog.localhost"), Target::Dash("blog"));
     assert_eq!(target("blog.localhost"), Target::Frontend("blog"));
     assert_eq!(target("mail.blog.localhost"), Target::Mail("blog"));
     assert_eq!(target("files.blog.localhost"), Target::Files("blog"));

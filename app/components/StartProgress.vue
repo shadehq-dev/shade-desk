@@ -9,8 +9,9 @@ const { startedAt } = useLive()
 const steps = computed(() => [
   { message: 'preparing the database', label: t('StartProgress.database') },
   { message: 'starting the API', label: t('StartProgress.api') },
+  { message: 'starting the dash', label: t('StartProgress.dash') },
+  { message: 'creating the owner account', label: t('StartProgress.owner') },
   { message: 'adding the sample site', label: t('StartProgress.sample') },
-  { message: 'starting the admin', label: t('StartProgress.admin') },
   ...props.site.frontendUrl ? [{ message: 'starting the frontend', label: t('StartProgress.frontend') }] : []
 ])
 const at = computed(() => Math.max(0, steps.value.findIndex(step => step.message === props.site.message)))

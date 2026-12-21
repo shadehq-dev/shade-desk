@@ -1,5 +1,6 @@
-//! The daemon running a whole site: a fake workspace whose API, admin and frontend are a few lines of Node each, with a
-//! real Postgres and Valkey of the test's own on free ports. Skipped (with a note) without Node, PostgreSQL or Docker.
+//! The daemon running a whole site: a fake workspace whose API, dash and frontend are a few lines of Node each, with a
+//! real Postgres and Valkey of the test's own on free ports. Skipped (with a note) without Node, PostgreSQL or Docker,
+//! or when the .localhost proxy's port is taken (a Desk is running).
 
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
@@ -7,7 +8,7 @@ mod fixtures;
 use desk_core::daemon::{Daemon, State};
 use desk_core::home::Home;
 use desk_core::postgres::{Postgres, bin_dir};
-use desk_core::proxy::Route;
+use desk_core::proxy::{self, Route, Router};
 use desk_core::registry::{Registry, Service, Site};
 use desk_core::valkey::Valkey;
 use desk_core::{http, ports, services, site};
@@ -27,21 +28,32 @@ fn server(port: &str, routes: &str) -> String {
 /// SHADE's workspace in miniature: what Desk runs and calls, answering as the real parts do.
 fn fake_workspace(folder: &Path) {
     write(folder, "shade/apps/api/package.json", "{}");
+    // SHADE's API: it prints the one-time owner-setup code in its startup log while no owner exists, and its
+    // owner-setup route answers only on the dash host, as the real one does.
     write(
         folder,
         "shade/apps/api/src/server.ts",
-        &server(
-            "process.env.PORT",
-            "  if (req.url === '/health') { res.writeHead(200).end('{\"ok\":true}'); return }\n  res.writeHead(404).end()",
-        ),
+        r##"import { createServer } from 'node:http'
+import { writeFileSync } from 'node:fs'
+const port = Number(process.env.PORT)
+console.log('=================== SHADE: CREATE THE OWNER ACCOUNT ===================')
+console.log('Open http://dash.fake.localhost:4780/create-owner and enter this code to create the owner account: ABCD-EFGH-JKLM')
+createServer((req, res) => {
+  if (req.url === '/health') { res.writeHead(200).end('{"ok":true}'); return }
+  if (req.url === '/api/auth/owner-setup' && req.method === 'POST') {
+    if (req.headers.host !== 'dash.fake.localhost:4780') { res.writeHead(404).end(); return }
+    req.resume()
+    req.on('end', () => {
+      writeFileSync('../../../owner-made.txt', 'yes')
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"id":"t1","email":"admin@example.org"}')
+    })
+    return
+  }
+  res.writeHead(404).end()
+}).listen(port, '127.0.0.1')
+"##,
     );
-    // SHADE's create-admin --json: the admin it made.
-    write(
-        folder,
-        "shade/apps/api/src/console/create-admin.ts",
-        "if (!process.argv.includes('--json')) process.exit(1)\nprocess.stdin.resume()\nprocess.stdin.on('end', () => { console.log(JSON.stringify({ id: 't1', email: 'admin@example.org', role: 'admin' })); process.exit(0) })\n",
-    );
-    // SHADE's create-token --json: a build token for the admin, in one object.
+    // SHADE's create-token --json: a build token for the owner, in one object.
     write(
         folder,
         "shade/apps/api/src/console/create-token.ts",
@@ -70,19 +82,36 @@ fn fake_workspace(folder: &Path) {
         "shade/apps/api/src/console/settings.ts",
         "import { writeFileSync } from 'node:fs'\nwriteFileSync('../../../mail-settings.txt', process.argv.slice(2).join(' '))\n",
     );
-    write(folder, "shade/apps/admin/package.json", "{}");
+    write(folder, "shade/apps/dash/package.json", "{}");
     write(
         folder,
-        "shade/apps/admin/node_modules/nuxt/package.json",
+        "shade/apps/dash/node_modules/nuxt/package.json",
         r#"{"bin":{"nuxt":"bin/nuxt.mjs"}}"#,
     );
+    // SHADE's dash dev server: it proxies /api to the API with the request's headers unchanged (Host included), as
+    // Nuxt does with changeOrigin: false, so the API sees the dash host the browser asked for.
     write(
         folder,
-        "shade/apps/admin/node_modules/nuxt/bin/nuxt.mjs",
-        &server(
-            "process.env.NUXT_PORT",
-            "  if (req.url === '/die') process.exit(3)\n  res.writeHead(200).end('admin')",
-        ),
+        "shade/apps/dash/node_modules/nuxt/bin/nuxt.mjs",
+        r##"import { createServer, request } from 'node:http'
+const port = Number(process.env.NUXT_PORT)
+createServer((req, res) => {
+  if (req.url === '/die') process.exit(3)
+  if (req.url.startsWith('/api')) {
+    const target = new URL(process.env.SHADE_API_DEV_URL)
+    const proxy = request(
+      { hostname: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers },
+      (answer) => {
+        res.writeHead(answer.statusCode, answer.headers)
+        answer.pipe(res)
+      }
+    )
+    req.pipe(proxy)
+    return
+  }
+  res.writeHead(200).end('dash')
+}).listen(port, '127.0.0.1')
+"##,
     );
     write(folder, "site/package.json", r#"{"dependencies":{"astro":"7.4.6"}}"#);
     write(
@@ -204,6 +233,18 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
         eprintln!("skipped: needs Node, PostgreSQL 18 and Docker");
         return;
     }
+    // The owner account is made through the dash host, so the .localhost proxy runs here as the daemon's `run` runs
+    // it in production.
+    let proxy_listeners = match proxy::bind(ports::PROXY).await {
+        Ok(listeners) => listeners,
+        Err(_) => {
+            eprintln!(
+                "skipped: port {} (the .localhost proxy) is taken, is a Desk running?",
+                ports::PROXY
+            );
+            return;
+        }
+    };
     let dir = TempDir::new();
     let folder = dir.path().join("fake-workspace");
     fake_workspace(&folder);
@@ -233,30 +274,42 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
     );
     let _ = valkey.remove();
     let daemon = Arc::new(Daemon::with(home.clone(), postgres, valkey.clone()).unwrap());
+    let router: Router = {
+        let daemon = daemon.clone();
+        Arc::new(move |host| daemon.route(host))
+    };
+    let proxy_tasks: Vec<_> = proxy_listeners
+        .into_iter()
+        .map(|listener| tokio::spawn(proxy::serve(listener, router.clone())))
+        .collect();
 
     let (daemon_in_test, home_in_test) = (daemon.clone(), home.clone());
     let outcome = async move {
         let (daemon, home) = (daemon_in_test, home_in_test);
-        // Up: set up, token made, sample site added, all three processes answering.
+        // Up: set up, the owner made through the dash host, token made, sample site added, all three processes answering.
         let state = daemon.up("fake").await.unwrap();
         assert_eq!(state.state, State::Running, "{:?}", state.message);
         assert_eq!(state.message, None);
         let names: Vec<&str> = state.processes.iter().map(|process| process.name.as_str()).collect();
-        assert_eq!(names, ["api", "admin", "site"]);
+        assert_eq!(names, ["api", "dash", "site"]);
         let stored = site::Stored::load(&home, "fake").unwrap();
         assert_eq!(stored.build_token(), Some("shd_test"));
         assert!(folder.join("seeded.txt").is_file());
+        assert!(
+            folder.join("owner-made.txt").is_file(),
+            "the owner was made through the dash host's owner-setup route"
+        );
         assert!(site::admin_password(&registry.sites[0]).is_ok());
         // The frontend got the token: it answers 200 only with it.
         assert_eq!(http::status(5652, "/").await, Some(StatusCode::OK));
-        assert_eq!(daemon.route("admin.fake.localhost"), Route::Port(5651));
+        assert_eq!(daemon.route("dash.fake.localhost"), Route::Port(5651));
         assert_eq!(daemon.route("fake.localhost"), Route::Port(5652));
 
-        // The admin dies: the site's other processes are stopped and the site is marked failed, with why.
+        // The dash dies: the site's other processes are stopped and the site is marked failed, with why.
         let _ = http::status(5651, "/die").await;
         until("the site to fail", || daemon.status()[0].state == State::Failed).await;
         let message = daemon.status()[0].message.clone().unwrap_or_default();
-        assert!(message.starts_with("admin stopped"), "{message}");
+        assert!(message.starts_with("dash stopped"), "{message}");
         until("the API to stop", || ports::is_free(5650)).await;
 
         // Up again: no second setup, everything answers; down frees every port.
@@ -379,6 +432,9 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
     };
     let result = tokio::spawn(outcome).await;
     daemon.stop_everything().await;
+    for task in proxy_tasks {
+        task.abort();
+    }
     for service in [Service::Mail, Service::Files, Service::Services] {
         let _ = services::remove(
             &home,

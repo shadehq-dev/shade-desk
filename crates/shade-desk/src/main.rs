@@ -31,7 +31,7 @@ enum Command {
         name: String,
         /// Its frontend: a copy of this SHADE starter in site/ (a framework's minimal site, content-site: a blog or news
         /// site in Astro, or shop-and-booking: a shop and booking site in Astro, with the commerce and appointments
-        /// modules cloned into modules/ for their client packages); without it, the API and admin only.
+        /// modules cloned into modules/ for their client packages); without it, the API and dash only.
         #[arg(long, value_parser = desk_core::new_site::STARTERS)]
         starter: Option<String>,
     },
@@ -54,7 +54,7 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Starts a site again from an empty database with a new admin, after a snapshot of what was there.
+    /// Starts a site again from an empty database with a new owner account, after a snapshot of what was there.
     Reset {
         site: String,
         /// Do not ask (needed without a terminal).
@@ -78,7 +78,7 @@ enum Command {
     /// A site's logs: the last lines, or following them.
     Logs {
         site: String,
-        /// api, admin, site, setup, tests or import; all of them when left out.
+        /// api, dash, site, setup, tests or import; all of them when left out.
         process: Option<String>,
         #[arg(short, long)]
         follow: bool,
@@ -99,7 +99,7 @@ enum Command {
         stop: bool,
     },
     /// Switches a site's release mode on or off: on, its API carries the release-build marker a SHADE image has, so
-    /// the development-only variables (SHADE_DEV_MODULES, SHADE_TEST_ENTITIES) are refused, and its admin starts with
+    /// the development-only variables (SHADE_DEV_MODULES, SHADE_TEST_ENTITIES) are refused, and its dash starts with
     /// DevTools disabled. A running site starts again with it. A site in production mode cannot switch it off.
     Release {
         site: String,
@@ -107,7 +107,7 @@ enum Command {
         state: String,
     },
     /// Switches how a site runs: production (the default for a new site: the SHADE image built from the checkout, one
-    /// container serving the built admin, release mode on, dev-only variables refused as in production) or dev (its
+    /// container serving the built dash, release mode on, dev-only variables refused as in production) or dev (its
     /// checkout, the watcher restarting the API, dev modules load). image is the same container as production without
     /// the profile's release marker on the checkout; kept for sites already in it. A running site starts again in
     /// the other mode.
@@ -157,10 +157,10 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Opens a site's frontend, or its admin, in the browser.
+    /// Opens a site's frontend, or its dash, in the browser.
     Open {
         site: String,
-        #[arg(value_parser = ["admin"])]
+        #[arg(value_parser = ["dash"])]
         part: Option<String>,
     },
     /// One folder of a site's checkout (its root when no path is given); what git ignores, .git and node_modules are
@@ -307,7 +307,7 @@ fn print_site(site: &SiteState) {
         site.name,
         format!("{:?}", site.state).to_lowercase(),
         frontend,
-        site.admin_url
+        site.dash_url
     );
     if let Some(message) = &site.message {
         for line in message.lines() {
@@ -316,10 +316,11 @@ fn print_site(site: &SiteState) {
     }
 }
 
-/// How to sign in to a site that is up: its admin's address and email, and where its password is (never printed).
-fn print_sign_in(name: &str, admin_url: &str) {
+/// How to sign in to a site that is up: its dash's address and the owner's email, and where its password is (never
+/// printed).
+fn print_sign_in(name: &str, dash_url: &str) {
     println!(
-        "Sign in at {admin_url} as {}; the password is in the site's .env (shade-desk env {name} shows it masked)",
+        "Sign in at {dash_url} as {}; the password is in the site's .env (shade-desk env {name} shows it masked)",
         desk_core::site::ADMIN_EMAIL
     );
 }
@@ -418,7 +419,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         Command::Reset { site, yes } => {
             confirm(
                 &site,
-                "empties its database and uploads and makes a new admin (a snapshot is taken first)",
+                "empties its database and uploads and makes a new owner account (a snapshot is taken first)",
                 yes,
             )?;
             println!("Resetting {site}…");
@@ -455,7 +456,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                         let state: SiteState = serde_json::from_value(value)?;
                         print_site(&state);
                         if state.state == desk_core::daemon::State::Running {
-                            print_sign_in(&name, &state.admin_url);
+                            print_sign_in(&name, &state.dash_url);
                         }
                     }
                     Err(error) => {
@@ -573,7 +574,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             let value = client::call(&home, Method::POST, "/sites/new", Some(&body)).await?;
             print_site(&serde_json::from_value(value)?);
             println!("Start it with: shade-desk up {name}");
-            print_sign_in(&name, &desk_core::site::admin_url(&name));
+            print_sign_in(&name, &desk_core::site::dash_url(&name));
         }
         Command::Import { site, file, yes } => {
             let file = std::path::absolute(file)?;

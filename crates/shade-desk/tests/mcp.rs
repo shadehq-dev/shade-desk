@@ -197,7 +197,7 @@ async fn it_tells_the_sites_and_uses_its_own_site_when_none_is_named() {
     let status = call(&setup, "site_status", serde_json::json!({})).await;
     assert!(!failed(&status), "{}", text(&status));
     let status: serde_json::Value = serde_json::from_str(&text(&status)).unwrap();
-    assert_eq!(status["admin_url"], "http://admin.blog.localhost:4780");
+    assert_eq!(status["dash_url"], "http://dash.blog.localhost:4780");
     assert_eq!(status["services"], serde_json::json!([]));
 
     let unknown = call(&setup, "site_status", serde_json::json!({ "site": "shop" })).await;
@@ -234,8 +234,8 @@ async fn it_reads_the_end_of_a_log_and_only_desks_logs() {
 async fn it_gives_a_sites_address_without_opening_it() {
     let setup = setup().await;
     let result = call(&setup, "open_url", serde_json::json!({ "open": false })).await;
-    // A SHADE checkout has no frontend: its admin.
-    assert_eq!(text(&result), "http://admin.blog.localhost:4780");
+    // A SHADE checkout has no frontend: its dash.
+    assert_eq!(text(&result), "http://dash.blog.localhost:4780");
 }
 
 /// `migrate` of `blog`, which is not set up: once the developer said yes, the daemon answers that it is not set up, so

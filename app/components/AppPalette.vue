@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * The command palette (Ctrl+K, ⌘K on macOS), as in Haunt: one search over Desk's screens, the sites to go to, and
- * what can be done to each (start, stop, restart, open its frontend or admin, open its folder in the editor).
+ * what can be done to each (start, stop, restart, open its frontend or dash, open its folder in the editor).
  */
 // Open from Ctrl+K or the toolbar's search button (AppToolbar).
 const open = useState('palette', () => false)
@@ -63,7 +63,7 @@ const groups = computed(() => [
             ]
           : [{ label: t('AppPalette.start', { site: site.name }), icon: 'i-lucide-play', onSelect: () => run(() => act(site.name, 'up')) }],
         ...site.frontendUrl ? [{ label: t('AppPalette.frontend', { site: site.name }), icon: 'i-lucide-external-link', onSelect: () => run(() => openSite(site.name, false)) }] : [],
-        { label: t('AppPalette.admin', { site: site.name }), icon: 'i-lucide-external-link', onSelect: () => run(() => openSite(site.name, true)) },
+        { label: t('AppPalette.dash', { site: site.name }), icon: 'i-lucide-external-link', onSelect: () => run(() => openSite(site.name, true)) },
         ...editor.value ? [{ label: t('AppPalette.editor', { site: site.name, editor: editorName(editor.value) }), icon: 'i-lucide-code', onSelect: () => run(() => desk.openInEditor(site.name, editor.value!)) }] : [],
         ...site.state === 'stopped' || site.state === 'failed' ? [{ label: t('AppPalette.remove', { site: site.name }), icon: 'i-lucide-trash', onSelect: () => run(() => remove(site.name)) }] : []
       ]

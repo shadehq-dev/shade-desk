@@ -52,10 +52,11 @@ GitHub's "latest release" skips pre-releases, so updates start working from the 
    `shade-desk doctor` runs the same checks in a terminal.
 3. Add a site: *Add a site* with a folder holding SHADE's workspace or a SHADE checkout, or *New site*, which clones
    SHADE and can give the site a frontend from one of SHADE's starters.
-4. Start it. The first start sets the site up (its database, the migrations and an admin), which takes a few
-   minutes. The admin is `admin@example.org`; its generated password is in a `# shade-desk` block at the end of the
-   site's `.env`, and nowhere else.
-5. Open `http://<site>.localhost:4780` for the frontend and `http://admin.<site>.localhost:4780` for the admin.
+4. Start it. The first start sets the site up (its database, the migrations and the owner account, made through
+   the dash's `/create-owner` page as on a deployed instance), which takes a few minutes. The owner is
+   `admin@example.org`; its generated password is in a `# shade-desk` block at the end of the site's `.env`, and
+   nowhere else.
+5. Open `http://<site>.localhost:4780` for the frontend and `http://dash.<site>.localhost:4780` for the dash.
    `http://localhost:4780` lists every site.
 
 Closing the window keeps Desk in the tray. Quitting it leaves the daemon and the sites running;
@@ -101,7 +102,7 @@ Outside it, Desk keeps:
 Shade Desk's window (`crates/desk-app`, Tauri with a Nuxt front in `app/`) shows the same daemon as the command line:
 the sites with their state and addresses, to start and stop, and each site's overview (why it failed, where its checkout
 stands in git, its processes and ports), logs (followed live, filtered by level, searchable; an error line of the API
-or admin opens the admin's errors page), files (the checkout as a tree, each file or
+or dash opens the dash's errors page), files (the checkout as a tree, each file or
 folder opened in the editor at a line, shown in the file manager, its path copied, a folder in the system's terminal),
 database (one read-only query, as a table), snapshots (take, restore with the
 site's name typed, delete), plugins (its own, and plugin folders linked to it), services (Mail, Files and Services switched on and off,
@@ -126,11 +127,11 @@ shade-desk up                                        # every site; or: shade-des
 shade-desk list
 ```
 
-- `http://workspace.localhost:4780` is the frontend, `http://admin.workspace.localhost:4780` the admin, and
+- `http://workspace.localhost:4780` is the frontend, `http://dash.workspace.localhost:4780` the dash, and
   `http://localhost:4780` lists the sites.
 - `shade-desk new <name>` makes a new site: SHADE cloned into Desk's `checkouts/<name>` (cloned from
   `shadehq-dev/shade` with git), its packages installed, and the site added. It has the API and
-  the admin; `--starter astro|next|nuxt|sveltekit|content-site|shop-and-booking` also gives it a frontend: a copy of that
+  the dash; `--starter astro|next|nuxt|sveltekit|content-site|shop-and-booking` also gives it a frontend: a copy of that
   starter of the frontend kit (a framework's minimal site, `content-site`: a blog or news site in Astro without the
   website plugin, or `shop-and-booking`: a shop and booking site in Astro on the commerce and appointments plugins'
   client packages) in the checkout's `site/`, installed with the kit's packages from a clone of
@@ -140,19 +141,20 @@ shade-desk list
   SHADE's). Desk runs its dev server on the site's frontend port.
   The starter's README lists the files only pages made in SHADE need.
 - The first `up` sets a site up: its database `desk_<site>` in Desk's own Postgres (127.0.0.1:5480), its Valkey number,
-  the migrations and an admin, `admin@example.org`, whose generated password is in a `# shade-desk` block at the end of
+  the migrations and the owner account, `admin@example.org`, made through the dash's `/create-owner` page as on a
+  deployed instance, whose generated password is in a `# shade-desk` block at the end of
   the site's `.env` (`shade/.env` in the workspace). Nothing else in that file changes, so `pnpm dev` keeps working.
   A workspace also gets the sample site Voorbeeld (`scripts/screenshots/sample.mjs`: the website and analytics plugins
   switched on, pages in Dutch and English), so its frontend has something to show.
 - Each site's database has the three roles SHADE runs with, made as its deployment templates make them: the owner
   `desk_<site>` (`DATABASE_OWNER_URL`, the migrations), the running role `deskapp_<site>`, which owns nothing
   (`DATABASE_URL`), and the backup role `deskbackup_<site>` (`DATABASE_BACKUP_URL`). The API and SHADE's console commands
-  get all three addresses, the admin's dev server only `DATABASE_URL`. A site an older Desk set up with one role is set
+  get all three addresses, the dash's dev server only `DATABASE_URL`. A site an older Desk set up with one role is set
   up again from scratch on its next `up`.
-- `shade-desk logs <site> [api|admin|site|setup|tests] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
+- `shade-desk logs <site> [api|dash|site|setup|tests] [-f]`, `shade-desk down [site]`, `shade-desk restart [site]`.
 - `shade-desk mode <site> production|dev` switches how the site runs; a new site starts in `production`. The
   production profile runs the site from the SHADE image built from its checkout, with release mode on: one container
-  on the site's API port, the API serving the built admin, so `http://admin.<site>.localhost:4780` answers straight
+  on the site's API port, the API serving the built dash, so `http://dash.<site>.localhost:4780` answers straight
   from it, and the development-only variables (`SHADE_DEV_MODULES`, `SHADE_TEST_ENTITIES`) are refused exactly as in
   production. Its data is in Desk's `sites/<site>/data`. `dev` runs the site from the checkout (the watcher
   restarting the API on a change, dev modules loading, easy module development). `image` is still accepted for sites
@@ -234,7 +236,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 | Tools | |
 | --- | --- |
 | `list_sites`, `site_status`, `start`, `stop`, `restart`, `doctor`, `open_url` | as the commands of the same purpose |
-| `tail_logs` | the end of a site's api, admin, site, setup or tests log |
+| `tail_logs` | the end of a site's api, dash, site, setup or tests log |
 | `query_db` | one query, read-only (role `deskread_<site>`, a read-only transaction, 10 seconds), CSV; the columns SHADE marks secret (its `schema --secrets`) are not readable |
 | `snapshot`, `restore` | the database (`pg_dump`) and uploads, in `sites/<site>/snapshots/` |
 | `migrate`, `reset` | core's migrations, then the plugins' as the site starts again; a site set up again from empty |
@@ -249,7 +251,7 @@ changes its own server and section, and `shade-desk remove` takes both out again
 
 `restore`, `migrate` and `reset` take a snapshot first and ask the developer to type the site's name (MCP
 elicitation); a client that cannot ask is refused. A site's content goes through SHADE's own MCP at
-`http://admin.<site>.localhost:4780/api/mcp`, not through Desk.
+`http://dash.<site>.localhost:4780/api/mcp`, not through Desk.
 
 ## Building it yourself
 

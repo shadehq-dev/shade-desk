@@ -86,10 +86,10 @@ async function copyAdmin(): Promise<void> {
       </h2>
       <dl class="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-ui">
         <dt class="text-muted">
-          {{ t('pages.site.overview.admin') }}
+          {{ t('pages.site.overview.dash') }}
         </dt>
         <dd class="min-w-0">
-          <UButton variant="link" color="neutral" class="p-0 font-mono text-xs font-normal text-default hover:text-highlighted" trailing-icon="i-lucide-external-link" :label="site.adminUrl" :aria-label="t('pages.site.overview.openAdmin', { site: site.name })" @click="open(site.name, true)" />
+          <UButton variant="link" color="neutral" class="p-0 font-mono text-xs font-normal text-default hover:text-highlighted" trailing-icon="i-lucide-external-link" :label="site.dashUrl" :aria-label="t('pages.site.overview.openDash', { site: site.name })" @click="open(site.name, true)" />
         </dd>
         <dt class="text-muted">
           {{ t('pages.site.overview.email') }}

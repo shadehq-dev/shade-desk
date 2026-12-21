@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// The logs a site can have: its processes', its setup's, its test runs' and its imports'. Only these names reach a
 /// path.
-pub const NAMES: [&str; 6] = ["api", "admin", "site", "setup", "tests", "import"];
+pub const NAMES: [&str; 6] = ["api", "dash", "site", "setup", "tests", "import"];
 
 pub fn check_name(process: &str) -> Result<()> {
     NAMES

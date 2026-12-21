@@ -1,5 +1,5 @@
 //! A site run from the SHADE image built from its checkout (`Site::mode.runs_image()`: production or image mode):
-//! one container running the API, which also serves the built admin on its own origin, with the
+//! one container running the API, which also serves the built dash on its own origin, with the
 //! `release-build.json` marker baked in, so the development-only variables (`SHADE_DEV_MODULES`,
 //! `SHADE_TEST_ENTITIES`) are refused exactly as in production. The image is tagged with the checkout's commit,
 //! so a new commit is a new image and `shade-desk rebuild <site>` builds it. Module development stays on dev-mode
@@ -144,7 +144,7 @@ pub fn console(home: &Home, values: &Values, name: &str, mounts: &[PathBuf]) -> 
     let site = &values.site;
     let image = ensure(site)?;
     let mut command = quiet("docker");
-    // `-i`: a command that reads stdin (create-admin's password) gets Desk's.
+    // `-i`: a command that reads stdin (create-member's password) gets Desk's.
     command.args(["run", "--rm", "--pull=never", "-i"]);
     let data = data_dir(home, site);
     command.args(["-v", &format!("{}:/app/data", data.display())]);

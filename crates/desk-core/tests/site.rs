@@ -4,8 +4,8 @@ use desk_core::home::Home;
 use desk_core::postgres::Postgres;
 use desk_core::registry::{Registry, Service};
 use desk_core::site::{
-    Ports, Status, Stored, Values, admin_made, admin_password, admin_url, env_path, files_url, frontend_url, mail_url,
-    status_problems, token_from, write_env_block,
+    Ports, Status, Stored, Values, admin_password, dash_url, env_path, files_url, frontend_url, mail_url,
+    owner_code_in, status_problems, token_from, write_env_block,
 };
 use desk_core::valkey::Valkey;
 use fixtures::TempDir;
@@ -17,7 +17,7 @@ fn workspace_site(dir: &Path) -> (Home, desk_core::registry::Site) {
     fixtures::workspace(&folder, &["website"]);
     fixtures::write(
         &folder,
-        "shade/apps/admin/node_modules/nuxt/package.json",
+        "shade/apps/dash/node_modules/nuxt/package.json",
         r#"{"bin":{"nuxt":"bin/nuxt.mjs"}}"#,
     );
     fixtures::write(
@@ -27,7 +27,7 @@ fn workspace_site(dir: &Path) -> (Home, desk_core::registry::Site) {
     );
     let mut registry = Registry::default();
     let mut site = registry.add(&folder, Some("ws")).unwrap().clone();
-    // These specs are the dev mode's (the watcher, the admin's dev server); the production profile runs the image.
+    // These specs are the dev mode's (the watcher, the dash's dev server); the production profile runs the image.
     site.mode = desk_core::registry::Mode::Dev;
     site.release = false;
     (Home::at(dir.join("home")), site)
@@ -43,7 +43,7 @@ fn env<'a>(spec: &'a desk_core::process::Spec, name: &str) -> &'a str {
 
 #[test]
 fn addresses_and_ports() {
-    assert_eq!(admin_url("blog"), "http://admin.blog.localhost:4780");
+    assert_eq!(dash_url("blog"), "http://dash.blog.localhost:4780");
     assert_eq!(frontend_url("blog"), "http://blog.localhost:4780");
     assert_eq!(mail_url("blog"), "http://mail.blog.localhost:4780");
     assert_eq!(files_url("blog"), "http://files.blog.localhost:4780");
@@ -101,7 +101,7 @@ fn services_switched_on_add_their_environment_and_keep_their_secrets() {
     ] {
         assert_eq!(env(&again, name), env(&all, name), "{name}");
     }
-    // The admin's dev server gets them as the API does; the frontend never.
+    // The dash's dev server gets them as the API does; the frontend never.
     let values = Values::new(
         &home,
         &site,
@@ -110,7 +110,7 @@ fn services_switched_on_add_their_environment_and_keep_their_secrets() {
         &mut Stored::load(&home, "ws").unwrap(),
     )
     .unwrap();
-    assert_eq!(env(&values.admin().unwrap(), "STORAGE_DRIVER"), "s3");
+    assert_eq!(env(&values.dash().unwrap(), "STORAGE_DRIVER"), "s3");
     let frontend = values.frontend(&Stored::load(&home, "ws").unwrap()).unwrap().unwrap();
     for name in ["STORAGE_S3_SECRET_ACCESS_KEY", "SHADE_PROGRAMS_TOKEN"] {
         assert!(!has(&frontend, name), "{name}");
@@ -129,7 +129,7 @@ fn every_process_gets_the_sites_own_values() {
         values.ports,
         Ports {
             api: 5500,
-            admin: 5501,
+            dash: 5501,
             frontend: 5502,
             mail_smtp: 5503,
             mail_inbox: 5504,
@@ -175,9 +175,9 @@ fn every_process_gets_the_sites_own_values() {
     assert_eq!(api.args[3..].len(), values.watch_paths().len());
     assert_eq!(api.cwd, site.folder.join("shade/apps/api"));
     assert_eq!(env(&api, "PORT"), "5500");
-    assert_eq!(env(&api, "SHADE_API_URL"), "http://admin.ws.localhost:4780");
-    // The account links and the sign-in cookie land on the site's own admin address.
-    assert_eq!(env(&api, "SHADE_ACCOUNT_URL"), "http://admin.ws.localhost:4780");
+    assert_eq!(env(&api, "SHADE_API_URL"), "http://dash.ws.localhost:4780");
+    // The account links and the sign-in cookie land on the site's own dash address.
+    assert_eq!(env(&api, "SHADE_ACCOUNT_URL"), "http://dash.ws.localhost:4780");
     assert_eq!(env(&api, "SHADE_DEV_MODULES"), "../modules/website");
     assert_eq!(env(&api, "MIGRATE_ON_START"), "true");
     assert_eq!(env(&api, "DATABASE_URL"), values.database_url);
@@ -186,15 +186,15 @@ fn every_process_gets_the_sites_own_values() {
     assert!(env(&api, "STORAGE_LOCAL_ROOT").contains("ws"));
     assert_eq!(api.log, home.logs_dir("ws").join("api.log"));
 
-    let admin = values.admin().unwrap();
-    assert!(admin.args[0].to_string_lossy().ends_with("bin/nuxt.mjs"));
-    assert_eq!((env(&admin, "NUXT_PORT"), env(&admin, "PORT")), ("5501", "5501"));
-    assert_eq!(env(&admin, "SHADE_API_DEV_URL"), "http://localhost:5500");
-    // The admin's dev server gets the running role's address only.
-    assert_eq!(env(&admin, "DATABASE_URL"), values.database_url);
+    let dash = values.dash().unwrap();
+    assert!(dash.args[0].to_string_lossy().ends_with("bin/nuxt.mjs"));
+    assert_eq!((env(&dash, "NUXT_PORT"), env(&dash, "PORT")), ("5501", "5501"));
+    assert_eq!(env(&dash, "SHADE_API_DEV_URL"), "http://localhost:5500");
+    // The dash's dev server gets the running role's address only.
+    assert_eq!(env(&dash, "DATABASE_URL"), values.database_url);
     for owner_or_backup in ["DATABASE_OWNER_URL", "DATABASE_BACKUP_URL"] {
         assert!(
-            admin.env.iter().all(|(key, _)| key != owner_or_backup),
+            dash.env.iter().all(|(key, _)| key != owner_or_backup),
             "{owner_or_backup}"
         );
     }
@@ -202,7 +202,7 @@ fn every_process_gets_the_sites_own_values() {
     let frontend = values.frontend(&stored).unwrap().unwrap();
     assert!(frontend.args.iter().any(|arg| arg == "5502"));
     assert_eq!(env(&frontend, "SHADE_API_URL"), "http://localhost:5500");
-    assert_eq!(env(&frontend, "SHADE_USER_URL"), "http://admin.ws.localhost:4780");
+    assert_eq!(env(&frontend, "SHADE_USER_URL"), "http://dash.ws.localhost:4780");
     // The frontend never gets SHADE's secrets: its build runs modules' site code.
     for secret in [
         "DATABASE_URL",
@@ -245,8 +245,8 @@ fn the_image_containers_environment_uses_the_hosts_address_and_the_images_data_p
     // The container listens on its published port on all interfaces.
     assert_eq!((get("PORT"), get("HOST")), (Some("5500"), Some("0.0.0.0")));
     // The addresses the team and visitors use stay the proxy's.
-    assert_eq!(get("SHADE_API_URL"), Some("http://admin.ws.localhost:4780"));
-    assert_eq!(get("SHADE_ACCOUNT_URL"), Some("http://admin.ws.localhost:4780"));
+    assert_eq!(get("SHADE_API_URL"), Some("http://dash.ws.localhost:4780"));
+    assert_eq!(get("SHADE_ACCOUNT_URL"), Some("http://dash.ws.localhost:4780"));
 }
 
 #[test]
@@ -277,27 +277,27 @@ fn the_containers_environment_also_carries_the_sites_own_env_file() {
 }
 
 #[test]
-fn release_mode_writes_the_marker_into_apps_api_and_disables_the_admins_devtools() {
+fn release_mode_writes_the_marker_into_apps_api_and_disables_the_dashs_devtools() {
     let dir = TempDir::new();
     let (home, mut site) = workspace_site(dir.path());
     let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
     let valkey = Valkey::with("v", 5481, home.root().join("valkey"));
     let marker = site.folder.join("shade/apps/api/release-build.json");
 
-    // Off: no marker, and the admin starts with DevTools as the checkout's config wants.
+    // Off: no marker, and the dash starts with DevTools as the checkout's config wants.
     desk_core::site::set_release_marker(&site, false).unwrap();
     assert!(!marker.exists());
     let mut stored = Stored::load(&home, &site.name).unwrap();
     let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
-    let admin = values.admin().unwrap();
-    assert!(admin.env.iter().all(|(key, _)| key != "NUXT_DEVTOOLS"));
+    let dash = values.dash().unwrap();
+    assert!(dash.env.iter().all(|(key, _)| key != "NUXT_DEVTOOLS"));
 
-    // On: the marker the SHADE image carries, and the admin starts with DevTools disabled.
+    // On: the marker the SHADE image carries, and the dash starts with DevTools disabled.
     site.release = true;
     desk_core::site::set_release_marker(&site, true).unwrap();
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "{\"release\":true}\n");
     let values = Values::new(&home, &site, &postgres, &valkey, &mut stored).unwrap();
-    assert_eq!(env(&values.admin().unwrap(), "NUXT_DEVTOOLS"), "false");
+    assert_eq!(env(&values.dash().unwrap(), "NUXT_DEVTOOLS"), "false");
 
     // Off again: the marker goes.
     desk_core::site::set_release_marker(&site, false).unwrap();
@@ -375,7 +375,7 @@ fn a_workspace_gets_the_sample_site_once() {
     fixtures::write(
         &site.folder,
         "scripts/screenshots/sample.mjs",
-        "import { appendFileSync } from 'node:fs'\nconst e = process.env\nappendFileSync('seeded.txt', `${e.SHADE_API_URL} ${e.SHADE_ADMIN_URL} ${e.SHADE_SITE_URL} ${e.SHADE_ADMIN_EMAIL} ${e.SHADE_ADMIN_PASSWORD.length}\n`)\n",
+        "import { appendFileSync } from 'node:fs'\nconst e = process.env\nappendFileSync('seeded.txt', `${e.SHADE_API_URL} ${e.SHADE_DASH_URL} ${e.SHADE_SITE_URL} ${e.SHADE_ADMIN_EMAIL} ${e.SHADE_ADMIN_PASSWORD.length}\n`)\n",
     );
     write_env_block(&site, "0123456789abcdef0123456789abcdef").unwrap();
     let postgres = Postgres::with("bin".into(), home.postgres_dir(), 5480);
@@ -388,7 +388,7 @@ fn a_workspace_gets_the_sample_site_once() {
     let seeded = std::fs::read_to_string(site.folder.join("seeded.txt")).unwrap();
     assert_eq!(
         seeded,
-        "http://localhost:5500 http://admin.ws.localhost:4780 http://ws.localhost:4780 admin@example.org 32\n"
+        "http://localhost:5500 http://dash.ws.localhost:4780 http://ws.localhost:4780 admin@example.org 32\n"
     );
     assert!(
         std::fs::read_to_string(home.logs_dir("ws").join("setup.log"))
@@ -604,13 +604,22 @@ fn the_token_is_read_from_create_tokens_json_and_never_repeated() {
 }
 
 #[test]
-fn create_admin_must_have_made_desks_admin() {
-    admin_made(r#"{"id":"t1","email":"admin@example.org","role":"admin"}"#).unwrap();
-    // Its last line, should a log line come first.
-    admin_made("made\n{\"id\":\"t1\",\"email\":\"admin@example.org\",\"role\":\"admin\"}").unwrap();
-    assert!(admin_made(r#"{"id":"t1","email":"someone@example.org","role":"admin"}"#).is_err());
-    assert!(admin_made(r#"{"id":"t1","email":"admin@example.org","role":"editor"}"#).is_err());
-    assert!(admin_made("Admin created: admin@example.org").is_err());
+fn the_owner_code_is_read_from_the_apis_log() {
+    let block = "=================== SHADE: CREATE THE OWNER ACCOUNT ===================\n\
+                 Open https://dash.ws.localhost:4780/create-owner and enter this code to create the owner account: ABCD-EFGH-JKLM\n";
+    assert_eq!(owner_code_in(block).as_deref(), Some("ABCD-EFGH-JKLM"));
+    // The last code printed wins, should the block repeat.
+    let repeated = format!("{block}\nsome other line\nenter this code to create the owner account: MNOP-QRST-UVWX\n");
+    assert_eq!(owner_code_in(&repeated).as_deref(), Some("MNOP-QRST-UVWX"));
+    for wrong in [
+        "",
+        "no code here",
+        "enter this code to create the owner account: ABCD-EFGH-JKL", // too short
+        "enter this code to create the owner account: ABCD-EFGH-JKLMN", // too long
+        "enter this code to create the owner account: ABCD-EFGH-JK!", // not base32
+    ] {
+        assert_eq!(owner_code_in(wrong), None, "{wrong}");
+    }
 }
 
 fn status(json: &str) -> Status {

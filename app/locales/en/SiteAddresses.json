@@ -1,9 +1,9 @@
 {
   "frontend": "Frontend",
-  "admin": "Admin",
+  "dash": "Dash",
   "folder": "Folder",
   "openFrontend": "Open {site}'s frontend in the browser",
-  "openAdmin": "Open {site}'s admin in the browser",
+  "openDash": "Open {site}'s dash in the browser",
   "mail": "Mail",
   "openMail": "Open {site}'s inbox"
 }

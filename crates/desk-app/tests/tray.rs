@@ -7,7 +7,7 @@ fn site(name: &str, state: State, frontend: bool) -> Site {
         folder: format!("C:/sites/{name}"),
         state,
         message: None,
-        admin_url: format!("http://admin.{name}.localhost:4780"),
+        dash_url: format!("http://dash.{name}.localhost:4780"),
         frontend_url: frontend.then(|| format!("http://{name}.localhost:4780")),
         mail_url: None,
         processes: Vec::<Process>::new(),
@@ -42,7 +42,7 @@ fn lists_running_sites_with_their_addresses_and_stopped_ones_to_start() {
         actions(&menu),
         [
             "frontend:blog",
-            "admin:blog",
+            "dash:blog",
             "down:blog",
             "up:shop",
             "open",
@@ -68,7 +68,7 @@ fn reads_back_every_actions_id() {
         Action::Up("blog".into()),
         Action::Down("blog".into()),
         Action::Frontend("blog".into()),
-        Action::Admin("blog".into()),
+        Action::Dash("blog".into()),
     ] {
         assert_eq!(Action::parse(&action.id()), Some(action));
     }

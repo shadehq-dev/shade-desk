@@ -136,21 +136,21 @@ commands! {
         desk.link.call(Method::POST, &format!("/sites/{}/down", site.name), None).await?;
         desk.link.call(Method::POST, &format!("/sites/{}/up", site.name), None).await.map(|_| ())
     }
-    /// Opens a site's frontend, or its admin, in the developer's browser: only a site's own addresses.
-    fn open_site(desk, site: String, admin: bool) -> () {
+    /// Opens a site's frontend, or its dash, in the developer's browser: only a site's own addresses.
+    fn open_site(desk, site: String, dash: bool) -> () {
         let site = self::site(&desk, &site)?;
-        let url = match (admin, &site.frontend_url) {
+        let url = match (dash, &site.frontend_url) {
             (false, Some(frontend)) => frontend.clone(),
-            _ => site.admin_url.clone(),
+            _ => site.dash_url.clone(),
         };
         shade_desk::browser::open(&url).map_err(|error| error.to_string())
     }
-    /// Opens the errors page of a site's admin in the browser: an error line's way to what the admin recorded.
+    /// Opens the errors page of a site's dash in the browser: an error line's way to what the dash recorded.
     fn open_errors(desk, site: String) -> () {
         let site = self::site(&desk, &site)?;
-        shade_desk::browser::open(&format!("{}/errors?level=error", site.admin_url)).map_err(|error| error.to_string())
+        shade_desk::browser::open(&format!("{}/errors?level=error", site.dash_url)).map_err(|error| error.to_string())
     }
-    /// The logs a site has so far (api, admin, site, setup, tests).
+    /// The logs a site has so far (api, dash, site, setup, tests).
     fn logs(desk, site: String) -> Vec<String> {
         let site = self::site(&desk, &site)?;
         Ok(crate::logs::names(&desk.link, &site.name))
@@ -285,7 +285,7 @@ commands! {
         desk.link.call(Method::POST, &format!("/sites/{}/modules", site.name), Some(&serde_json::json!({ "folder": folder, "linked": linked }))).await.map(|_| ())
     }
     /// Switches a site's release mode on or off: its API then refuses the development-only variables (the
-    /// release-build marker goes into its apps/api) and its admin starts with DevTools disabled; a running site
+    /// release-build marker goes into its apps/api) and its dash starts with DevTools disabled; a running site
     /// starts again with it. A site in production mode cannot switch it off.
     fn set_release(desk, site: String, on: bool) -> () {
         let site = self::site(&desk, &site)?;
@@ -445,7 +445,7 @@ commands! {
         let answer = desk.link.call(Method::GET, &format!("/sites/{}/env", site.name), None).await?;
         serde_json::from_value::<desk_core::env_editor::Env>(answer).map(Into::into).map_err(|error| error.to_string())
     }
-    /// The site's admin password from Desk's block in its `.env`, asked for only to show it for a few seconds.
+    /// The site's owner password from Desk's block in its `.env`, asked for only to show it for a few seconds.
     fn admin_password(desk, site: String) -> String {
         let site = self::site(&desk, &site)?;
         let answer = desk.link.call(Method::GET, &format!("/sites/{}/env/admin-password", site.name), None).await?;
@@ -458,7 +458,7 @@ commands! {
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/env/value", site.name), Some(&serde_json::json!({ "name": name }))).await?;
         answer.get("value").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The daemon gave no value.".to_string())
     }
-    /// Starts a stopped site again from an empty database with a new admin, after a snapshot of what was there.
+    /// Starts a stopped site again from an empty database with a new owner account, after a snapshot of what was there.
     fn reset_site(desk, site: String) -> crate::live::Site {
         let site = self::site(&desk, &site)?;
         let answer = desk.link.call(Method::POST, &format!("/sites/{}/reset", site.name), None).await?;

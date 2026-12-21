@@ -25,11 +25,11 @@ use serde::Deserialize;
 const MAX_LINES: usize = 500;
 
 const INSTRUCTIONS: &str = "Shade Desk runs SHADE sites on this machine, each at http://<site>.localhost:4780 with its \
-admin at http://admin.<site>.localhost:4780. These tools start and stop sites, read their logs and database, take and \
+dash at http://dash.<site>.localhost:4780. These tools start and stop sites, read their logs and database, take and \
 restore snapshots, run SHADE's tests and say where its checkout stands in git. A site in the production profile (the \
 default) runs the built image with release mode on: the observation tools (logs, database, queue, doctor) are there, \
 but tests and module linking are not — switch the site to dev first. A site's content (pages, entries, settings) goes through SHADE's own MCP at \
-<admin address>/api/mcp, not through Desk.";
+<dash address>/api/mcp, not through Desk.";
 
 type ToolResult = std::result::Result<CallToolResult, ErrorData>;
 
@@ -57,7 +57,7 @@ pub struct SiteArgs {
 pub struct LogArgs {
     /// The site's name; left out, the site this server was started for.
     pub site: Option<String>,
-    /// api, admin, site (the frontend), setup or tests; every log the site has when left out.
+    /// api, dash, site (the frontend), setup or tests; every log the site has when left out.
     pub process: Option<String>,
     /// How many lines from the end of each log (60 when left out, at most 500).
     pub lines: Option<usize>,
@@ -86,8 +86,8 @@ pub struct QueueArgs {
 pub struct OpenArgs {
     /// The site's name; left out, the site this server was started for.
     pub site: Option<String>,
-    /// true for the admin; the frontend (or the admin, for a site without one) otherwise.
-    pub admin: Option<bool>,
+    /// true for the dash; the frontend (or the dash, for a site without one) otherwise.
+    pub dash: Option<bool>,
     /// false only gives the address, without opening the developer's browser.
     pub open: Option<bool>,
 }
@@ -334,7 +334,7 @@ impl Desk {
     }
 
     #[tool(
-        description = "Starts a site (its API, admin and frontend), setting it up the first time; answers once every process answers, which can take minutes the first time."
+        description = "Starts a site (its API, dash and frontend), setting it up the first time; answers once every process answers, which can take minutes the first time."
     )]
     async fn start(&self, Parameters(args): Parameters<SiteArgs>) -> ToolResult {
         let result = async {
@@ -364,7 +364,7 @@ impl Desk {
     }
 
     #[tool(
-        description = "The last lines of a site's logs: api, admin, site (the frontend), setup (its setup steps) or tests (run_tests)."
+        description = "The last lines of a site's logs: api, dash, site (the frontend), setup (its setup steps) or tests (run_tests)."
     )]
     async fn tail_logs(&self, Parameters(args): Parameters<LogArgs>) -> ToolResult {
         answer(self.logs(args))
@@ -378,12 +378,12 @@ impl Desk {
     }
 
     #[tool(
-        description = "A site's address (its frontend, or its admin), opened in the developer's browser unless open is false."
+        description = "A site's address (its frontend, or its dash), opened in the developer's browser unless open is false."
     )]
     async fn open_url(&self, Parameters(args): Parameters<OpenArgs>) -> ToolResult {
         let result = async {
             let name = self.site_name(args.site)?;
-            let url = browser::site_url(&self.state(&name).await?, args.admin.unwrap_or(false));
+            let url = browser::site_url(&self.state(&name).await?, args.dash.unwrap_or(false));
             if args.open.unwrap_or(true) {
                 browser::open(&url)?;
             }
@@ -459,7 +459,7 @@ impl Desk {
     }
 
     #[tool(
-        description = "Sets a site up again from an empty database with a new admin: its content and uploaded files go. Asks the developer first; a snapshot is taken before."
+        description = "Sets a site up again from an empty database with a new owner account: its content and uploaded files go. Asks the developer first; a snapshot is taken before."
     )]
     async fn reset(
         &self,

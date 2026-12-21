@@ -3,7 +3,8 @@
   "database": "Database",
   "api": "API",
   "sample": "Sample site",
-  "admin": "Admin",
+  "dash": "Dash",
+  "owner": "Owner account",
   "frontend": "Frontend",
   "elapsed": "Starting for {time}; a first start takes a few minutes.",
   "seconds": {

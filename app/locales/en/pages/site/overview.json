@@ -8,7 +8,7 @@
   "addresses": "Addresses",
   "note": "Note",
   "signIn": "Sign in",
-  "admin": "Admin",
+  "dash": "Dash",
   "email": "Email",
   "password": "Password",
   "passwordHint": "In the site's .env — see the",
@@ -17,6 +17,6 @@
   "hidePassword": "Hide password",
   "passwordCopied": "Admin password copied",
   "passwordFailed": "The password could not be read",
-  "openAdmin": "Open {site}'s admin in the browser",
+  "openDash": "Open {site}'s dash in the browser",
   "runningFor": "Running for {time}"
 }

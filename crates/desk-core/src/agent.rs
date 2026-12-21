@@ -6,7 +6,7 @@
 
 use crate::error::Context;
 use crate::registry::Site;
-use crate::site::{admin_url, frontend_url};
+use crate::site::{dash_url, frontend_url};
 use crate::{Error, Result};
 use std::path::{Path, PathBuf};
 
@@ -32,17 +32,17 @@ pub fn instructions(site: &Site) -> PathBuf {
 /// Desk's section for `site`: its addresses, where its parts are, and which tools to use for what.
 pub fn section(site: &Site) -> String {
     let name = &site.name;
-    let admin = admin_url(name);
+    let dash = dash_url(name);
     let layout = match site.kind.frontend_dir(&site.folder) {
         Some(_) if site.kind == crate::layout::Kind::Shade => format!(
-            "- Frontend: {}. Admin and API: {admin}.\n- This folder is SHADE itself; the frontend is in `site/`, a copy of one of the frontend kit's starters (from `frontend/`, a clone of shade-frontend; its README says which files are for pages made in SHADE).",
+            "- Frontend: {}. Dash and API: {dash}.\n- This folder is SHADE itself; the frontend is in `site/`, a copy of one of the frontend kit's starters (from `frontend/`, a clone of shade-frontend; its README says which files are for pages made in SHADE).",
             frontend_url(name)
         ),
         Some(_) => format!(
-            "- Frontend: {}. Admin and API: {admin}.\n- SHADE is in `shade/`, the frontend in `site/`, the modules in `modules/`.",
+            "- Frontend: {}. Dash and API: {dash}.\n- SHADE is in `shade/`, the frontend in `site/`, the modules in `modules/`.",
             frontend_url(name)
         ),
-        None => format!("- Admin and API: {admin}. This folder is SHADE itself; it has no frontend."),
+        None => format!("- Dash and API: {dash}. This folder is SHADE itself; it has no frontend."),
     };
     // What to do about a `pnpm dev` beside Desk (its ports 3000, 4000 and 4321 held by a node process): the
     // workspace's `pnpm dev:stop` frees them (decision, 17 December 2026: Desk names the command, never runs it).
@@ -67,20 +67,20 @@ Shade Desk runs this folder as the site `{name}`, with its own database, Valkey 
 this section; it rewrites only what is between these markers.
 
 {layout}
-- The admin is `admin@example.org`; its password is in Desk's block at the end of SHADE's `.env`. Never print it.
+- The owner account is `admin@example.org`; its password is in Desk's block at the end of SHADE's `.env`. Never print it.
 {dev}
 
 The `{SERVER}` MCP server (`.mcp.json`) runs the site:
 
 - `site_status`, `start`, `stop`, `restart`, `list_sites`; `doctor` when something does not answer.
-- `tail_logs` (api, admin, site, setup, tests) to see what happened.
+- `tail_logs` (api, dash, site, setup, tests) to see what happened.
 - `query_db` reads the database (read-only, CSV).
 - `site_bucket` lists the uploads in the site's file bucket, a folder at a time (read only; with the files service on).
 - `snapshot` before a risky change; `restore`, `migrate` and `reset` ask the developer first and take a snapshot.
 - `run_tests` runs SHADE's unit or browser tests; they wait while another session's checks or browser tests hold SHADE's lock.{dev_tools}
 - `open_url` opens the site in the developer's browser.
 
-A site's content (pages, entries, settings) goes through SHADE's own MCP at {admin}/api/mcp, with an `ai` member's
+A site's content (pages, entries, settings) goes through SHADE's own MCP at {dash}/api/mcp, with an `ai` member's
 `mcp` token, not through Desk.
 {SECTION_END}"
     )
