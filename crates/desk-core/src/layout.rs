@@ -9,14 +9,14 @@ use std::path::{Path, PathBuf};
 pub enum Kind {
     /// SHADE's workspace: `shade/`, `site/` and `modules/*`.
     Workspace,
-    /// A checkout of SHADE itself: `apps/api` and `apps/admin`; a frontend in `site/` when it has one (a new site's
+    /// A checkout of SHADE itself: `apps/api` and `apps/dash`; a frontend in `site/` when it has one (a new site's
     /// starter, `new_site::copy_starter`).
     Shade,
 }
 
-/// Whether `dir` holds SHADE's API and admin.
+/// Whether `dir` holds SHADE's API and dash.
 fn is_shade(dir: &Path) -> bool {
-    dir.join("apps/api/package.json").is_file() && dir.join("apps/admin/package.json").is_file()
+    dir.join("apps/api/package.json").is_file() && dir.join("apps/dash/package.json").is_file()
 }
 
 impl Kind {
@@ -28,7 +28,7 @@ impl Kind {
             Ok(Kind::Shade)
         } else {
             Err(Error::new(format!(
-                "{} is not a SHADE checkout (apps/api and apps/admin) or SHADE's workspace (shade/ and site/)",
+                "{} is not a SHADE checkout (apps/api and apps/dash) or SHADE's workspace (shade/ and site/)",
                 folder.display()
             )))
         }

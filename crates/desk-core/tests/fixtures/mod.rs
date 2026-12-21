@@ -34,10 +34,10 @@ pub fn write(dir: &Path, relative: &str, contents: &str) {
     std::fs::write(path, contents).unwrap();
 }
 
-/// A folder shaped like a checkout of SHADE (`apps/api`, `apps/admin`).
+/// A folder shaped like a checkout of SHADE (`apps/api`, `apps/dash`).
 pub fn shade_checkout(dir: &Path) {
     write(dir, "apps/api/package.json", "{}");
-    write(dir, "apps/admin/package.json", "{}");
+    write(dir, "apps/dash/package.json", "{}");
 }
 
 /// A folder shaped like SHADE's workspace, with the modules named (each with a `module.ts`).

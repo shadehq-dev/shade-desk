@@ -31,7 +31,10 @@ use tokio::sync::Notify;
 /// How long a process may take to answer after it starts (a first `nuxt dev` compiles for a while).
 const START_LIMIT: Duration = Duration::from_secs(300);
 /// How often the daemon looks whether a site's processes still run.
-const WATCH_EVERY: Duration = Duration::from_secs(2);
+/// How often a running site is watched: whether a process stopped and whether the API answers `/health` again after
+/// a change (the API logs a probe at debug level only, so this no longer needs to be quick; 10s keeps a restart
+/// noticed within seconds without asking every two).
+const WATCH_EVERY: Duration = Duration::from_secs(10);
 
 /// What `daemon.json` says: how the command line reaches the running daemon.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,13 +72,13 @@ pub struct SiteState {
     pub state: State,
     /// Why it failed, or what it is doing while it starts.
     pub message: Option<String>,
-    pub admin_url: String,
+    pub dash_url: String,
     pub frontend_url: Option<String>,
     pub processes: Vec<ProcessState>,
     /// The services switched on for it (plans/d4-plan-2026-11-14.md).
     #[serde(default)]
     pub services: Vec<Service>,
-    /// Release mode on: the site's `apps/api` carries the release-build marker and its admin runs without DevTools.
+    /// Release mode on: the site's `apps/api` carries the release-build marker and its dash runs without DevTools.
     #[serde(default)]
     pub release: bool,
     /// How the site runs: `dev` (the default) or `image` (the SHADE image built from its checkout).
@@ -216,7 +219,7 @@ pub struct Daemon {
     module_checks: Mutex<HashMap<String, module_dev::Checks>>,
 }
 
-/// Whether a process that answered `status` is up: the API once its health is 200; the admin and the frontend on any
+/// Whether a process that answered `status` is up: the API once its health is 200; the dash and the frontend on any
 /// answer but 503, which is what Nuxt's dev server answers while it still compiles.
 pub fn is_ready(process: &str, status: StatusCode) -> bool {
     if process == "api" {
@@ -339,7 +342,7 @@ impl Daemon {
             folder: site.folder.clone(),
             state: State::Stopped,
             message: None,
-            admin_url: site::admin_url(&site.name),
+            dash_url: site::dash_url(&site.name),
             frontend_url: site
                 .kind
                 .frontend_dir(&site.folder)
@@ -783,7 +786,7 @@ impl Daemon {
         )
     }
 
-    /// Stops a site, forgets its setup and starts it again: a new, empty database with a new admin. A snapshot of
+    /// Stops a site, forgets its setup and starts it again: a new, empty database with a new owner account. A snapshot of
     /// what was there is taken first.
     pub async fn reset(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
         let site = self.site(name)?;
@@ -1545,9 +1548,9 @@ impl Daemon {
     /// Where the proxy sends a host name.
     pub fn route(&self, host: &str) -> Route {
         let states = self.states.lock().expect("states");
-        let (name, admin) = match proxy::target(host) {
+        let (name, dash) = match proxy::target(host) {
             Target::Index => return Route::Page(StatusCode::OK, self.index_page(&states)),
-            Target::Admin(name) => (name, true),
+            Target::Dash(name) => (name, true),
             Target::Frontend(name) => (name, false),
             Target::Mail(name) => return self.service_route(&states, name, Service::Mail),
             Target::Files(name) => return self.service_route(&states, name, Service::Files),
@@ -1591,20 +1594,20 @@ impl Daemon {
                 ),
             );
         }
-        // An image-run site's API serves the built admin on its own origin, so the admin's address goes to the API.
-        let wanted = match (admin, self.site(name).map(|site| site.mode)) {
+        // An image-run site's API serves the built dash on its own origin, so the dash's address goes to the API.
+        let wanted = match (dash, self.site(name).map(|site| site.mode)) {
             (true, Ok(mode)) if mode.runs_image() => "api",
-            (true, _) => "admin",
+            (true, _) => "dash",
             (false, _) => "site",
         };
         match state.processes.iter().find(|process| process.name == wanted) {
             Some(process) => Route::Port(process.port),
-            None if !admin && state.frontend_url.is_none() => Route::Page(
+            None if !dash && state.frontend_url.is_none() => Route::Page(
                 StatusCode::NOT_FOUND,
                 format!(
-                    "<!doctype html><title>{0}</title><p>{0} has no frontend; its admin is at <a href=\"{1}\">{1}</a>.</p>",
+                    "<!doctype html><title>{0}</title><p>{0} has no frontend; its dash is at <a href=\"{1}\">{1}</a>.</p>",
                     escape(name),
-                    escape(&state.admin_url)
+                    escape(&state.dash_url)
                 ),
             ),
             None => Route::Page(
@@ -1659,11 +1662,11 @@ impl Daemon {
             .iter()
             .map(|site| {
                 let frontend = site.frontend_url.as_ref().map(|url| format!("<a href=\"{0}\">{0}</a>", escape(url))).unwrap_or_default();
-                format!("<tr><th scope=\"row\">{}</th><td>{:?}</td><td>{}</td><td><a href=\"{3}\">{3}</a></td><td>{4}</td></tr>", escape(&site.name), site.state, frontend, escape(&site.admin_url), escape(&site.folder.display().to_string()))
+                format!("<tr><th scope=\"row\">{}</th><td>{:?}</td><td>{}</td><td><a href=\"{3}\">{3}</a></td><td>{4}</td></tr>", escape(&site.name), site.state, frontend, escape(&site.dash_url), escape(&site.folder.display().to_string()))
             })
             .collect();
         format!(
-            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Shade Desk</title><body style=\"font-family:system-ui;margin:2rem\"><h1>Shade Desk</h1><table><caption>Sites</caption><thead><tr><th scope=\"col\">Site</th><th scope=\"col\">State</th><th scope=\"col\">Frontend</th><th scope=\"col\">Admin</th><th scope=\"col\">Folder</th></tr></thead><tbody>{rows}</tbody></table></body></html>"
+            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Shade Desk</title><body style=\"font-family:system-ui;margin:2rem\"><h1>Shade Desk</h1><table><caption>Sites</caption><thead><tr><th scope=\"col\">Site</th><th scope=\"col\">State</th><th scope=\"col\">Frontend</th><th scope=\"col\">Dash</th><th scope=\"col\">Folder</th></tr></thead><tbody>{rows}</tbody></table></body></html>"
         )
     }
 
@@ -1721,26 +1724,27 @@ impl Daemon {
         let (home, site_owned) = (self.home.clone(), site.clone());
         let postgres = self.postgres.clone();
         let valkey = self.valkey.clone();
-        let (values, mut stored) = tokio::task::spawn_blocking(move || -> Result<(Values, Stored)> {
-            let mut stored = Stored::load(&home, &site_owned.name)?;
-            let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
-            // The release-build marker matches the site's release mode (always on in production mode), should the
-            // checkout have lost it.
-            site::set_release_marker(&site_owned, site_owned.release_effective())?;
-            if site_owned.mode.runs_image() {
-                // The setup's console commands run in the image, so it is built before them (minutes once).
-                crate::image::ensure(&site_owned)?;
-            }
-            site::set_up(&values, &mut stored, &postgres, &valkey)?;
-            services::start(&home, &site_owned)?;
-            values.point_mail(&mut stored)?;
-            Ok((values, stored))
-        })
-        .await
-        .map_err(|error| Error::new(error.to_string()))??;
+        let (values, mut stored, owner_password) =
+            tokio::task::spawn_blocking(move || -> Result<(Values, Stored, Option<String>)> {
+                let mut stored = Stored::load(&home, &site_owned.name)?;
+                let values = Values::new(&home, &site_owned, &postgres, &valkey, &mut stored)?;
+                // The release-build marker matches the site's release mode (always on in production mode), should the
+                // checkout have lost it.
+                site::set_release_marker(&site_owned, site_owned.release_effective())?;
+                if site_owned.mode.runs_image() {
+                    // The setup's console commands run in the image, so it is built before them (minutes once).
+                    crate::image::ensure(&site_owned)?;
+                }
+                let owner_password = site::set_up(&values, &mut stored, &postgres, &valkey)?;
+                services::start(&home, &site_owned)?;
+                values.point_mail(&mut stored)?;
+                Ok((values, stored, owner_password))
+            })
+            .await
+            .map_err(|error| Error::new(error.to_string()))??;
 
         let Ports {
-            api, admin, frontend, ..
+            api, dash, frontend, ..
         } = values.ports;
         if site.mode.runs_image() {
             // A container of this site's left by a daemon that ended without stopping it holds its port: its
@@ -1749,7 +1753,7 @@ impl Daemon {
             let (home, site) = (self.home.clone(), site.clone());
             blocking(move || crate::image::remove_container(&home, &site)).await?;
         }
-        for port in [api, admin, frontend] {
+        for port in [api, dash, frontend] {
             if !ports::is_free(port) {
                 return Err(Error::new(format!(
                     "Port {port} of {} is taken by another program (shade-desk doctor)",
@@ -1758,7 +1762,7 @@ impl Daemon {
             }
         }
         if site.mode.runs_image() {
-            // One container runs the API, which serves the built admin on its own origin: there is no admin process.
+            // One container runs the API, which serves the built dash on its own origin: there is no dash process.
             self.message(&site.name, "starting the API (the image)");
             let spec = {
                 let (home, site, values) = (self.home.clone(), site.clone(), values.clone());
@@ -1768,6 +1772,28 @@ impl Daemon {
         } else {
             self.message(&site.name, "starting the API");
             self.start_one(site, run, values.api(), api, "/health").await?;
+        }
+        if !site.mode.runs_image() {
+            // An image-run site's API serves the built dash itself: there is no dash process to start.
+            self.message(&site.name, "starting the dash");
+            self.start_one(site, run, values.dash()?, dash, "/").await?;
+        }
+        // A fresh site's owner account, through the dash host's web route (`/create-owner`), as on a deployed
+        // instance: the API has printed the one-time code in its log by now.
+        if let Some(password) = owner_password {
+            self.message(&site.name, "creating the owner account");
+            values.create_owner(&password).await?;
+            // The frontend's build token is made for the owner, so it waits for the owner to exist.
+            if site.kind.frontend_dir(&site.folder).is_some() {
+                let (token_values, mut token_stored) = (values.clone(), stored.clone());
+                let token = blocking(move || {
+                    let token = token_values.build_token()?;
+                    token_stored.set(site::BUILD_TOKEN, &token)?;
+                    Ok::<_, Error>(token_stored)
+                })
+                .await?;
+                stored = token;
+            }
         }
         // Health answers once start-up is done: the migrations in, the modules loaded, the first heartbeat written.
         // What it cannot say (a module left out, no worker) SHADE's status does; the site runs either way.
@@ -1804,11 +1830,6 @@ impl Daemon {
             )),
         }
         let warning = (!warnings.is_empty()).then(|| warnings.join("\n"));
-        if !site.mode.runs_image() {
-            // An image-run site's API serves the built admin itself: there is no admin process to start.
-            self.message(&site.name, "starting the admin");
-            self.start_one(site, run, values.admin()?, admin, "/").await?;
-        }
         if let Some(spec) = values.frontend(&stored)? {
             self.message(&site.name, "starting the frontend");
             self.start_one(site, run, spec, frontend, "/").await?;
@@ -1826,7 +1847,7 @@ impl Daemon {
     /// Files moves no files between the uploads folder and the bucket, so a set-up site is set up again from empty,
     /// after a snapshot, as a reset does.
     /// Switches a site's release mode on or off: the release-build marker goes into (or out of) its `apps/api`, so the
-    /// API started next refuses the development-only variables exactly like a SHADE image, and the admin starts with
+    /// API started next refuses the development-only variables exactly like a SHADE image, and the dash starts with
     /// DevTools disabled. A running site starts again with it. A site in production mode cannot switch it off.
     pub async fn set_release(self: &Arc<Daemon>, name: &str, on: bool) -> Result<SiteState> {
         let site = self.site(name)?;
@@ -2584,7 +2605,7 @@ pub struct ImportRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct NewRequest {
     pub name: String,
-    /// The framework of SHADE's starter its frontend is copied from (`new_site::STARTERS`); none for the API and admin
+    /// The framework of SHADE's starter its frontend is copied from (`new_site::STARTERS`); none for the API and dash
     /// only.
     #[serde(default)]
     pub starter: Option<String>,

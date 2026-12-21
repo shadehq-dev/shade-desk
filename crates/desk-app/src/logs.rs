@@ -66,7 +66,7 @@ impl Follows {
     }
 }
 
-/// The logs `site` has so far, in the order of `desk_core::logs::NAMES` (api, admin, site, setup, tests).
+/// The logs `site` has so far, in the order of `desk_core::logs::NAMES` (api, dash, site, setup, tests).
 pub fn names(link: &Link, site: &str) -> Vec<String> {
     let folder = link.home().logs_dir(site);
     desk_core::logs::NAMES

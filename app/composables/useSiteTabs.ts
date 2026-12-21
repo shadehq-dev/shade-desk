@@ -23,7 +23,7 @@ export function useSiteTabs() {
 export function failedLog(message: string | null): string {
   const text = (message ?? '').toLowerCase()
   if (text.includes('frontend')) return 'site'
-  if (text.includes('admin')) return 'admin'
+  if (text.includes('dash')) return 'dash'
   if (text.includes('api')) return 'api'
   return 'setup'
 }

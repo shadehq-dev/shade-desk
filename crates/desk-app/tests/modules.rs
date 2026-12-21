@@ -48,7 +48,7 @@ fn a_file_opens_only_in_a_folder_the_site_has_linked() {
     let root = std::env::temp_dir().join(format!("desk-app-linked-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let site = root.join("site");
-    for folder in ["apps/api", "apps/admin"] {
+    for folder in ["apps/api", "apps/dash"] {
         std::fs::create_dir_all(site.join(folder)).unwrap();
         std::fs::write(site.join(folder).join("package.json"), "{}").unwrap();
     }

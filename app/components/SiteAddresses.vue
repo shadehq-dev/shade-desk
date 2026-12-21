@@ -19,10 +19,10 @@ const address = 'p-0 font-mono text-xs font-normal text-default hover:text-highl
       </dd>
     </template>
     <dt class="text-muted">
-      {{ t('SiteAddresses.admin') }}
+      {{ t('SiteAddresses.dash') }}
     </dt>
     <dd class="min-w-0">
-      <UButton variant="link" color="neutral" :class="address" trailing-icon="i-lucide-external-link" :label="site.adminUrl" :aria-label="t('SiteAddresses.openAdmin', { site: site.name })" @click="open(site.name, true)" />
+      <UButton variant="link" color="neutral" :class="address" trailing-icon="i-lucide-external-link" :label="site.dashUrl" :aria-label="t('SiteAddresses.openDash', { site: site.name })" @click="open(site.name, true)" />
     </dd>
     <template v-if="site.mailUrl">
       <dt class="text-muted">

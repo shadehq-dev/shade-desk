@@ -13,7 +13,7 @@
   "stop": "Stop {site}",
   "restart": "Restart {site}",
   "frontend": "Open {site}'s frontend",
-  "admin": "Open {site}'s admin",
+  "dash": "Open {site}'s dash",
   "editor": "Open {site} in {editor}",
   "hereScreens": "{site}'s screens",
   "remove": "Remove {site}…"

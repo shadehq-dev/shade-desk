@@ -22,11 +22,11 @@ pub const MAX_SITES: u16 = 16;
 pub const SHADE_TESTS: RangeInclusive<u16> = 4310..=4343;
 const SLOT_STEP: u16 = 100;
 const LAST_SLOT: u16 = 9;
-/// SHADE's own development servers (API, admin, Astro), the compose's Postgres and Valkey, and the installed
+/// SHADE's own development servers (API, dash, Astro), the compose's Postgres and Valkey, and the installed
 /// PostgreSQL service (5431).
 pub const SHADE_DEVELOPMENT: [u16; 8] = [3000, 4000, 4321, 5431, 5432, 5433, 6379, 6380];
 
-/// The ports a workspace's own `pnpm dev` takes (the admin, the API, the Astro site), which Desk never takes: when
+/// The ports a workspace's own `pnpm dev` takes (the dash, the API, the Astro site), which Desk never takes: when
 /// one is held while the folder is a Desk site, a `pnpm dev` runs beside Desk (or an orphaned one from a crash
 /// keeps its port), and the workspace's `pnpm dev:stop` frees it.
 pub const DEV_SERVERS: [u16; 3] = [3000, 4000, 4321];

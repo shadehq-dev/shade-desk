@@ -219,7 +219,7 @@ pub fn dev_port(name: &str, port: u16, free: bool, holder: Option<String>, folde
     }
 }
 
-/// A workspace site's development ports (the admin's, the API's, the Astro site's), which Desk never takes. Free is
+/// A workspace site's development ports (the dash's, the API's, the Astro site's), which Desk never takes. Free is
 /// expected; one held means a `pnpm dev` runs beside Desk (or an orphaned one from a crash keeps its port), and the
 /// workspace's `pnpm dev:stop` frees it. Decision, 17 December 2026: a held development port fails the check for a
 /// registered workspace, because `pnpm dev` beside Desk is what `doctor --dev-check` cannot run over.

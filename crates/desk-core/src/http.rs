@@ -15,7 +15,8 @@ pub struct Response {
     pub body: Bytes,
 }
 
-/// Sends one request to `127.0.0.1:port`. `headers` are added as given; the body, when there is one, is JSON.
+/// Sends one request to `127.0.0.1:port`, the `Host` header `localhost:port`. `headers` are added as given; the
+/// body, when there is one, is JSON.
 pub async fn request(
     method: Method,
     port: u16,
@@ -24,19 +25,35 @@ pub async fn request(
     json: Option<&serde_json::Value>,
     timeout: Duration,
 ) -> Result<Response> {
-    tokio::time::timeout(timeout, send(method, port, path, headers, json))
-        .await
-        .map_err(|_| Error::new(format!("no answer from port {port} within {}s", timeout.as_secs())))?
+    request_as(method, port, path, headers, json, timeout, &format!("localhost:{port}")).await
 }
 
-async fn send(
+/// `request`, naming another host: a request SHADE checks against its dash address (the owner-setup route answers
+/// only on the dash host's name) goes through Desk's proxy with the dash host's `Host`, as a browser on the dash
+/// host would send it.
+pub async fn request_as(
     method: Method,
     port: u16,
     path: &str,
     headers: &[(&str, &str)],
     json: Option<&serde_json::Value>,
+    timeout: Duration,
+    host: &str,
 ) -> Result<Response> {
-    let response = open(method, port, path, headers, json).await?;
+    tokio::time::timeout(timeout, send_as(method, port, path, headers, json, host))
+        .await
+        .map_err(|_| Error::new(format!("no answer from port {port} within {}s", timeout.as_secs())))?
+}
+
+async fn send_as(
+    method: Method,
+    port: u16,
+    path: &str,
+    headers: &[(&str, &str)],
+    json: Option<&serde_json::Value>,
+    host: &str,
+) -> Result<Response> {
+    let response = open_as(method, port, path, headers, json, host).await?;
     let status = response.status();
     let headers = response.headers().clone();
     let body = response
@@ -101,15 +118,23 @@ async fn open(
     headers: &[(&str, &str)],
     json: Option<&serde_json::Value>,
 ) -> Result<hyper::Response<hyper::body::Incoming>> {
+    open_as(method, port, path, headers, json, &format!("localhost:{port}")).await
+}
+
+async fn open_as(
+    method: Method,
+    port: u16,
+    path: &str,
+    headers: &[(&str, &str)],
+    json: Option<&serde_json::Value>,
+    host: &str,
+) -> Result<hyper::Response<hyper::body::Incoming>> {
     let stream = TcpStream::connect(("127.0.0.1", port)).await?;
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|error| Error::new(format!("port {port}: {error}")))?;
     tokio::spawn(connection);
-    let mut builder = Request::builder()
-        .method(method)
-        .uri(path)
-        .header("host", format!("localhost:{port}"));
+    let mut builder = Request::builder().method(method).uri(path).header("host", host);
     for (name, value) in headers {
         builder = builder.header(*name, *value);
     }

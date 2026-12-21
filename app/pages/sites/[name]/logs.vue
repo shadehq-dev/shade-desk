@@ -2,7 +2,7 @@
 import type { Site } from '~/bindings'
 
 // A site's logs: each process's (and setup's and the tests'), followed live, filtered by a level and a text, paused to
-// read, copied; error and warning lines stand out, and an error line of the API or admin links to the admin's errors.
+// read, copied; error and warning lines stand out, and an error line of the API or dash links to the dash's errors.
 const props = defineProps<{ site: Site }>()
 const names = ref<string[]>([])
 const route = useRoute()
@@ -57,7 +57,7 @@ function lineLevel(line: string): 'error' | 'warn' | null {
   return null
 }
 
-// Terminal colour codes (the admin's dev server writes them) are noise in a log view.
+// Terminal colour codes (the dash's dev server writes them) are noise in a log view.
 const ANSI = /\x1b\[[0-9;]*m/g
 const clean = (line: string): string => line.replace(ANSI, '')
 // One long line (a start command, a JSON blob) should not stretch the whole view: clamp it unless asked for.
@@ -100,8 +100,8 @@ function parse(line: string): Parts | null {
 const parsed = computed(() => shown.value.map(line => ({ raw: line, parts: parse(line) })))
 const levelTone = (level: string): string => level === 'ERROR' || level === 'FATAL' ? 'text-error' : level === 'WARN' ? 'text-warning' : 'text-dimmed'
 const filtered = computed(() => !!text.value.trim() || level.value !== 'all')
-// The admin's errors page records what the API and admin report; the other logs' errors are not there.
-const linksErrors = computed(() => chosen.value === 'api' || chosen.value === 'admin')
+// The dash's errors page records what the API and dash report; the other logs' errors are not there.
+const linksErrors = computed(() => chosen.value === 'api' || chosen.value === 'dash')
 const tabs = computed(() => names.value.map(name => ({ label: name, value: name })))
 
 /** How a line stands out: an error, a warning, or neither. */

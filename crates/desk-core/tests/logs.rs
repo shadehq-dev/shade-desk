@@ -7,7 +7,7 @@ use fixtures::TempDir;
 
 #[test]
 fn only_desks_logs_are_named() {
-    for name in ["api", "admin", "site", "setup", "tests"] {
+    for name in ["api", "dash", "site", "setup", "tests", "import"] {
         assert!(check_name(name).is_ok());
     }
     assert!(

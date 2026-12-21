@@ -8,7 +8,7 @@ fn site(name: &str, state: daemon::State) -> SiteState {
         folder: PathBuf::from(format!("C:/sites/{name}")),
         state,
         message: None,
-        admin_url: format!("http://admin.{name}.localhost:4780"),
+        dash_url: format!("http://dash.{name}.localhost:4780"),
         frontend_url: None,
         processes: Vec::new(),
         services: Vec::new(),

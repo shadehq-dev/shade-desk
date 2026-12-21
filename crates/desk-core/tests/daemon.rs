@@ -31,7 +31,7 @@ async fn sites_are_added_kept_and_removed() {
     let status = daemon.status();
     assert_eq!(status.len(), 1);
     assert_eq!((status[0].name.as_str(), status[0].state), ("blog", State::Stopped));
-    assert_eq!(status[0].admin_url, "http://admin.blog.localhost:4780");
+    assert_eq!(status[0].dash_url, "http://dash.blog.localhost:4780");
     assert_eq!(status[0].frontend_url, None);
     // The site's folder gets Desk's MCP server and section.
     assert!(dir.path().join("blog/.mcp.json").is_file());
@@ -126,13 +126,13 @@ fn the_proxy_routes_only_running_sites() {
     let (status, html) = page(daemon.route("localhost"));
     assert_eq!(status, StatusCode::OK);
     assert!(
-        html.contains("blog") && html.contains("http://admin.blog.localhost:4780"),
+        html.contains("blog") && html.contains("http://dash.blog.localhost:4780"),
         "{html}"
     );
-    let (status, html) = page(daemon.route("admin.blog.localhost"));
+    let (status, html) = page(daemon.route("dash.blog.localhost"));
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(html.contains("shade-desk up blog"), "{html}");
-    assert_eq!(page(daemon.route("admin.other.localhost")).0, StatusCode::NOT_FOUND);
+    assert_eq!(page(daemon.route("dash.other.localhost")).0, StatusCode::NOT_FOUND);
     assert_eq!(page(daemon.route("example.com")).0, StatusCode::NOT_FOUND);
 }
 
@@ -205,8 +205,8 @@ fn nuxts_starting_page_is_not_ready() {
     assert!(is_ready("api", StatusCode::OK));
     assert!(!is_ready("api", StatusCode::SERVICE_UNAVAILABLE));
     assert!(!is_ready("api", StatusCode::NOT_FOUND));
-    assert!(!is_ready("admin", StatusCode::SERVICE_UNAVAILABLE));
-    assert!(is_ready("admin", StatusCode::OK));
+    assert!(!is_ready("dash", StatusCode::SERVICE_UNAVAILABLE));
+    assert!(is_ready("dash", StatusCode::OK));
     // A frontend with no content yet answers 404 or 500: it runs, the content is the site's to fix.
     assert!(is_ready("site", StatusCode::INTERNAL_SERVER_ERROR));
 }

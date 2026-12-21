@@ -17,7 +17,7 @@ fn names_are_host_names() {
         "blog-",
         "blo_g",
         "blog.test",
-        "admin",
+        "dash",
         "x".repeat(31).as_str(),
     ] {
         assert!(check_name(bad).is_err(), "{bad}");

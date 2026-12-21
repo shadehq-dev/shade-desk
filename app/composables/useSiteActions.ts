@@ -21,9 +21,9 @@ export function useSiteActions() {
       busy.value = rest
     }
   }
-  async function open(site: string, admin: boolean): Promise<void> {
+  async function open(site: string, dash: boolean): Promise<void> {
     try {
-      await desk.openSite(site, admin)
+      await desk.openSite(site, dash)
     } catch (error) {
       toast.add({ color: 'error', icon: 'i-lucide-circle-exclamation-point', title: t('useSiteActions.failed.open', { site }), description: failure(error) })
     }

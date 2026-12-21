@@ -49,7 +49,7 @@ async function resetSite(): Promise<void> {
 }
 
 // How the site runs: production (the default: the SHADE image built from the checkout, one container serving the
-// built admin, release mode on) or dev (its checkout, the watcher restarting the API, dev modules load); a running
+// built dash, release mode on) or dev (its checkout, the watcher restarting the API, dev modules load); a running
 // site starts again in the other mode. A site still in the old image-only mode (no longer offered) can switch to
 // either.
 async function setMode(mode: 'production' | 'dev'): Promise<void> {
@@ -75,7 +75,7 @@ async function rebuildImage(): Promise<void> {
 }
 
 // Release mode: the site's API then refuses the development-only variables (SHADE_DEV_MODULES, SHADE_TEST_ENTITIES),
-// as a SHADE image does, and its admin starts without Nuxt DevTools; a running site starts again with the change.
+// as a SHADE image does, and its dash starts without Nuxt DevTools; a running site starts again with the change.
 async function toggleRelease(): Promise<void> {
   const site = props.site.name
   const on = !props.site.release

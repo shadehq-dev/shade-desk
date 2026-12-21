@@ -3,6 +3,22 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## Unreleased
+
+- SHADE renamed its admin app to **dash**: Desk follows it. A site's dash is at `http://dash.<site>.localhost:4780`
+  (was `admin.<site>.localhost:4780`), the dash's process and log are `dash` (was `admin`), `shade-desk open dash`
+  opens it (was `open admin`), and a SHADE checkout is recognised by its `apps/dash` (was `apps/admin`). The site's
+  addresses are its `SHADE_DASH_URL` (was `SHADE_ADMIN_URL`), which the API falls back to from `SHADE_API_URL`.
+  The owner account keeps its name: `admin@example.org`, its password in the `.env` block, and the team role
+  `admin`.
+- The owner account is made the way a deployed instance makes it: through the dash's `/create-owner` page
+  (`POST /api/auth/owner-setup` on the dash host, with the one-time code the API prints in its startup log), not
+  through a console command with the password in its environment. Sign-in works again on a local instance: the
+  sample site's script gets the dash's address as its `SHADE_DASH_URL`, so its requests carry an origin the API
+  accepts.
+- A site's health is polled every 10 seconds (was about 2), which keeps the API's log clear of probe lines; SHADE
+  logs probe hits at debug level only since its PR #650.
+
 ## 0.1.18 (18 December 2026)
 
 - File errors on a start or a remove now name what Desk tried (the path and the step): a bare "Access is denied.

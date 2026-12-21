@@ -23,7 +23,7 @@ const STOP_WAIT: Duration = Duration::from_secs(10);
 /// What to run.
 #[derive(Debug, Clone)]
 pub struct Spec {
-    /// The process's name within its site (`api`, `admin`, `site`); also its log's.
+    /// The process's name within its site (`api`, `dash`, `site`); also its log's.
     pub name: String,
     pub program: OsString,
     pub args: Vec<OsString>,

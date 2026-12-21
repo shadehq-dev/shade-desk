@@ -1,6 +1,6 @@
 //! The `<site>.localhost` proxy (plans/d1-plan-2026-11-14.md, section 7): one port for every site, each request sent
 //! to the process its host name picks, its `Host` header unchanged (SHADE checks the Origin of changes against the
-//! admin's address). WebSocket upgrades (hot reload) are passed through both ways.
+//! dash's address). WebSocket upgrades (hot reload) are passed through both ways.
 
 use crate::Result;
 use http_body_util::{BodyExt, Full, combinators::BoxBody};
@@ -45,12 +45,12 @@ pub fn host_name(request: &Request<Incoming>) -> String {
     name.to_ascii_lowercase()
 }
 
-/// What a host name asks for: `admin.<site>.localhost` the site's admin, `<site>.localhost` its frontend, plain
+/// What a host name asks for: `dash.<site>.localhost` the site's dash, `<site>.localhost` its frontend, plain
 /// `localhost` (or `127.0.0.1`) Desk's own page.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target<'a> {
     Index,
-    Admin(&'a str),
+    Dash(&'a str),
     Frontend(&'a str),
     /// `mail.<site>.localhost`: the site's Mailpit inbox.
     Mail(&'a str),
@@ -71,7 +71,7 @@ pub fn target(host: &str) -> Target<'_> {
     match sub.split_once('.') {
         None => Target::Frontend(sub),
         Some((_, site)) if site.contains('.') => Target::Unknown,
-        Some(("admin", site)) => Target::Admin(site),
+        Some(("dash", site)) => Target::Dash(site),
         Some(("mail", site)) => Target::Mail(site),
         Some(("files", site)) => Target::Files(site),
         Some(("report", site)) => Target::Report(site),
@@ -166,7 +166,7 @@ pub fn page(status: StatusCode, html: String) -> Response<Body> {
 
 /// The proxy's listeners on `port`: this machine only, on 127.0.0.1 and (where the machine has IPv6) ::1, since
 /// browsers may try either for `*.localhost`. Never the network, where anyone could name a site in the Host header and
-/// reach its admin.
+/// reach its dash.
 pub async fn bind(port: u16) -> Result<Vec<TcpListener>> {
     let v4 = TcpListener::bind(("127.0.0.1", port))
         .await

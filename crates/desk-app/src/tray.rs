@@ -14,7 +14,7 @@ pub enum Action {
     Up(String),
     Down(String),
     Frontend(String),
-    Admin(String),
+    Dash(String),
 }
 
 impl Action {
@@ -26,7 +26,7 @@ impl Action {
             Action::Up(site) => format!("up:{site}"),
             Action::Down(site) => format!("down:{site}"),
             Action::Frontend(site) => format!("frontend:{site}"),
-            Action::Admin(site) => format!("admin:{site}"),
+            Action::Dash(site) => format!("dash:{site}"),
         }
     }
 
@@ -41,7 +41,7 @@ impl Action {
             Some(("up", site)) => Action::Up(site.into()),
             Some(("down", site)) => Action::Down(site.into()),
             Some(("frontend", site)) => Action::Frontend(site.into()),
-            Some(("admin", site)) => Action::Admin(site.into()),
+            Some(("dash", site)) => Action::Dash(site.into()),
             Some(_) => return None,
         })
     }
@@ -78,10 +78,7 @@ pub fn entries(live: &Live) -> Vec<Entry> {
                 if let Some(frontend) = &site.frontend_url {
                     items.push(item(Action::Frontend(site.name.clone()), format!("Open {frontend}")));
                 }
-                items.push(item(
-                    Action::Admin(site.name.clone()),
-                    format!("Open {}", site.admin_url),
-                ));
+                items.push(item(Action::Dash(site.name.clone()), format!("Open {}", site.dash_url)));
                 items.push(Entry::Separator);
                 items.push(item(Action::Down(site.name.clone()), "Stop"));
                 (
@@ -218,12 +215,12 @@ fn act(app: &tauri::AppHandle, action: Action) {
                 }
             }
         }
-        Action::Frontend(ref site) | Action::Admin(ref site) => {
-            let admin = matches!(action, Action::Admin(_));
+        Action::Frontend(ref site) | Action::Dash(ref site) => {
+            let dash = matches!(action, Action::Dash(_));
             if let Some(site) = desk.link.live().site(site) {
-                let url = match (admin, &site.frontend_url) {
+                let url = match (dash, &site.frontend_url) {
                     (false, Some(frontend)) => frontend.clone(),
-                    _ => site.admin_url.clone(),
+                    _ => site.dash_url.clone(),
                 };
                 let _ = shade_desk::browser::open(&url);
             }
