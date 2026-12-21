@@ -1670,8 +1670,24 @@ impl Daemon {
         )
     }
 
-    /// Starts a site: Desk's Postgres and Valkey, the site's setup, then its processes, each once it answers.
+    /// Starts a site: Desk's Postgres and Valkey, the site's setup, then its processes, each once it answers. The
+    /// work runs in a task of its own and this only waits for its answer: the control API's handler is dropped when
+    /// its client disconnects, and a start cancelled mid-flight left the site in Starting until the daemon was
+    /// restarted.
     pub async fn up(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
+        let daemon = self.clone();
+        let name = name.to_string();
+        let (sent, answer) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let _ = sent.send(daemon.up_in_task(&name).await);
+        });
+        answer
+            .await
+            .unwrap_or_else(|_| Err(Error::new("the start ended without an answer")))
+    }
+
+    /// The start itself, run in the task `up` spawned (see there), so it finishes whatever its caller does.
+    async fn up_in_task(self: &Arc<Daemon>, name: &str) -> Result<SiteState> {
         let site = self.site(name)?;
         // Kept up to date (where shade-desk is may have changed); a site runs without them.
         let _ = agent::write(&site, &self.exe);
