@@ -1,4 +1,4 @@
-use desk_core::command::{output_within, quiet};
+use desk_core::command::{finish, output_within, quiet};
 use std::time::{Duration, Instant};
 
 #[test]
@@ -45,6 +45,23 @@ fn a_failing_program_still_answers_with_what_it_said() {
     .unwrap();
     assert_eq!(out.status.code(), Some(3));
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "said");
+}
+
+#[test]
+fn a_noisy_stdout_does_not_hide_the_error() {
+    // Twenty lines on stdout would push a single stderr line out of one shared tail of the joined text.
+    let error = finish(
+        quiet("node")
+            .args([
+                "-e",
+                "for (let i = 0; i < 20; i++) console.log('info ' + i); console.error('REAL ERROR'); process.exit(1)",
+            ])
+            .output(),
+        "migrating",
+    )
+    .unwrap_err();
+    assert!(error.0.contains("REAL ERROR"), "{}", error.0);
+    assert!(error.0.contains("info 19"), "{}", error.0);
 }
 
 /// What the program started is stopped with it: `cmd /c pnpm` past its limit leaves no pnpm or Node behind.
