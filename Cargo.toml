@@ -34,5 +34,5 @@ tauri-plugin-single-instance = "=2.5.5"
 # Desk's own updates (crates/desk-app/src/update.rs). Approved by Dimitri on 26 November 2026
 # (plans/release-plan-2026-11-26.md).
 tauri-plugin-updater = "=2.14.1"
-tauri-plugin-window-state = "=2.5.0"
+tauri-plugin-window-state = "=2.5.1"
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
