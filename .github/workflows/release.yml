@@ -94,6 +94,6 @@ jobs:
           releaseDraft: ${{ github.ref_type != 'tag' }}
           prerelease: ${{ github.ref_type == 'tag' && contains(github.ref_name, '-') }}
           # latest.json points Windows at the NSIS installer, which installs for the user alone.
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           args: --config crates/desk-app/tauri.bundle.json --config crates/desk-app/tauri.release.json ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
