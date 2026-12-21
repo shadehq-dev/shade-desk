@@ -1,5 +1,5 @@
 // Generated from shade-brand/tokens.json by shade-brand/scripts/generate.mjs. Do not edit; change the tokens and regenerate.
-// The component overrides the admin and the docs share; the colours are in shade-theme.css. An app spreads `shadeUi`
+// The component overrides the dash and the docs share; the colours are in shade-theme.css. An app spreads `shadeUi`
 // into its own app.config's `ui` and adds what is its own.
 
 // Pills (buttons, badges, chips, pill tabs), fields and small controls, and cards, panels and modals.
