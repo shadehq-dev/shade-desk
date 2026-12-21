@@ -18,6 +18,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// One flow at a time: each binds the .localhost proxy's port and runs its site on the last slot's ports.
+static FLOW: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// A small HTTP server in Node: `routes` is the body of `(req, res) => { … }`, the port from `port`.
 fn server(port: &str, routes: &str) -> String {
     format!(
@@ -219,12 +222,28 @@ fn get(port: u16, path: &str) -> String {
     format!("{status} {body}")
 }
 
-async fn until(what: &str, check: impl Fn() -> bool) {
+async fn until(what: &str, limit: Duration, check: impl Fn() -> bool) {
     let started = Instant::now();
     while !check() {
-        assert!(started.elapsed() < Duration::from_secs(20), "waited in vain for {what}");
+        assert!(started.elapsed() < limit, "waited in vain for {what}");
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+}
+
+/// Asks the control API to start the site, then drops the connection once the site is Starting: the client went away
+/// mid-start, without reading the answer.
+async fn up_then_disconnect(port: u16, token: &str, daemon: &Daemon) {
+    use tokio::io::AsyncWriteExt;
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let request = format!(
+        "POST /sites/fake/up HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nauthorization: Bearer {token}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    until("the site to be starting", Duration::from_secs(20), || {
+        daemon.status()[0].state == State::Starting
+    })
+    .await;
+    drop(stream);
 }
 
 #[tokio::test]
@@ -233,6 +252,7 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
         eprintln!("skipped: needs Node, PostgreSQL 18 and Docker");
         return;
     }
+    let _flow = FLOW.lock().await;
     // The owner account is made through the dash host, so the .localhost proxy runs here as the daemon's `run` runs
     // it in production.
     let proxy_listeners = match proxy::bind(ports::PROXY).await {
@@ -307,10 +327,13 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
 
         // The dash dies: the site's other processes are stopped and the site is marked failed, with why.
         let _ = http::status(5651, "/die").await;
-        until("the site to fail", || daemon.status()[0].state == State::Failed).await;
+        until("the site to fail", Duration::from_secs(20), || {
+            daemon.status()[0].state == State::Failed
+        })
+        .await;
         let message = daemon.status()[0].message.clone().unwrap_or_default();
         assert!(message.starts_with("dash stopped"), "{message}");
-        until("the API to stop", || ports::is_free(5650)).await;
+        until("the API to stop", Duration::from_secs(20), || ports::is_free(5650)).await;
 
         // Up again: no second setup, everything answers; down frees every port.
         let state = daemon.up("fake").await.unwrap();
@@ -427,7 +450,7 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
 
         daemon.down("fake").await.unwrap();
         for port in 5650..5653 {
-            until("the ports to be free", || ports::is_free(port)).await;
+            until("the ports to be free", Duration::from_secs(20), || ports::is_free(port)).await;
         }
     };
     let result = tokio::spawn(outcome).await;
@@ -443,6 +466,113 @@ async fn the_daemon_runs_a_site_and_notices_when_a_process_dies() {
                 ..registry_site.clone()
             },
         );
+    }
+    let _ = valkey.remove();
+    if let Err(error) = result {
+        std::panic::resume_unwind(error.into_panic());
+    }
+}
+
+/// A client that disconnects mid-up must not leave the site in Starting: the start runs in a task of its own
+/// (daemon.rs `up`), so it finishes — Failed when it fails, Running when it succeeds — whatever the client does.
+#[tokio::test]
+async fn a_client_that_disconnects_mid_up_leaves_no_site_in_starting() {
+    if !installed() {
+        eprintln!("skipped: needs Node, PostgreSQL 18 and Docker");
+        return;
+    }
+    let _flow = FLOW.lock().await;
+    // The owner account is made through the dash host, so the .localhost proxy runs here as the daemon's `run` runs it.
+    let proxy_listeners = match proxy::bind(ports::PROXY).await {
+        Ok(listeners) => listeners,
+        Err(_) => {
+            eprintln!(
+                "skipped: port {} (the .localhost proxy) is taken, is a Desk running?",
+                ports::PROXY
+            );
+            return;
+        }
+    };
+    let dir = TempDir::new();
+    let folder = dir.path().join("fake-workspace");
+    fake_workspace(&folder);
+    let home = Home::at(dir.path().join("home"));
+    // The last slot (ports 5650 to 5652), clear of a real Desk's first sites; dev mode, as the other flow runs.
+    let mut registry = Registry::default();
+    let added = registry.add(&folder, Some("fake")).unwrap().clone();
+    registry.sites[0] = Site {
+        slot: ports::MAX_SITES - 1,
+        mode: desk_core::registry::Mode::Dev,
+        release: false,
+        ..added
+    };
+    registry.save(&home.sites_file()).unwrap();
+
+    let postgres = Postgres::with(bin_dir(), home.postgres_dir(), fixtures::free_port());
+    let valkey = Valkey::with(
+        "shade-desk-valkey-flows-disconnect",
+        fixtures::free_port(),
+        home.root().join("valkey"),
+    );
+    let _ = valkey.remove();
+    let daemon = Arc::new(Daemon::with(home.clone(), postgres, valkey.clone()).unwrap());
+    let router: Router = {
+        let daemon = daemon.clone();
+        Arc::new(move |host| daemon.route(host))
+    };
+    let proxy_tasks: Vec<_> = proxy_listeners
+        .into_iter()
+        .map(|listener| tokio::spawn(proxy::serve(listener, router.clone())))
+        .collect();
+    // The control API, as `run` serves it, on a free port.
+    let control = tokio::net::TcpListener::bind(("127.0.0.1", fixtures::free_port()))
+        .await
+        .unwrap();
+    let control_port = control.local_addr().unwrap().port();
+    let control_task = {
+        let daemon = daemon.clone();
+        tokio::spawn(async move { daemon.serve_control(control).await })
+    };
+
+    let (daemon_in_test, folder_in_test) = (daemon.clone(), folder.clone());
+    let outcome = async move {
+        let (daemon, folder) = (daemon_in_test, folder_in_test);
+
+        // The start fails after the client has gone: the migrate step is broken, the client drops away mid-start,
+        // and the site must end Failed, not Starting.
+        write(&folder, "shade/apps/api/src/console/migrate.ts", "process.exit(1)\n");
+        up_then_disconnect(control_port, daemon.token(), &daemon).await;
+        until("the failed start to end Failed", Duration::from_secs(300), || {
+            daemon.status()[0].state == State::Failed
+        })
+        .await;
+        let message = daemon.status()[0].message.clone().unwrap_or_default();
+        assert!(message.contains("migrations (migrate) failed"), "{message}");
+
+        // The start succeeds without its client: with the migrate step mended, a second start that loses its client
+        // mid-flight still runs to the end, owner account and all.
+        write(
+            &folder,
+            "shade/apps/api/src/console/migrate.ts",
+            "if (!process.env.DATABASE_URL) process.exit(1)\n",
+        );
+        up_then_disconnect(control_port, daemon.token(), &daemon).await;
+        until(
+            "the start to run on without its client",
+            Duration::from_secs(300),
+            || daemon.status()[0].state == State::Running,
+        )
+        .await;
+        assert!(
+            folder.join("owner-made.txt").is_file(),
+            "the owner was made after the client left"
+        );
+    };
+    let result = tokio::spawn(outcome).await;
+    control_task.abort();
+    daemon.stop_everything().await;
+    for task in proxy_tasks {
+        task.abort();
     }
     let _ = valkey.remove();
     if let Err(error) = result {
