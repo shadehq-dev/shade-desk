@@ -3,7 +3,7 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
-## Unreleased
+## 0.1.19 (21 December 2026)
 
 - SHADE renamed its admin app to **dash**: Desk follows it. A site's dash is at `http://dash.<site>.localhost:4780`
   (was `admin.<site>.localhost:4780`), the dash's process and log are `dash` (was `admin`), `shade-desk open dash`
@@ -18,6 +18,15 @@ the app are released together.
   accepts.
 - A site's health is polled every 10 seconds (was about 2), which keeps the API's log clear of probe lines; SHADE
   logs probe hits at debug level only since its PR #650.
+- A failed step's message keeps its real error when the command's stdout is noisy. A failure's message was the last
+  15 lines of stderr and stdout joined together, so a command that prints many stdout lines — the migrate step's
+  info log, say — pushed its own stderr error out of the message, and `setup.log` showed only the noise. Each stream
+  now keeps its own last 15 lines, stderr first as before (#124).
+- A site can no longer be left stuck in `starting`. The control API's handler is dropped when its client
+  disconnects, and a start ran inline in it: killing `shade-desk up` mid-setup cancelled the start after the state
+  was set to Starting and the cleanup never ran, so the site stayed in Starting until the daemon was restarted. The
+  start now runs in a task of its own and the handler only waits for its answer, so it finishes — Running, or Failed
+  with its error — whatever the client does (#125).
 
 ## 0.1.18 (18 December 2026)
 
