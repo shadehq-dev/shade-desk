@@ -5,6 +5,9 @@
 # The updates are: each installer gets a .sig from Desk's own update key (crates/desk-app/tauri.release.json), and the
 # release gets latest.json, the feed the app looks at (plugins.updater in crates/desk-app/tauri.conf.json). The private
 # key and its password are the repository secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+# tauri-action writes the feed's platform URLs as api.github.com asset URLs, which draw on the anonymous API rate
+# limit; the feed job at the end rewrites them to the public releases/download form (scripts/updater-feed-urls.mjs)
+# and uploads the feed again, changing nothing else in it.
 name: Release
 
 on:
@@ -97,3 +100,31 @@ jobs:
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           args: --config crates/desk-app/tauri.bundle.json --config crates/desk-app/tauri.release.json ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+
+  # Runs once every build above has uploaded: tauri-action v1 writes the feed's platform URLs as api.github.com
+  # asset URLs, which draw on the anonymous API rate limit (60 an hour per IP) instead of the public downloads.
+  # Rewrite them to the public releases/download form and upload the feed over the one tauri-action made; the
+  # platform keys and signatures stay as they are.
+  feed:
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Public download URLs in latest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            # A manual run makes a draft tagged v<the app's version> (tagName v__VERSION__ above).
+            TAG="v$(node -p "require('./package.json').version")"
+          fi
+          node scripts/updater-feed-urls.mjs "$TAG" latest.json
+          gh release upload "$TAG" latest.json --clobber
