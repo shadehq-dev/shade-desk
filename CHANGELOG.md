@@ -3,6 +3,13 @@
 Every change people using Shade Desk notice, by version. Desk has one version number: the command line, the daemon and
 the app are released together.
 
+## 0.1.20 (22 December 2026)
+
+- Automatic updates work again for everyone. The update feed `latest.json` named each installer by its GitHub API
+  address, which draws on the anonymous API rate limit (60 requests an hour from one address), so an update could
+  fail once that was spent; the feed now names the public `releases/download` addresses, which need no token (#128).
+  The release workflow rewrites the feed after the builds, and the feed of 0.1.19 was corrected in place.
+
 ## 0.1.19 (21 December 2026)
 
 - SHADE renamed its admin app to **dash**: Desk follows it. A site's dash is at `http://dash.<site>.localhost:4780`
