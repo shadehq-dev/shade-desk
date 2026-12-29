@@ -19,18 +19,18 @@
     "app:build": "node scripts/desk-binary.mjs && tauri build --config crates/desk-app/tauri.bundle.json"
   },
   "dependencies": {
-    "@iconify-json/lucide": "1.2.166",
-    "@nuxt/ui": "4.13.2",
+    "@iconify-json/lucide": "1.2.169",
+    "@nuxt/ui": "4.13.3",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
     "nuxt": "4.7.1",
     "tailwindcss": "4.3.5",
-    "typescript": "6.0.3",
-    "vue": "3.5.47"
+    "typescript": "7.1.2",
+    "vue": "3.5.48"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",
     "@types/node": "26.6.12",
-    "vue-tsc": "3.4.1"
+    "vue-tsc": "3.4.4"
   }
 }
